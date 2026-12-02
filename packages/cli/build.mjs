@@ -19,8 +19,10 @@ const external = ['better-sqlite3'];
 const raw = {
   name: 'raw',
   setup(b) {
-    b.onResolve({filter: /\?raw$/}, args => ({path: path.resolve(args.resolveDir, args.path.slice(0, -4)), namespace: 'raw'}));
-    b.onLoad({filter: /.*/, namespace: 'raw'}, args => ({contents: readFileSync(args.path, 'utf8'), loader: 'text'}));
+    // Module ids are repo-relative so the bundle never carries the builder's checkout path.
+    const root = path.resolve(here, '..', '..');
+    b.onResolve({filter: /\?raw$/}, args => ({path: path.relative(root, path.resolve(args.resolveDir, args.path.slice(0, -4))).split(path.sep).join('/'), namespace: 'raw'}));
+    b.onLoad({filter: /.*/, namespace: 'raw'}, args => ({contents: readFileSync(path.join(root, args.path), 'utf8'), loader: 'text'}));
   },
 };
 
