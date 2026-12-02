@@ -19,6 +19,8 @@ export interface TrailerFacts {
   verdict: string;
   tagline: string;
   path: string;
+  /** The browser was asked to open it. */
+  opened: boolean;
 }
 export interface TrailerState {
   /** Prompts counted so far (the scan counter). */
@@ -102,7 +104,7 @@ export function trailerFrame(state: TrailerState, t: number, w: number, h: numbe
   } else {
     const a = seg(t, BEATS.done, 400);
     const top = Math.floor(h / 2) - 2;
-    centre(c, top, `your ${f.label === 'all time' ? '' : f.label + ' '}Wrapped is open in your browser`, fade(C.text, a), true);
+    centre(c, top, `your ${f.label === 'all time' ? '' : f.label + ' '}Wrapped ${f.opened ? 'is open in your browser' : 'is ready'}`, fade(C.text, a), true);
     centre(c, top + 2, '→ ' + f.path, fade(C.accentHi, a));
   }
   return c;

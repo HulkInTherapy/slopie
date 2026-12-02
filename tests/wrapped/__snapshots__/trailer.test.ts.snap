@@ -1,0 +1,166 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`terminal trailer frames > scan → tokens → bill → verdict → done, at 100×30 > bill 1`] = `
+"
+    slopie 2026 wrapped
+
+
+
+
+
+
+                                           at api prices
+
+                    $ ██████████          ██      ██    ██████        ██████████
+                      ██                  ██      ██        ██                ██
+                      ██                  ██      ██        ██                ██
+                      ██                  ██      ██        ██                ██
+                      ██████████          ██████████        ██        ██████████
+                      ██      ██                  ██        ██                ██
+                      ██      ██                  ██        ██                ██
+                      ██      ██                  ██        ██                ██
+                      ██████████    ██            ██    ██████████    ██████████
+                                    ██
+
+                            what your agents would have cost, list price
+
+
+
+
+
+
+    ● all local                                                                  any key to skip
+"
+`;
+
+exports[`terminal trailer frames > scan → tokens → bill → verdict → done, at 100×30 > done 1`] = `
+"
+    slopie 2026 wrapped
+
+
+
+
+
+
+
+
+
+
+
+                             your 2026 Wrapped is open in your browser
+
+                                → ~/.slopie/wrapped/2026/index.html
+
+
+
+
+
+
+
+
+
+
+
+
+    ● all local                                                                  any key to skip
+"
+`;
+
+exports[`terminal trailer frames > scan → tokens → bill → verdict → done, at 100×30 > scan 1`] = `
+"
+    slopie wrapped
+
+
+
+
+
+
+                                        reading your history
+
+                     ██████████          ██████        ██████████    ██████████
+                             ██              ██        ██      ██            ██
+                             ██              ██        ██      ██            ██
+                             ██              ██        ██      ██            ██
+                     ██████████              ██        ██      ██    ██████████
+                             ██              ██        ██      ██    ██
+                             ██              ██        ██      ██    ██
+                             ██              ██        ██      ██    ██
+                     ██████████    ██    ██████████    ██████████    ██████████
+                                   ██
+
+                                           prompts so far
+
+
+
+
+
+
+    ● all local                                                                  any key to skip
+"
+`;
+
+exports[`terminal trailer frames > scan → tokens → bill → verdict → done, at 100×30 > tokens 1`] = `
+"
+    slopie 2026 wrapped
+
+
+
+
+
+
+                                               tokens
+
+                            ██      ██          ██████████    ██████
+                            ██      ██          ██      ██    ██  ██
+                            ██      ██          ██      ██    ██  ██
+                            ██      ██          ██      ██    ██  ██
+                            ██████████          ██████████    ██████████
+                                    ██          ██      ██    ██      ██
+                                    ██          ██      ██    ██      ██
+                                    ██          ██      ██    ██      ██
+                                    ██    ██    ██████████    ██████████
+
+
+                               4,812,000,000 of them, cache included
+
+
+
+
+
+
+    ● all local                                                                  any key to skip
+"
+`;
+
+exports[`terminal trailer frames > scan → tokens → bill → verdict → done, at 100×30 > verdict 1`] = `
+"
+    slopie 2026 wrapped
+
+
+
+
+
+
+
+
+
+                                            you are… the
+
+                 █▀█ █  █  █▀▀▀▀  █   █  ▀▀█▀▀       █▀▀▀▀  █   █  █  █▀▀▀▀  ▀▀█▀▀
+                 █ ▀▀█  █  █ ▀▀█  █▀▀▀█    █         ▀▀▀▀█  █▀▀▀█  █  █▀▀      █
+                 ▀   ▀  ▀  ▀▀▀▀▀  ▀   ▀    ▀         ▀▀▀▀▀  ▀   ▀  ▀  ▀        ▀
+
+                               41% of your prompts landed after 10pm.
+
+
+
+
+
+
+
+
+
+
+    ● all local                                                                  any key to skip
+"
+`;
