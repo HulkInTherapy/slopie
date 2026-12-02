@@ -105,7 +105,7 @@ export async function runWrapped(o: WrappedCommandOptions): Promise<number> {
   // Interactive: the trailer plays while the scan runs in a worker, so the animation never stalls.
   const {startTrailer} = await import('../wrapped/trailer.js');
   const session: AuditSession = await sessionFor(options);
-  const trailer = startTrailer({color: o.color, ascii: o.ascii, motion: o.motion, onCancel: () => session.cancel()});
+  const trailer = startTrailer({color: o.color, ascii: o.ascii, motion: o.motion, label: win.year === null ? 'all time' : String(win.year), onCancel: () => session.cancel()});
   let file: string | null = null, opened = false, data: WrappedData | null = null;
   try {
     const snapshot = await session.run((event: AuditEvent) => {

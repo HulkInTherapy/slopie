@@ -7,7 +7,7 @@ const facts = {label: '2026', tokens: 4_812_000_000, usd: 6413, verdict: 'The Ni
 describe('terminal trailer frames', () => {
   const at = (state: TrailerState, t: number, w = 100, h = 30) => trailerFrame(state, t, w, h, 2000).toText();
   it('scan → tokens → bill → verdict → done, at 100×30', () => {
-    expect(at({scanned: 3102, facts: null, unicode: true}, 0)).toMatchSnapshot('scan');
+    expect(at({scanned: 3102, facts: null, unicode: true, label: '2026'}, 0)).toMatchSnapshot('scan');
     expect(at({scanned: 0, facts, unicode: true}, BEATS.tokens + 2000)).toMatchSnapshot('tokens');
     expect(at({scanned: 0, facts, unicode: true}, BEATS.bill + 2000)).toMatchSnapshot('bill');
     expect(at({scanned: 0, facts, unicode: true}, BEATS.verdict + 2500)).toMatchSnapshot('verdict');

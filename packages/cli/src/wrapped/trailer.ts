@@ -28,6 +28,8 @@ export interface TrailerState {
   /** Set once the scan is done; the reel plays from here. */
   facts: TrailerFacts | null;
   unicode: boolean;
+  /** "2026" before the facts arrive (the header). */
+  label?: string;
 }
 
 /** Reel beats, in ms after the scan finishes. */
@@ -68,7 +70,7 @@ export function trailerFrame(state: TrailerState, t: number, w: number, h: numbe
   c.fill(0, 0, w, h, ' ', {bg: C.bg});
   const mx = w >= 80 ? 4 : 2;
   c.text(mx, 1, 'slopie', {fg: C.text, bold: true});
-  c.text(mx + 7, 1, state.facts ? `${state.facts.label} wrapped` : 'wrapped', {fg: C.text3});
+  c.text(mx + 7, 1, `${state.facts?.label ?? state.label ?? ''} wrapped`.trim(), {fg: C.text3});
   const hint = 'any key to skip';
   c.text(w - mx - hint.length, h - 2, hint, {fg: C.faint});
   c.text(mx, h - 2, state.unicode ? '●' : '*', {fg: C.accent});
@@ -77,7 +79,7 @@ export function trailerFrame(state: TrailerState, t: number, w: number, h: numbe
   const f = state.facts;
   if (!f) {
     const a = seg(scanT, 0, 400);
-    bigBlock(c, 'reading your history', state.scanned.toLocaleString('en-US'), C.text, a, 'prompts so far');
+    bigBlock(c, state.label && state.label !== 'all time' ? `reading your ${state.label}` : 'reading your history', state.scanned.toLocaleString('en-US'), C.text, a, 'prompts so far');
     return c;
   }
   if (t < BEATS.bill) {
@@ -118,11 +120,11 @@ export interface TrailerRun {
 }
 
 /** Interactive runtime: alternate screen, 30 fps, any key skips, Ctrl-C cancels. */
-export function startTrailer(o: {color?: boolean; ascii?: boolean; motion?: boolean; onCancel: () => void}): TrailerRun {
+export function startTrailer(o: {color?: boolean; ascii?: boolean; motion?: boolean; label?: string; onCancel: () => void}): TrailerRun {
   const out = process.stdout, input = process.stdin;
   const caps = detectCaps(process.env, {color: o.color, motion: o.motion, ascii: o.ascii});
   const renderer = new CellRenderer(caps.color);
-  const state: TrailerState = {scanned: 0, facts: null, unicode: caps.unicode};
+  const state: TrailerState = {scanned: 0, facts: null, unicode: caps.unicode, ...(o.label ? {label: o.label} : {})};
   const t0 = Date.now();
   let reelStart = 0, skipped = false, finished: ((r: 'done' | 'skipped' | 'cancelled') => void) | null = null, stopped = false;
   (globalThis as {__slopieSplash?: {handOff(): void}}).__slopieSplash?.handOff();
