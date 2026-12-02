@@ -86,10 +86,16 @@ function main(argv: string[]): void {
       .option('--until <when>', 'overview events on or before this date')
       .option('--timezone <zone>', 'calendar timezone for the overview')
       .option('--export <path>', 'save a public-safe overview SVG')
+      .option('--terminal', 'the terminal story instead of the browser page')
+      .option('--year <year>', 'the Wrapped year (default: this year)')
+      .option('--all', 'Wrapped over all of your history, not one year')
+      .option('--no-open', 'write the Wrapped page but do not open it')
 
   ).addHelpText('after', `
 example:
-  potsherd audit
+  potsherd audit                                     # your year, Wrapped: a terminal trailer, then the page
+  potsherd audit --terminal                          # the terminal story instead
+  potsherd audit --year 2025
   potsherd audit --plain
   potsherd audit --harness codex --since 2026-09-01
   potsherd audit --export ~/Desktop/audit.svg
@@ -97,6 +103,11 @@ example:
 also brings the session records (~/.slopie/records) current in the background.`);
   audit.action(async (opts: Record<string, unknown>) => {
     const o = globals(program, audit, opts);
+    // Interactive and not asked for text: the Wrapped (trailer + page). --overview keeps its 1.9 meaning (the terminal story).
+    if (!opts['json'] && !opts['plain'] && !opts['export'] && process.stdin.isTTY && process.stdout.isTTY) {
+      await run(() => wrapped(o, opts, Boolean(opts['overview'] || opts['terminal'])), o);
+      return;
+    }
     await run(
       () => runAudit({ ...o,
         overview: Boolean(opts['overview']), plain: Boolean(opts['plain']), online: Boolean(opts['online']),
@@ -106,6 +117,32 @@ also brings the session records (~/.slopie/records) current in the background.`)
         timezone: opts['timezone'] as string | undefined, tone:opts['tone'] as string|undefined, export: opts['export'] as string | undefined }),
       o,
     );
+  });
+
+  const wrappedCmd = addGlobals(
+    program
+      .command('wrapped')
+      .description('your year with coding agents, Wrapped: a terminal trailer, then a page in your browser')
+      .option('--year <year>', 'the calendar year (default: this year, in your timezone)')
+      .option('--all', 'all of your history, not one year')
+      .option('--terminal', 'the terminal story instead of the browser page')
+      .option('--no-open', 'write the page but do not open it')
+      .option('--private', 'with --json: keep project names')
+      .option('--harness <list>', 'only these sources: claude,codex,pi,opencode,cursor,gemini,copilot,antigravity')
+      .option('--project <path>', 'only this project')
+      .option('--timezone <zone>', 'calendar timezone (default: this machine)')
+      .option('--no-motion', 'no animation in the terminal'),
+  ).addHelpText('after', `
+example:
+  potsherd                                           # the same, with no verb
+  potsherd wrapped --year 2025
+  potsherd wrapped --no-open                         # write ~/.slopie/wrapped/<year>/index.html only
+  potsherd wrapped --json | jq .verdict              # the page's data (no quotes, no project names)
+
+the page is one local file with no network access. nothing leaves this machine.`);
+  wrappedCmd.action(async (opts: Record<string, unknown>) => {
+    const o = globals(program, wrappedCmd, opts);
+    await run(() => wrapped(o, opts, Boolean(opts['terminal'])), o);
   });
 
   const records = (cmd: Command) => cmd.option('--records-dir <path>', 'records directory (default ~/.slopie/records; SLOPIE_RECORDS_DIR)');
@@ -356,6 +393,13 @@ example:
   });
 
   const globalsOnly = argv.slice(2).every((a) => GLOBAL_ONLY.test(a));
+  if ((argv.length <= 2 || globalsOnly) && !argv.includes('--json') && process.stdin.isTTY && process.stdout.isTTY) {
+    // `npx slopie`: the Wrapped.
+    const opts: Record<string, unknown> = {color: !argv.includes('--no-color'), ascii: argv.includes('--ascii')};
+    const o = globals(program, program, opts);
+    void run(() => wrapped(o, opts, false), o);
+    return;
+  }
   if (argv.length <= 2 || globalsOnly) {
     const i = argv.indexOf('--width');
     tour({
@@ -367,6 +411,13 @@ example:
     return;
   }
   program.parseAsync(argv).catch((err: unknown) => fail(err, {}));
+}
+
+async function wrapped(o: GlobalOptions, opts: Record<string, unknown>, terminal: boolean): Promise<number> {
+  const {runWrapped} = await import('./commands/wrapped.js');
+  return runWrapped({...o, terminal, year: str(opts['year']), all: Boolean(opts['all']), open: opts['open'] !== false,
+    motion: opts['motion'] !== false, private: Boolean(opts['private']), online: Boolean(opts['online']),
+    harness: str(opts['harness']), project: str(opts['project']), since: str(opts['since']), until: str(opts['until']), timezone: str(opts['timezone']), tone: str(opts['tone'])});
 }
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
@@ -410,7 +461,7 @@ async function run(fn: () => Promise<number>, o: GlobalOptions): Promise<void> {
 }
 
 const VERBS: [string, string][] = [
-  ['audit', 'your year with coding agents, from local history'],
+  ['wrapped', 'your year with coding agents, Wrapped (also: slopie audit)'],
   ['sync', 'every session as a plain-text record your agents can search'],
   ['search', 'search your past coding-agent sessions'],
   ['setup', 'give your agents the one slopie skill'],
@@ -432,7 +483,7 @@ function tour(o: { width?: number; ascii?: boolean; color?: boolean; json?: bool
   print(t.dim(`  also:  ${REST.join('  ')}`));
   print(t.dim(`         ${publicCommandName} help <verb> for any of them`));
   print('');
-  print(`  start here:  ${t.accent(`${publicCommandName} audit`)}`);
+  print(`  start here:  ${t.accent(`npx ${publicCommandName}`)}  ${t.dim('(your year, Wrapped)')}`);
   print('');
 }
 

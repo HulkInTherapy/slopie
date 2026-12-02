@@ -1,5 +1,5 @@
 import { build } from 'esbuild';
-import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -13,6 +13,16 @@ mkdirSync(path.join(here, 'dist'), { recursive: true });
 // falls back to node:sqlite without it). Everything else, commander included, is bundled, so the bundle runs
 // beside an empty node_modules (a plugin install is a git clone with no install step).
 const external = ['better-sqlite3'];
+
+// `import css from './page.css?raw'` inlines a file's text (the Wrapped page's styles and runtime).
+// Vitest/Vite understand `?raw` natively, so tests and the bundle read the same files.
+const raw = {
+  name: 'raw',
+  setup(b) {
+    b.onResolve({filter: /\?raw$/}, args => ({path: path.resolve(args.resolveDir, args.path.slice(0, -4)), namespace: 'raw'}));
+    b.onLoad({filter: /.*/, namespace: 'raw'}, args => ({contents: readFileSync(args.path, 'utf8'), loader: 'text'}));
+  },
+};
 
 const targets = [
   { in: 'src/index.ts', out: 'dist/potsherd.js' },
@@ -32,6 +42,7 @@ for (const t of targets) {
     format: 'esm',
     sourcemap: true,
     external,
+    plugins: [raw],
     logLevel: 'info',
     banner: {
       js: "import { createRequire as __potsherdCreateRequire } from 'node:module';\nconst require = __potsherdCreateRequire(import.meta.url);",
@@ -54,3 +65,5 @@ mkdirSync(path.join(here,'licenses'),{recursive:true});
 copyFileSync(path.join(repo,'licenses','models-dev-MIT.txt'),path.join(here,'licenses','models-dev-MIT.txt'));
 
 copyFileSync(path.join(repo,'licenses','ccusage-MIT.txt'),path.join(here,'licenses','ccusage-MIT.txt'));
+
+copyFileSync(path.join(repo,'licenses','geist-OFL.txt'),path.join(here,'licenses','geist-OFL.txt'));
