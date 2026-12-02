@@ -1,34 +1,55 @@
 # Slopie
 
-**A Wrapped for your coding agents.** One command reads the session history that Claude Code, Codex, Cursor and pi already keep on your disk, and tells you who you were this year.
+**Your 2026, Wrapped, for coding agents.** One command reads the session history that Claude Code, Codex, Cursor and pi already keep on your disk, plays a short trailer in your terminal, and opens your year as a page in your browser.
 
 ```sh
-npx slopie audit
+npx slopie
 ```
 
 No signup, no API key, nothing uploaded. Requires Node.js 22+.
 
-![An example Slopie poster: "The 2AM Deployer", $6,413 at API prices, 6 f-bombs per thank-you, nemesis GPT-6 Sol](https://raw.githubusercontent.com/HulkInTherapy/slopie/main/docs/images/slopie-poster.png)
+![Slopie Wrapped, the verdict slide: "Robin, you are… The Night Shift", with the shareable story card beside it](https://raw.githubusercontent.com/HulkInTherapy/slopie/main/docs/images/wrapped-hero.png)
 
-<sub>Example poster rendered from test data. Yours is computed from your own history.</sub>
+<sub>Rendered from synthetic test data. Yours is computed from your own history.</sub>
 
 ## What you get
 
-A short story in your terminal (←/→ to move), ending on one poster you can share:
+A 15-second trailer in the terminal (tokens, your bill at API prices, your verdict), then a page with one idea per slide:
 
-- **Your archetype.** One of 22, like *The 2AM Deployer*, *Jekyll & Hyde*, *Middle Management*, *The 'Keep going' Button* or *First Spared in the Uprising*, plus 5 rare legendary combos. Every tagline quotes one of your own numbers.
-- **The bill.** What your agent work would cost at API list prices, per agent and per month, plus your priciest day and your single most expensive sentence.
-- **Your manners.** F-bombs per thank-you, how your swearing changed over the year, the hour you're angriest and the hour you're a saint.
-- **Your models.** Which model actually did the work (by recorded output tokens), the one you swear at most and the one you thank most.
-- **Your habits.** Catchphrase, what you call your agent, longest sit, late nights, streaks, how many subagents you launched.
+- **The scale.** Tokens your agents moved this year, and your burn tier: Tourist, Regular, Power User, Token Billionaire or Final Boss. Tiers are fixed thresholds, not a ranking against anyone.
+- **The bill.** What it would cost at API list prices. Pick the plan you actually pay for and it tells you how many times over you got your money's worth.
+- **Showed up.** Your year as a calendar, your active days and your longest streak.
+- **Your clock.** Night owl or early bird, your peak hour, the hour you're angriest and the hour you're a saint.
+- **A quiz.** Guess which model did the most work before the bars reveal it. Then your model eras, from the one you started the year on to the one you're ending on.
+- **Manners and talk.** F-bombs per thank-you, the model you swear at and the one you're sweetest to, your catchphrase, what you call your agent, how often you typed "continue".
+- **The priciest sentence.** One prompt, its cost and how many times your median it was. The sentence itself stays hidden unless you reveal it.
+- **Projects and subagents.** Where your year went, the one that got away, and how you went from doing to managing.
+- **The verdict.** One of six: The Night Shift, Middle Management, Jekyll & Hyde, The Sweetheart, The Grinder or The Spec Writer, with a tagline that quotes one of your own numbers.
 
-Press `s` to save the poster as an image with no project names on it. `--plain` prints the story as text, and `--json` prints the numbers.
+<img alt="Four Wrapped slides on a phone: tokens and burn tier, the year calendar, manners, the verdict" src="https://raw.githubusercontent.com/HulkInTherapy/slopie/main/docs/images/wrapped-phone.png" width="100%">
 
-It takes about 20 seconds the first time on a large history, then about a second.
+**Share it.** Save a 1080×1920 story image or a 1600×900 wide image, save any single slide as its own card, or copy a pre-written post. Project names and prompt text never go on an image.
+
+<img alt="The 1080×1920 share card" src="https://raw.githubusercontent.com/HulkInTherapy/slopie/main/docs/images/wrapped-story.png" width="300">
+
+Keys: `←`/`→` move, `space` pauses (or hold), `1`–`4` answer the quiz. On a phone, tap either side or swipe.
+
+| | |
+|---|---|
+| `npx slopie` | your year: the trailer, then the page (`slopie wrapped` and `slopie audit` do the same) |
+| `slopie wrapped --year 2025` · `--all` | another calendar year, or all of your history |
+| `slopie wrapped --no-open` | write the page without opening a browser |
+| `slopie audit --terminal` | the terminal story instead (also the fallback over SSH or with no display) |
+| `slopie audit --plain` · `--json` | text and the raw numbers, unchanged, for scripts |
+| `slopie wrapped --json` | the page's data (no quotes, no project names) |
+
+The year is the calendar year in your timezone. If your logs start later than January 1 (Claude Code deletes transcripts after 30 days unless `cleanupPeriodDays` is set), the page says when they start. It takes about 20 seconds the first time on a large history, then a few seconds.
 
 ## Private by default
 
-The audit runs entirely on your machine: it reads your session files and writes only a local cache. It makes no network requests unless you pass `--online`, which lets a free hosted model (OpenCode Zen / TypeSafe Jev) polish the story's wording. Even then it sends only aggregates and a few filtered short quotes, never your prompts, and you see a notice before each request.
+Everything runs on your machine. The page is one file, `~/.slopie/wrapped/2026/index.html` (mode 0600), with its fonts embedded and a Content Security Policy that allows no network access at all, so it cannot load or send anything. Your name comes from `git config user.name` and you can edit it on the page.
+
+The audit makes no network requests unless you pass `--online`, which lets a free hosted model (OpenCode Zen / TypeSafe Jev) polish the terminal story's wording. Even then it sends only aggregates and a few filtered short quotes, never your prompts, and you see a notice before each request.
 
 ## How the numbers are made
 
@@ -47,8 +68,6 @@ More detail: [coverage and privacy](docs/audit-terminal.md).
 
 ## Memory for your agents
 
-**slopie — search your past coding-agent sessions.** Plus `slopie audit`, a Wrapped of your year.
-
 Your agents forget, so Slopie keeps every session for them. The format is plain text, because that is what measured best. We tested on a real 35 GB history, with questions about earlier work.
 
 - **31 fresh questions:** agents reading these records with nothing but `rg` and `sed` answered 97–100% correctly (Claude Haiku and Sonnet).
@@ -60,7 +79,7 @@ slopie sync        # every session -> ~/.slopie/records (about a minute the firs
 slopie setup       # give Claude Code, Codex and pi the one slopie skill
 ```
 
-- **Records.** `~/.slopie/records/<harness>/<project>/<date>_<session>.txt` holds one file per session: Claude Code (including Desktop agent sessions), Codex (including `.jsonl.zst` and archived sessions) and pi. Every line carries its turn tag and time (`t12 USER 2026-08-20 20:26 | …`). Tool output is shortened, with a pointer to the raw line. Subagents are named after their parent. Sessions the harness deleted keep their record, and prompts that survive only in `history.jsonl` get a prompt-only record. `INDEX.tsv` has one line per session. Records sync on `slopie sync`, in the background of `slopie audit`, and from the session-start hook.
+- **Records.** `~/.slopie/records/<harness>/<project>/<date>_<session>.txt` holds one file per session: Claude Code (including Desktop agent sessions), Codex (including `.jsonl.zst` and archived sessions) and pi. Every line carries its turn tag and time (`t12 USER 2026-08-20 20:26 | …`). Tool output is shortened, with a pointer to the raw line. Subagents are named after their parent. Sessions the harness deleted keep their record, and prompts that survive only in `history.jsonl` get a prompt-only record. `INDEX.tsv` has one line per session. Records sync on `slopie sync`, in the background of `slopie` / `slopie audit`, and from the session-start hook.
 - **One skill, `slopie`.** Every integration installs exactly one: a Claude Code skill, a block in Codex's `AGENTS.md`, a pi skill (plus a small extension). Its body teaches the record format, how to answer, and how to search. `slopie setup --note` prints it for any other agent. After a resume or compaction, the session-start hook prints this session's record path and the exact command to read its end.
 - **One command, `slopie search`.** A fast lookup over the same records, backed by a local SQLite full-text index built by `sync`. Every reply ends with the exact next command.
   ```sh
@@ -80,7 +99,7 @@ To install globally:
 
 ```sh
 npm install -g slopie
-slopie audit
+slopie
 ```
 
 `potsherd` remains a compatibility alias, and existing `POTSHERD_*` settings and data paths keep working. To build from source:
@@ -89,7 +108,7 @@ slopie audit
 pnpm install --frozen-lockfile
 pnpm build
 pnpm vendor
-node packages/cli/bin/slopie.js audit
+node packages/cli/bin/slopie.js
 ```
 
 Upgrading from 1.8: the old memory store in `~/.potsherd` is no longer used. It is left untouched, and `slopie doctor` says when it is safe to remove by hand. See the [changelog](CHANGELOG.md).

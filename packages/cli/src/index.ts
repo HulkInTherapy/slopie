@@ -65,7 +65,7 @@ function main(argv: string[]): void {
   addGlobals(
     program
       .name(publicCommandName)
-      .description('search your past coding-agent sessions. Plus `slopie audit`, a Wrapped of your year.')
+      .description('your year with coding agents, Wrapped (run with no verb). Plus search over your past sessions.')
       .version(VERSION, '-v, --version')
       .showHelpAfterError(`(run  ${publicCommandName} --help  for the list of verbs)`),
   );

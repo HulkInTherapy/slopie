@@ -30,6 +30,7 @@
   function mon(ym) { return MON[Number(ym.slice(5, 7)) - 1] || ym; }
   function day(d) { return mon(d) + ' ' + Number(d.slice(8, 10)); }
   function hr(h) { h = ((h % 24) + 24) % 24; return h === 0 ? '12am' : h === 12 ? '12pm' : h < 12 ? h + 'am' : (h - 12) + 'pm'; }
+  function nb(s) { return String(s).replace(/ /g, '\u00a0'); }
   function plural(n, a, b) { return n === 1 ? a : (b || a + 's'); }
   /** A headline with exactly one accent word: parts = [before, accent, after]. */
   function headline(cls, before, accent, after) {
@@ -250,7 +251,7 @@
 
   if (D.eras) slide('eras', function (copy, vis) {
     var E = D.eras, one = E.segments.length === 1;
-    add(copy, kick('model eras'), one ? headline('', 'One model, ', 'all year', '.') : headline('', 'From ' + E.first + ' to ', E.last, '.'),
+    add(copy, kick('model eras'), one ? headline('', 'One model, ', 'all year', '.') : headline('', 'From ' + nb(E.first) + ' to ', nb(E.last), '.'),
       body(one ? ['you never strayed from ', { b: E.first }, '.'] : [{ b: E.segments.length + ' changes at the top' }, '. you started ' + (D.year || 'the year') + ' on ' + E.first + ' and you’re ending it on ' + E.last + '.']));
     var total = E.segments.reduce(function (a, s) { return a + s.months; }, 0) || 1;
     var g = el('div', 'gantt r'); g.style.setProperty('--i', '3');
@@ -728,12 +729,28 @@
     });
   }
   function drawPlan(c) {
-    var m = multiple(), ctx = c.ctx;
-    if (m === null) { vbars(c, D.bill.monthly.map(function (x) { return x.usd; }), -1); return; }
-    ctx.font = F(650, 220, false); ctx.fillStyle = INK.acc; ctx.letterSpacing = '-10px'; ctx.fillText(multText(m) + '×', c.x - 6, c.y + 200); ctx.letterSpacing = '0px';
-    text(ctx, 'my money’s worth, on ' + planOf(me.plan)[1], c.x, c.y + 250, c.w, 44, 400, INK.lav, { lines: 2 });
+    var ctx = c.ctx, rows = PLANS.filter(function (p) { return p[2] > 0; }), rh = 104, max = 0;
+    rows.forEach(function (p) { max = Math.max(max, D.bill.usd / (p[2] * D.bill.activeMonths)); });
+    ctx.font = F(400, 30, true); ctx.fillStyle = INK.dim; ctx.fillText('your money\u2019s worth, by plan', c.x, c.y);
+    rows.forEach(function (p, i) {
+      var y = c.y + 40 + i * (rh + 16), m = D.bill.usd / (p[2] * D.bill.activeMonths), sel = p[0] === me.plan;
+      ctx.fillStyle = INK.surf; rr(ctx, c.x, y, c.w, rh, 26);
+      ctx.fillStyle = sel ? INK.acc : INK.lo; rr(ctx, c.x, y, Math.max(60, m / max * c.w), rh, 26);
+      ctx.font = F(500, 38, false); ctx.fillStyle = INK.fg; ctx.fillText(p[1], c.x + 32, y + rh / 2 + 13);
+      ctx.font = F(600, 40, false); ctx.textAlign = 'right'; ctx.fillText(multText(m) + '\u00d7', c.x + c.w - 32, y + rh / 2 + 14); ctx.textAlign = 'left';
+    });
   }
-  function drawCalendar(c) { calStrip(c.ctx, c.x, c.y + 40, c.w, 26); }
+  function calBands(ctx, x, y, w) {
+    var counts = D.calendar.counts, cols = ['#17161f', '#2a2950', '#3f3e8a', '#5f5fd8', '#8f8fff', '#d2d1ff'], b = bands(), weeks = Math.max(b[0].cells.length, b[1].cells.length) / 7;
+    var pitch = w / Math.ceil(weeks), cell = pitch * .8;
+    b.forEach(function (bd, bi) {
+      var top = y + bi * (pitch * 7 + 90);
+      ctx.font = F(400, 26, true); ctx.fillStyle = INK.dim; ctx.fillText(bd.months[0] + ' \u2013 ' + bd.months[bd.months.length - 1], x, top - 18);
+      bd.cells.forEach(function (cc, k) { if (!cc) return; ctx.fillStyle = cols[level(cc.c)]; rr(ctx, x + Math.floor(k / 7) * pitch, top + (k % 7) * pitch, cell, cell, cell * .22); });
+    });
+    void counts;
+  }
+  function drawCalendar(c) { calBands(c.ctx, c.x, c.y + 50, c.w); }
   function drawHours(c) { vbars(c, C.hours, C.peakHour === null ? -1 : C.peakHour); }
   function drawQuiz(c) {
     var ctx = c.ctx, top = D.models.bars[0].pct || 1;

@@ -1,7 +1,7 @@
 {
   "name": "slopie",
-  "version": "1.9.4",
-  "description": "slopie — search your past coding-agent sessions. Plus `slopie audit`, a Wrapped of your year.",
+  "version": "1.9.9",
+  "description": "slopie — your year with coding agents, Wrapped (npx slopie). Plus search over your past coding-agent sessions.",
   "type": "module",
   "license": "MIT",
   "homepage": "https://github.com/HulkInTherapy/slopie",
@@ -20,6 +20,7 @@
     "memory",
     "search",
     "audit",
+    "wrapped",
     "cli",
     "mcp"
   ],
