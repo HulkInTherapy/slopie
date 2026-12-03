@@ -71,6 +71,31 @@ describe('the Wrapped page', () => {
     expect(rendered.last).toContainEqual({children: ['Oct 6 at 7:08 AM', 'br', '(too long to quote)']});
   });
 
+  it('synchronizes the quote and toggle accessibility states when concealment changes', () => {
+    class Element {
+      attributes: Record<string, string> = {};
+      children: Element[] = [];
+      click?: (event: {stopPropagation(): void}) => void;
+      setAttribute(key: string, value: string) { this.attributes[key] = value; }
+      addEventListener(_name: string, listener: Element['click']) { this.click = listener; }
+    }
+    const start = CLIENT.indexOf('  function noteCard(');
+    const code = CLIENT.slice(start, CLIENT.indexOf('\n\n', start));
+    const hideState = {pri: true};
+    const noteCard = runInNewContext(code + "\nnoteCard", {hideState, el: () => new Element(), setIcon: () => {}, store: () => {},
+      add: (target: Element, ...children: Element[]) => { target.children.push(...children); return target; }}) as (text: string, when: string, key: string) => Element;
+    const card = noteCard('Synthetic quote', 'Jan 2 at 3:04 PM', 'pri');
+    const quote = card.children[0]!, eye = card.children[1]!.children[1]!;
+    expect(quote.attributes['aria-hidden']).toBe('true');
+    expect(eye.attributes['aria-pressed']).toBe('true');
+    eye.click!({stopPropagation() {}});
+    expect(quote.attributes['aria-hidden']).toBe('false');
+    expect(eye.attributes['aria-pressed']).toBe('false');
+    eye.click!({stopPropagation() {}});
+    expect(quote.attributes['aria-hidden']).toBe('true');
+    expect(eye.attributes['aria-pressed']).toBe('true');
+  });
+
   it('escapes hostile project names, quotes and names in the data block', () => {
     const block = dataBlock(html);
     expect(block).not.toMatch(/[<>&\u2028\u2029]/);

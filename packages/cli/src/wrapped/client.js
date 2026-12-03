@@ -170,8 +170,14 @@
 
   function noteCard(text, when, key) {
     var card = el('div', 'note paper r'), qe = el('q', '', text), meta = el('div', 'meta'), eye = el('button', 'eye');
-    eye.setAttribute('aria-label', 'Hide or show this prompt');
-    function paint() { var h = hideState[key]; qe.className = h ? 'hid' : ''; setIcon(eye, h ? 'eyeOff' : 'eye'); }
+    eye.setAttribute('aria-label', 'Hide this prompt');
+    function paint() {
+      var hidden = hideState[key];
+      qe.className = hidden ? 'hid' : '';
+      qe.setAttribute('aria-hidden', String(hidden));
+      eye.setAttribute('aria-pressed', String(hidden));
+      setIcon(eye, hidden ? 'eyeOff' : 'eye');
+    }
     eye.addEventListener('click', function (e) {
       e.stopPropagation(); hideState[key] = !hideState[key]; paint();
       if (key === 'pri') store('slopie.show.pri', hideState[key] ? null : '1'); else store('slopie.hide.' + key, hideState[key] ? '1' : null);
