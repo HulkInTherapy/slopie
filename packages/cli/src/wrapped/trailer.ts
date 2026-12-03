@@ -93,7 +93,7 @@ function scanBlock(c: Canvas, state: TrailerState, frame: number): void {
 
   const line = top + 3 + rows.length;
   const cost = dollars === null ? (unicode ? '$ —' : '$ --') : `~${money.format(dollars)}`;
-  centre(c, line, `${number.format(tokens)} tokens   ${unicode ? '·' : '|'}   ${cost}`, C.text, true);
+  centre(c, line, `~${number.format(tokens)} tokens   ${unicode ? '·' : '|'}   ${cost}`, C.text, true);
   const y = line + 2;
   const barWidth = 23;
   const x = Math.max(0, Math.floor((c.w - barWidth) / 2));
@@ -125,13 +125,16 @@ export function trailerFrame(state: TrailerState, t: number, w: number, h: numbe
     scanBlock(c, state, Math.floor(scanT / SPINNER_MS));
     return c;
   }
+  const live = state.progress?.wrapped;
+  const countTo = (from: number, to: number, progress: number) => progress >= 1 ? to : from + (to - from) * progress;
   if (t < BEATS.bill) {
     const k = seg(t, 200, 1500, easeOutQuart);
-    bigBlock(c, 'tokens', shortNumber(f.tokens * (k >= 1 ? 1 : k)).replace(/^0$/, '0'), C.accentHi, alphaOf(t, 0, BEATS.bill),
-      `${Math.round(f.tokens).toLocaleString('en-US')} of them, cache included`);
+    const tokens = countTo(live?.tokens ?? 0, f.tokens, k);
+    bigBlock(c, 'tokens', shortNumber(tokens), C.accentHi, alphaOf(t, 0, BEATS.bill),
+      `${Math.round(tokens).toLocaleString('en-US')} of them, cache included`);
   } else if (t < BEATS.verdict && f.usd !== null) {
     const k = seg(t, BEATS.bill + 200, 1500, easeOutQuart);
-    bigBlock(c, 'at api prices', usd(f.usd * (k >= 1 ? 1 : k)), C.text, alphaOf(t, BEATS.bill, BEATS.verdict), 'what your agents would have cost, list price');
+    bigBlock(c, 'at api prices', usd(countTo(live?.usd ?? 0, f.usd, k)), C.text, alphaOf(t, BEATS.bill, BEATS.verdict), 'what your agents would have cost, list price');
   } else if (t < BEATS.done) {
     const t0 = f.usd === null ? BEATS.bill : BEATS.verdict;
     const a1 = alphaOf(t, t0, BEATS.done), a2 = Math.min(seg(t, t0 + 900, 500, easeOutCubic), a1);
@@ -182,6 +185,7 @@ export function startTrailer(o: {color?: boolean; ascii?: boolean; motion?: bool
   const state: TrailerState = {facts: null, unicode: caps.unicode, ...(o.label ? {label: o.label} : {})};
   const t0 = Date.now();
   let scanChanged = true, lastScanFrame = -1;
+  let renderedProgress: AuditProgressDetail | undefined;
   let reelStart = 0, skipped = false, finished: ((r: 'done' | 'skipped' | 'cancelled') => void) | null = null, stopped = false, wasCancelled = false;
   (globalThis as {__slopieSplash?: {handOff(): void}}).__slopieSplash?.handOff();
   out.write('\x1b[?1049h\x1b[?25l\x1b[H\x1b[2J');
@@ -215,7 +219,10 @@ export function startTrailer(o: {color?: boolean; ascii?: boolean; motion?: bool
       scanChanged = false;
       lastScanFrame = scanFrame;
       const frame = renderer.frame(trailerFrame(state, caps.motion ? t : Math.max(t, BEATS.done), w, h, scanTime));
-      if (frame) out.write(frame);
+      if (frame) {
+        out.write(frame);
+        if (!state.facts) renderedProgress = state.progress;
+      }
       if (state.facts && t >= BEATS.end) finish(skipped ? 'skipped' : 'done');
     } catch {
       finish('done'); // a drawing error never leaves the terminal in raw mode
@@ -247,6 +254,7 @@ export function startTrailer(o: {color?: boolean; ascii?: boolean; motion?: bool
   return {
     setProgress(progress) { state.progress = progress; scanChanged = true; },
     play(facts) {
+      state.progress = renderedProgress;
       state.facts = facts;
       reelStart = Date.now();
       if (skipped || !caps.motion) reelStart = Date.now() - BEATS.done;

@@ -47,11 +47,24 @@ describe('terminal trailer frames', () => {
       const scan = trailerFrame(state, 0, w, h).toText();
       expect(scan).toContain('antigravity');
       expect(scan).toContain('1,234 prompts +');
-      expect(scan).toContain('123,456 tokens');
+      expect(scan).toContain('~123,456 tokens');
       expect(scan).toContain('~$45.67');
       expect(scan).toContain('Mar');
       expect(trailerFrame(state, 0, w, h, 150).toText()).not.toBe(scan);
     }
+  });
+
+  it('settles both reveals smoothly from live estimates above the deduplicated totals', () => {
+    const live = {...progress, wrapped: {...progress.wrapped!, tokens: 200_000, usd: 1000}};
+    const final = {...facts, tokens: 100_000, usd: 500};
+    const state = {progress: live, facts: final, unicode: true};
+    const stable = (tokens: number, usd: number) => ({...state, progress: {...live, wrapped: {...live.wrapped, tokens, usd}}, facts: {...final, tokens, usd}});
+    expect(at(state, 200)).toBe(at(stable(200_000, 1000), 200));
+    expect(at(state, 950)).toBe(at(stable(106_250, 531.25), 950));
+    expect(at(state, 2000)).toBe(at(stable(100_000, 500), 2000));
+    expect(at(state, BEATS.bill + 200)).toBe(at(stable(200_000, 1000), BEATS.bill + 200));
+    expect(at(state, BEATS.bill + 950)).toBe(at(stable(106_250, 531.25), BEATS.bill + 950));
+    expect(at(state, BEATS.bill + 2000)).toBe(at(stable(100_000, 500), BEATS.bill + 2000));
   });
 
   it('says "is ready" when no browser was opened', () => {

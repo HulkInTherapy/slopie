@@ -229,6 +229,25 @@ describe('Wrapped scan', () => {
     expect(progress?.wrapped).toMatchObject({tokens: 1_100_000, usd: 4.5, month: 9, monthsRead: 1 << 9});
   });
 
+  it('marks each month of scoped usage or prompts within one file', async () => {
+    const {dirs, options, write} = home();
+    write(path.join(dirs.claude, 'projects', 'p', 's1.jsonl'), [
+      user('u1', 'Earlier synthetic prompt', {timestamp: '2026-01-01T01:00:00Z'}),
+      user('u2', 'In-window synthetic prompt', {timestamp: '2026-02-01T01:00:00Z'}),
+      assistant('m1', 'r1', {input_tokens: 100, output_tokens: 10}, {timestamp: '2026-03-01T01:00:00Z'}),
+      user('u3', 'Final synthetic prompt', {timestamp: '2026-04-01T01:00:00Z'}),
+    ]);
+    const session = createAuditSession({...options, harnesses: ['claude'], since: '2026-02-01', wrappedProgress: true});
+    const updates: AuditProgressDetail[] = [];
+    try {
+      await session.run(event => {
+        if (event.type === 'progress' && event.progress.detail) updates.push(event.progress.detail);
+      });
+    } finally { session.dispose(); }
+    const progress = updates.find(detail => detail.stage === 'aggregating');
+    expect(progress?.wrapped).toMatchObject({month: 3, monthsRead: 0b1110, tokens: 110});
+  });
+
   it('verifies only matching heads when probing native copies', () => {
     const {dirs, write} = home();
     const head = user('u1', 'a'.repeat(9000));

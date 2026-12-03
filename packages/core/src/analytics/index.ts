@@ -572,10 +572,19 @@ class LocalAuditSession implements AuditSession {
     const inRange = (at: number | null) => at === null ? scope.from === -Infinity && scope.to === Infinity : at >= scope.from && at <= scope.to;
     const allowed = (project: string | null) => !policy.ignored(project) && (scope.project === null || (project !== null && (project.replace(/\/+$/, '') || '/') === scope.project));
     let latest = -Infinity, human = 0;
-    if (!f.child && !f.automated) for (const p of f.prompts) {
-      if (p.kind !== 'human' || !inRange(p.at) || !allowed(p.project ?? f.project)) continue;
-      human++;
-      if (p.at !== null && p.at > latest) latest = p.at;
+    const markMonth = (at: number | null) => {
+      if (at === null) return;
+      const month = Number(scope.month.format(at)) - 1;
+      progress.monthsRead |= 1 << month;
+      if (at > latest) {
+        latest = at;
+        progress.month = month;
+      }
+    };
+    for (const p of f.prompts) {
+      if (p.kind === 'excluded' || !inRange(p.at) || !allowed(p.project ?? f.project)) continue;
+      markMonth(p.at);
+      if (p.kind === 'human' && !f.child && !f.automated) human++;
     }
     if (allowed(f.project)) for (const u of f.usage) {
       if (!inRange(u.at)) continue;
@@ -583,12 +592,7 @@ class LocalAuditSession implements AuditSession {
       const price = this.book.lookup(u.model);
       const fast = u.tier === 'fast' || (f.harness === 'codex' && u.tier === undefined && scope.codexFast);
       if (price) progress.usd = (progress.usd ?? 0) + usageCost(u, price, fast);
-      if (u.at !== null && u.at > latest) latest = u.at;
-    }
-    if (latest !== -Infinity) {
-      const month = Number(scope.month.format(latest)) - 1;
-      progress.month = month;
-      progress.monthsRead |= 1 << month;
+      markMonth(u.at);
     }
     return human;
   }
