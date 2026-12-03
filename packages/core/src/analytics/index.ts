@@ -25,7 +25,7 @@ import {DictionaryLookup} from './story-dictionary.js';
 import {enrichStory} from './story-enrich.js';
 import type {AuditProgressDetail, AuditStory} from './story-contracts.js';
 import {aggregate, dayFormatter, projectName, type Aggregate} from './aggregate.js';
-import {PriceBook} from './pricing.js';
+import {PriceBook, usageCost} from './pricing.js';
 import {bundledModelCatalog} from './model-catalog.js';
 import {cachedPublicCatalog, refreshPublicCatalog} from './catalog-service.js';
 import {FactsCache} from './facts-cache.js';
@@ -265,7 +265,7 @@ class LocalAuditSession implements AuditSession {
   }
 
   private progress(stage: AuditSnapshot['status'], label: string, completed: number, total: number | null): void {
-    const detail = this.detail ? {...this.detail, harnesses: this.detail.harnesses.map(h => ({...h})), counts: {...this.detail.counts}, elapsedMs: Math.round(performance.now() - this.t0)} : undefined;
+    const detail = this.detail ? {...this.detail, harnesses: this.detail.harnesses.map(h => ({...h})), counts: {...this.detail.counts}, ...(this.detail.wrapped ? {wrapped: {...this.detail.wrapped}} : {}), elapsedMs: Math.round(performance.now() - this.t0)} : undefined;
     this.publish({status: stage, progress: {stage, label, completed, total, unit: 'candidate_source', provisional: true, cancellable: true, ...(detail ? {detail} : {})}}, true);
   }
 
@@ -285,6 +285,7 @@ class LocalAuditSession implements AuditSession {
       this.detail = {
         stage: 'discovering',
         harnesses: harnesses.map(h => ({harness: h, files: 0, bytes: 0, filesDone: 0, firstAt: null, lastAt: null, discovered: false, absent: false, chats: 0, prompts: 0})),
+        ...(this.options.wrappedProgress ? {wrapped: {tokens: 0, usd: null, month: null, monthsRead: 0}} : {}),
         counts: {files: 0, filesDone: 0, bytes: 0, bytesDone: 0, messages: 0, chats: 0, prompts: 0, filesCached: 0, filesResumed: 0, automatedRuns: 0}, elapsedMs: 0,
       };
       // The facts cache is loaded first: it already knows the harness of immutable archive copies.
@@ -298,7 +299,7 @@ class LocalAuditSession implements AuditSession {
         this.detail = {...this.detail, harnesses: this.detail.harnesses.map(h => h.harness === harness ? {...h, files: row.files, bytes: row.bytes, discovered: true, absent: row.files === 0} : h),
           counts: {...this.detail.counts, files: this.detail.counts.files + row.files, bytes: this.detail.counts.bytes + row.bytes}};
         this.progress('discovering', 'Finding your agents', 0, null);
-      }, (file, size, mtimeMs, known) => cache.probe(file, size, mtimeMs, () => probeFile(file, known)));
+      }, (file, size, mtimeMs, known) => cache.probe(file, size, mtimeMs, () => probeFile(file, known), true));
       t = lap('discoverMs', t);
       // ---- copies: a file that is a prefix snapshot of a longer copy of the same session is not parsed.
       let relations: PrefixRelation[] = [];
@@ -307,7 +308,7 @@ class LocalAuditSession implements AuditSession {
         const candidates = [];
         for (const job of found.jobs as (ScanJob & {mtimeMs: number})[]) {
           if (job.harness === 'auto') continue;
-          const probe = cache.probe(job.file, job.size, job.mtimeMs, () => probeFile(job.file, job.harness as NativeHarness));
+          const probe = cache.probe(job.file, job.size, job.mtimeMs, () => probeFile(job.file, job.harness as NativeHarness, !job.archive));
           if (probe) candidates.push({file: job.file, probe, archive: !!job.archive});
         }
         const pruned = pruneCopies(candidates, cache.relations);
@@ -344,6 +345,7 @@ class LocalAuditSession implements AuditSession {
       this.policy = loadPolicy(this.root);
       // Unreadable opt-outs stop the audit before any transcript is read, counted, cached or sent.
       assertPolicy(this.policy);
+      if (this.options.wrappedProgress) this.prepareWrappedProgress(this.current.scope);
       t = lap('policyMs', t);
       this.detail = {...this.detail, stage: 'reading'};
       this.publish({sources: this.current.sources.map(s => {
@@ -525,6 +527,20 @@ class LocalAuditSession implements AuditSession {
   private skippedCopies = new Map<string, string>();
   private archiveParsedBytes = 0;
 
+  private wrappedScope: {
+    from: number; to: number; project: string | null; codexFast: boolean; month: Intl.DateTimeFormat;
+  } | null = null;
+
+  private prepareWrappedProgress(scope: AuditSnapshot['scope']): void {
+    this.wrappedScope = {
+      from: scope.eventFrom ? Date.parse(scope.eventFrom) : -Infinity,
+      to: scope.asOf ? Date.parse(scope.asOf) : Infinity,
+      project: scope.project,
+      codexFast: codexFastDefault(this.options),
+      month: new Intl.DateTimeFormat('en-US', {month: 'numeric', timeZone: scope.timezone}),
+    };
+  }
+
   /** Running counts for the loading story (cheap: a few additions per file). */
   private count(f: SourceFacts | null, bytes: number, cached = false): void {
     const d = this.detail;
@@ -543,9 +559,42 @@ class LocalAuditSession implements AuditSession {
     c.messages += f.usage.length + f.prompts.length;
     const chat = f.child ? 0 : f.harness === 'claude' ? (f.sessionIds?.length ? 1 : 0) : 1;
     let human = 0;
-    for (const p of f.prompts) if (p.kind === 'human') human++;
+    if (d.wrapped && this.wrappedScope) human = this.countWrapped(f, d.wrapped, this.wrappedScope);
+    else for (const p of f.prompts) if (p.kind === 'human') human++;
     c.chats += chat; c.prompts += human;
     if (row) { row.chats += chat; row.prompts += human; }
+  }
+
+  private countWrapped(f: SourceFacts, progress: NonNullable<AuditProgressDetail['wrapped']>, scope: NonNullable<LocalAuditSession['wrappedScope']>): number {
+    const policy = this.policy!;
+    if (f.excluded || (policy.forgotten.size && (policy.forgotten.has(sourceId(f.harness, f.sessionId))
+      || (f.parentId && policy.forgotten.has(sourceId(f.harness, f.parentId)))))) return 0;
+    const inRange = (at: number | null) => at === null ? scope.from === -Infinity && scope.to === Infinity : at >= scope.from && at <= scope.to;
+    const allowed = (project: string | null) => !policy.ignored(project) && (scope.project === null || (project !== null && (project.replace(/\/+$/, '') || '/') === scope.project));
+    let latest = -Infinity, human = 0;
+    const markMonth = (at: number | null) => {
+      if (at === null) return;
+      const month = Number(scope.month.format(at)) - 1;
+      progress.monthsRead |= 1 << month;
+      if (at > latest) {
+        latest = at;
+        progress.month = month;
+      }
+    };
+    for (const p of f.prompts) {
+      if (p.kind === 'excluded' || !inRange(p.at) || !allowed(p.project ?? f.project)) continue;
+      markMonth(p.at);
+      if (p.kind === 'human' && !f.child && !f.automated) human++;
+    }
+    if (allowed(f.project)) for (const u of f.usage) {
+      if (!inRange(u.at)) continue;
+      progress.tokens += u.input + u.output + u.cacheRead + u.cacheWrite;
+      const price = this.book.lookup(u.model);
+      const fast = u.tier === 'fast' || (f.harness === 'codex' && u.tier === undefined && scope.codexFast);
+      if (price) progress.usd = (progress.usd ?? 0) + usageCost(u, price, fast);
+      markMonth(u.at);
+    }
+    return human;
   }
 
   /** Throttled progress event (≤20/s). */
@@ -637,6 +686,7 @@ class LocalAuditSession implements AuditSession {
     if (this.current.launch) {
       if (this.detail) this.detail = {...this.detail, stage: 'detecting', counts: {...this.detail.counts, messages: a.responses + userMessages, chats: a.topLevelConversations, prompts: human, automatedRuns: a.automatedRuns},
         harnesses: this.detail.harnesses.map(h => ({...h, chats: a.harness[h.harness].conversations, prompts: a.harness[h.harness].humanPrompts}))};
+      if (this.detail?.wrapped) this.setStage('detecting');
       const aliases = new Map(projects.map(p => [p.path ?? '(unknown)', p.alias]));
       const policy = this.policy;
       const ts = performance.now();

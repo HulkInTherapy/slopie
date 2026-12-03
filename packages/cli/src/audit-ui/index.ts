@@ -15,16 +15,11 @@
  */
 import type { AuditSession, AuditSnapshot, AuditScope } from '../../../core/src/analytics/contracts.js';
 import { renderPlain, renderShareSvg } from './plain.js';
-import { runWallboard, type TerminalResult } from './terminal.js';
+import { runWallboard, type TerminalOptions, type TerminalResult } from './terminal.js';
 import { storyShareSvg } from './share.js';
 import { storyOf } from './story/source.js';
 
-export interface AuditTerminalOptions {
-  color?: boolean;
-  ascii?: boolean;
-  width?: number;
-  motion?: boolean;
-  private?: boolean;
+export interface AuditTerminalOptions extends Pick<TerminalOptions, 'color' | 'ascii' | 'width' | 'motion' | 'private' | 'redactStory'> {
   /** Kept for CLI compatibility; the wallboard has no scope editor. */
   onScopeRequest?: (scope: AuditScope) => void;
 }

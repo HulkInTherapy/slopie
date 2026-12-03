@@ -43,23 +43,27 @@ describe('review fixes', () => {
     }
     const d = wrappedModel(typed('autopilot'), {year: 2026, name: GITNAME});
     expect(d.talk?.phrase).toBe(PHRASE); // the page itself may show it
-    expect(d.verdict.tagline).toContain('64 one-word nudges');
+    expect(leaks([d.personality.line, d.personality.name, ...d.personality.traits].join(' '))).toEqual([]);
   });
 
-  it('1: the talk card image draws counts with fixed labels; its text never comes from the page', () => {
-    const draw = /function drawWords\(c\) \{([\s\S]*?)\n  \}\n/.exec(CLIENT)![1]!;
-    for (const line of draw.split('\n').filter(l => /T\.(phrase|petName|nudge|runnersUp)\b/.test(l))) expect(line.trim()).toMatch(/^if \(T\.(phrase|petName|nudge)\) rows\.push\(\['[a-z -]+', T\.\w+Count\]\);$/);
-    expect(CLIENT).toMatch(/cardText: function \(\) \{[\s\S]*?hero: '\\u00d7' \+ int\(n\)/);
+  it('1: the share images draw counts and fixed labels only; no typed text reaches the canvas', () => {
+    const body = /function renderShare\(wide, scaleTo\) \{([\s\S]*?)\n  \}\n/.exec(CLIENT)![1]!;
+    for (const typedField of ['D.talk', 'D.projects', 'D.priciest', 'D.last', '.quote', 'first.text', '.phrase', 'petName', 'nudge']) expect(body, typedField).not.toContain(typedField);
+    // the one prompt-related line is the first prompt's time, never its text
+    expect(body).toContain("'first prompt: ' + D.first.when");
   });
 
-  it('2: wrapped --json is an allowlist: no quotes, phrases, nudge words or git name; projects only with --private', () => {
+  it('2: wrapped --json is an allowlist: no quotes, phrases, nudge words or git name; project aliases only', () => {
     const d = wrappedModel(typed('autopilot'), {year: 2026, name: GITNAME});
     const pub = JSON.stringify(publicWrapped(d));
     expect(leaks(pub)).toEqual([]);
     expect(Object.keys(publicWrapped(d))).not.toContain('name');
     expect(publicWrapped(d).talk).toEqual({catchphraseCount: 99, petNameCount: 30, nudgeCount: 64});
+    expect(Object.keys(publicWrapped(d))).not.toContain('first');
+    expect(Object.keys(publicWrapped(d))).not.toContain('last');
+    expect(publicWrapped(d).personality.code).toMatch(/^[ND][SP][BH][LQ]$/);
     for (const p of d.projects!.top) expect(pub).not.toContain(`"${p.name}"`);
-    expect(publicWrapped(d, true).projects!.top.map(p => p.name)).toEqual(d.projects!.top.map(p => p.name));
+    expect(publicWrapped(d).projects!.top.map(p => p.name)).toEqual(['Project A', 'Project B', 'Project C', 'Project D', 'Project E']);
   });
 
   it('3: Windows opens without cmd.exe, the path as one argv entry', () => {
@@ -156,7 +160,8 @@ describe('review fixes', () => {
   it('13: the plan multiple keeps cents and reads as an approximation over the active months', () => {
     const d = wrappedModel(storySnapshot(), {year: 2026, name: null});
     expect(d.bill!.exact).toBeCloseTo(6412.51, 2);
-    expect(CLIENT).toContain('D.bill.exact / (p[2] * D.bill.activeMonths)');
+    expect(d.bill!.multiple).toBe(Math.round(6412.51 / (200 * d.bill!.activeMonths) * 10) / 10);
+    expect(CLIENT).toContain('what a $200 Max plan costs over');
     expect(CLIENT).not.toMatch(/of 2026/);
     expect(postText(d, 31)).toContain('(≈31× my plan)');
   });
@@ -166,6 +171,6 @@ describe('review fixes', () => {
     const story = (s.launch as {story: Record<string, any>}).story;
     story.rhythm = {...story.rhythm, hours: new Array(24).fill(0), peakHour: null};
     expect(wrappedModel(s, {year: 2026, name: null}).clock).toBeNull();
-    expect(CLIENT).toContain("if (C) slide('clock'");
+    expect(CLIENT).toContain("if (D.clock) slide('clock'");
   });
 });

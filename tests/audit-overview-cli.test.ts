@@ -27,7 +27,7 @@ function fixture(){
   const network=path.join(root,'trap-network.mjs');
   fs.writeFileSync(network,"import http from 'node:http';import https from 'node:https';const block=()=>{throw new Error('Unexpected overview network request')};globalThis.fetch=block;http.request=block;https.request=block;");
   const common=['--claude-dir',roots.claude,'--codex-dir',roots.codex,'--pi-dir',roots.pi,'--opencode-dir',roots.opencode,'--potsherd-dir',roots.owned];
-  const run=(flags:string[])=>spawnSync(process.execPath,['--experimental-loader',trap,'--import',network,cli,'audit',...flags,...common],{encoding:'utf8',timeout:20000,env:{...process.env,NO_COLOR:'1',NODE_NO_WARNINGS:'1'}});
+  const run=(flags:string[], verb='audit')=>spawnSync(process.execPath,['--experimental-loader',trap,'--import',network,cli,verb,...flags,...common],{encoding:'utf8',timeout:20000,env:{...process.env,NO_COLOR:'1',NODE_NO_WARNINGS:'1',SLOPIE_NO_SYNC:'1'}});
   return {root,roots,attempts,run};
 }
 function inventory(root:string):Record<string,string>{
@@ -49,6 +49,15 @@ describe('compiled CLI audit route boundary',()=>{
     expect(result.stdout).not.toContain('\u001b');
     expect(fs.existsSync(f.attempts)).toBe(false);
     const after=inventory(f.root);for(const [file,hash] of Object.entries(before))expect(after[file]).toBe(hash);expect(Object.keys(after).filter(file=>!(file in before)).every(file=>file.startsWith('owned/audit-derived/'))).toBe(true);expect(fs.existsSync(path.join(f.roots.owned,'potsherd.db'))).toBe(false);
+  });
+  it('keeps project aliases in Wrapped JSON with --private',()=>{
+    const f=fixture();
+    const result=f.run(['--all','--json','--private','--no-open'],'wrapped');
+    expect(result.status,result.stderr).toBe(0);
+    const report=JSON.parse(result.stdout);
+    expect(report.projects.top).toEqual([{name:'Project A',prompts:3}]);
+    expect(result.stdout).not.toContain('PRIVATE-CUSTOMER-NAME');
+    expect(result.stdout).not.toContain('A private requested feature.');
   });
   it('renders noninteractive plain output with all UI dependencies blocked',()=>{
     const f=fixture(),result=f.run(['--overview','--plain','--ascii']);

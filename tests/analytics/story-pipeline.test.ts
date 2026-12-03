@@ -70,6 +70,23 @@ describe('story in the audit pipeline', () => {
     }
   });
 
+  it('keeps the actual first and last timestamps and excerpts only the first non-empty line', async () => {
+    const {dirs, options, write} = home();
+    const first = 'Update the  damn synthetic widget ' + 'with readable labels '.repeat(9);
+    const file = path.join(dirs.claude, 'projects', 'p', 's1.jsonl');
+    const middle = user('u2', 'synthetic middle request', 5);
+    write(file, [user('u1', 'my doctor said rest', 0), middle, user('u3', 'open /Users/example/file.txt', 10)]);
+    const rejected = (await run(options)).launch!.story!.highlights;
+    expect(rejected.firstPrompt).toMatchObject({at: at(0), quote: null});
+    expect(rejected.latestPrompt).toMatchObject({at: at(10), quote: null});
+
+    write(file, [user('u1', '\n  \n' + first + '\nSynthetic extra detail', 0), middle, user('u3', 'Check the   synthetic layout\nSynthetic appendix', 10)]);
+    const firstRun = (await run({...options, derivedCacheDir: path.join(dirs.cache, 'excerpts')})).launch!.story!.highlights;
+    expect(firstRun.firstPrompt).toMatchObject({at: at(0), quote: 'Update the d**n synthetic widget ' + 'with readable labels '.repeat(5).trimEnd() + '…'});
+    expect(firstRun.latestPrompt).toMatchObject({at: at(10), quote: 'Check the synthetic layout'});
+    expect(firstRun.firstPrompt!.quote!.length).toBeLessThanOrEqual(140);
+  });
+
   it('prefers the typed text from history.jsonl over a transcript with an expanded paste', async () => {
     const {dirs, options, write} = home();
     const pasted = 'look at this log ' + 'damn error line '.repeat(5);

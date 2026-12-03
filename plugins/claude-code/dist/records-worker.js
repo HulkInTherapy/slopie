@@ -714,6 +714,7 @@ var CLASSIFY_MAX_BYTES = 512 * 1024 * 1024;
 
 // packages/core/src/analytics/extract.ts
 var SUBAGENT_DIR = `${path.sep}subagents${path.sep}`;
+var LARGE_IMAGE = 16 * 1024;
 var CHUNK = 4 * 1024 * 1024;
 var MAX_LINE = 256 * 1024 * 1024;
 var RESUME_RECENT_MS = 48 * 36e5;
@@ -728,8 +729,7 @@ function isZstd(fd) {
   return head.length === 4 && head.readUInt32LE(0) === ZSTD_MAGIC;
 }
 var ZSTD_INPUT = 1024 * 1024;
-var ZSTD_OUTPUT = 1024 * 1024;
-function chunkedZstd() {
+function chunkedZstd(fd) {
   const Engine = zlib.ZstdDecompress;
   if (zstdMode !== "node" || !Engine) return null;
   let engine;
@@ -746,75 +746,68 @@ function chunkedZstd() {
   engine.on("error", () => {
   });
   const flush = zlib.constants.ZSTD_e_continue;
+  const input = Buffer.allocUnsafe(ZSTD_INPUT);
+  let inOffset = 0, available = 0, drain = false, atEnd = false, closed = false;
   return {
-    step(input) {
-      const outs = [];
-      let inOff = 0, availIn = input.length;
-      for (; ; ) {
-        const out = Buffer.allocUnsafe(ZSTD_OUTPUT);
-        handle.writeSync(flush, input, inOff, availIn, out, 0, out.length);
+    read(target, offset, length) {
+      let written = 0;
+      while (!closed && !atEnd && written < length) {
+        if (!available && !drain) {
+          inOffset = 0;
+          available = fs.readSync(fd, input, 0, input.length, null);
+          if (!available) {
+            atEnd = true;
+            break;
+          }
+        }
+        const remaining = length - written;
+        handle.writeSync(flush, input, inOffset, available, target, offset + written, remaining);
         if (engine.destroyed) throw new Error("zstd_corrupt");
-        const availOut = state[0], availInAfter = state[1];
-        if (out.length - availOut > 0) outs.push(out.subarray(0, out.length - availOut));
-        inOff += availIn - availInAfter;
-        availIn = availInAfter;
-        if (availOut !== 0) break;
+        inOffset += available - state[1];
+        available = state[1];
+        written += remaining - state[0];
+        drain = state[0] === 0;
       }
-      return outs;
+      return written;
     },
-    close: () => engine.close()
+    close() {
+      if (!closed) engine.close();
+      closed = true;
+    }
   };
 }
 function zstdStream(fd, file, hashes) {
   zstdMode ??= zstdSupport();
-  const engine = chunkedZstd();
-  let pending = [], inPos = 0, done = false;
-  const input = engine ? Buffer.allocUnsafe(ZSTD_INPUT) : null;
-  const emit = (out) => {
-    if (out.length) {
-      pending.push(out);
-      hashes?.push(out);
+  const engine = chunkedZstd(fd);
+  let pending = Buffer.alloc(0);
+  let full = null, position = 0;
+  const decode = (target, offset, length) => {
+    let n;
+    if (engine) n = engine.read(target, offset, length);
+    else {
+      full ??= decompressZstd(file);
+      n = full.copy(target, offset, position, position + length);
+      position += n;
     }
-  };
-  const fill = () => {
-    if (!engine) {
-      emit(decompressZstd(file));
-      done = true;
-      return;
-    }
-    const n = fs.readSync(fd, input, 0, ZSTD_INPUT, inPos);
-    inPos += n;
-    if (!n) {
-      done = true;
-      engine.close();
-      return;
-    }
-    try {
-      for (const out of engine.step(input.subarray(0, n))) emit(out);
-    } catch (error) {
-      done = true;
-      engine.close();
-      throw error;
-    }
+    if (hashes && n) hashes.push(target.subarray(offset, offset + n));
+    return n;
   };
   return {
     read(target, offset, length) {
-      while (!pending.length && !done) fill();
-      let written = 0;
-      while (written < length && pending.length) {
-        const head = pending[0], n = Math.min(head.length, length - written);
-        head.copy(target, offset + written, 0, n);
-        written += n;
-        if (n === head.length) pending.shift();
-        else pending[0] = head.subarray(n);
-      }
-      return written;
+      const n = pending.length ? pending.copy(target, offset, 0, length) : 0;
+      if (n) pending = pending.subarray(n);
+      return n === length ? n : n + decode(target, offset + n, length - n);
     },
     peek(max) {
-      while (pending.reduce((x, p) => x + p.length, 0) < max && !done) fill();
-      const all = Buffer.concat(pending);
-      pending = all.length ? [all] : [];
-      return all.subarray(0, max);
+      if (pending.length < max) {
+        const target = Buffer.allocUnsafe(max);
+        const offset = pending.copy(target);
+        pending = target.subarray(0, offset + decode(target, offset, max - offset));
+      }
+      return pending.subarray(0, max);
+    },
+    close() {
+      engine?.close();
     }
   };
 }
@@ -852,8 +845,9 @@ var CHUNK2 = 4 * 1024 * 1024;
 var MAX_LINE2 = 512 * 1024 * 1024;
 function forEachLine(file, onLine) {
   const fd = fs2.openSync(file, "r");
+  let zst = null;
   try {
-    const zst = isZstd(fd) ? zstdStream(fd, file, null) : null;
+    zst = isZstd(fd) ? zstdStream(fd, file, null) : null;
     let buffer = Buffer.allocUnsafe(CHUNK2);
     let filled = 0, position = 0, lineNo = 0, skipping = false;
     for (; ; ) {
@@ -890,6 +884,7 @@ function forEachLine(file, onLine) {
       filled = end - start;
     }
   } finally {
+    zst?.close();
     fs2.closeSync(fd);
   }
 }

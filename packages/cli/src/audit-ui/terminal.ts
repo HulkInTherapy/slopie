@@ -7,6 +7,7 @@
  * - Alt screen, cursor, raw mode and bracketed paste are always restored (quit, signals, crashes).
  * - A transfer notice is acknowledged only after the frame showing it in full has been flushed.
  */
+import { publicAuditSnapshot } from '@potsherd/core';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AuditEvent, AuditSession, AuditSnapshot } from '../../../core/src/analytics/contracts.js';
@@ -27,6 +28,29 @@ import { wentOnline } from './story/source.js';
 import { crashReason, detailLines, type AuditCrash } from './view-model.js';
 import { tildePath } from '../audit-crash-log.js';
 
+function wrappedTerminalSnapshot(snapshot: AuditSnapshot): AuditSnapshot {
+  const safe = publicAuditSnapshot(snapshot);
+  const original = snapshot.launch?.story;
+  const story = safe.launch?.story;
+  const aliases = new Map((original?.projects ?? []).map((p, i) => [p.alias, `project ${i + 1}`]));
+  const projectAlias = (alias: string) => aliases.get(alias) ?? `project ${aliases.size + 1}`;
+  const projects = safe.projects.map(p => {
+    if (!aliases.has(p.alias)) aliases.set(p.alias, `project ${aliases.size + 1}`);
+    const alias = projectAlias(p.alias);
+    return {...p, alias, displayName: alias};
+  });
+  if (!story || !original) return {...safe, projects};
+  const aliasCopy = (text: string) => text.replace(/\bProject (?:[A-Z]|\d+)\b/g, alias => aliases.get(alias) ?? alias);
+  const away = original.projects.find(p => p.name === original.highlights.gotAway?.project);
+  return {...safe, projects, launch: {...safe.launch!, story: {
+    ...story,
+    projects: story.projects.map(p => ({...p, id: projectAlias(p.alias), alias: projectAlias(p.alias)})),
+    cards: story.cards.filter(c => c.id !== 'continue_count').map(c => ({...c, headline: aliasCopy(c.headline), support: aliasCopy(c.support)})),
+    highlights: {...story.highlights, catchphrase: null, petName: null,
+      gotAway: story.highlights.gotAway ? {...story.highlights.gotAway, project: away ? projectAlias(away.alias) : null} : null},
+  }}};
+}
+
 export interface TerminalIo {
   stdin: NodeJS.ReadStream;
   stdout: NodeJS.WriteStream;
@@ -40,6 +64,7 @@ export interface TerminalOptions {
   width?: number;
   motion?: boolean;
   private?: boolean;
+  redactStory?: boolean;
   /** Where `s` saves the share card (default: the current directory). */
   shareDir?: string;
   /** Injected clock for tests. */
@@ -408,6 +433,11 @@ export async function runWallboard(session: AuditSession, options: TerminalOptio
     return [...cards.slice(0, -1), board];
   }
 
+  function currentDeck(): DeckCard[] {
+    const snapshot = options.redactStory ? wrappedTerminalSnapshot(view.snapshot) : view.snapshot;
+    return decorate(buildDeck(snapshot));
+  }
+
   /* ── navigation ── */
 
   function startDeck(now: number): void {
@@ -416,7 +446,7 @@ export async function runWallboard(session: AuditSession, options: TerminalOptio
     // Re-runs open on the verdict (the screenshot); → replays the story from the cover.
     openedOnBoard = !!history && !history.firstRun;
     bannerOn = openedOnBoard;
-    deck = decorate(buildDeck(view.snapshot));
+    deck = currentDeck();
     mode = 'deck';
     index = openedOnBoard ? deck.length - 1 : 0;
     enteredAt = now;
@@ -455,7 +485,7 @@ export async function runWallboard(session: AuditSession, options: TerminalOptio
       queue.length = 0;
       lingering = null;
       session.cancel();
-      if (mode === 'deck') { deck = decorate(buildDeck(view.snapshot)); index = Math.min(index, deck.length - 1); }
+      if (mode === 'deck') { deck = currentDeck(); index = Math.min(index, deck.length - 1); }
       flash('Cleared by your privacy settings');
       return;
     }
@@ -479,7 +509,7 @@ export async function runWallboard(session: AuditSession, options: TerminalOptio
     if (mode === 'deck' && view.snapshot !== deckSnapshot) {
       const id = deck[index]?.id;
       deckSnapshot = view.snapshot;
-      deck = decorate(buildDeck(view.snapshot));
+      deck = currentDeck();
       const found = deck.findIndex(card => card.id === id);
       index = found >= 0 ? found : Math.min(index, deck.length - 1);
     }
@@ -507,7 +537,7 @@ export async function runWallboard(session: AuditSession, options: TerminalOptio
       else if (key === 'back') stop();
       return;
     }
-    if (bannerOn) { bannerOn = false; deck = decorate(buildDeck(view.snapshot)); }
+    if (bannerOn) { bannerOn = false; deck = currentDeck(); }
     const card = current();
     if (!card) return;
     if (notes) {

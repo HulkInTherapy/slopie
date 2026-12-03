@@ -8,7 +8,7 @@ npx slopie
 
 No signup, no API key, nothing uploaded. Requires Node.js 22+.
 
-![Slopie Wrapped, the verdict slide: "Robin, you are… The Night Shift", with the shareable story card beside it](https://raw.githubusercontent.com/HulkInTherapy/slopie/main/docs/images/wrapped-hero.png)
+![Slopie Wrapped, the first slide: a huge "2026" in a serif, each digit filled with its own grainy colour aura, and "Hi Robin." below](https://raw.githubusercontent.com/HulkInTherapy/slopie/main/docs/images/wrapped-hero.jpg)
 
 <sub>Rendered from synthetic test data. Yours is computed from your own history.</sub>
 
@@ -17,22 +17,23 @@ No signup, no API key, nothing uploaded. Requires Node.js 22+.
 A 15-second trailer in the terminal (tokens, your bill at API prices, your verdict), then a page with one idea per slide:
 
 - **The scale.** Tokens your agents moved this year, and your burn tier: Tourist, Regular, Power User, Token Billionaire or Final Boss. Tiers are fixed thresholds, not a ranking against anyone.
-- **The bill.** What it would cost at API list prices. Pick the plan you actually pay for and it tells you how many times over you got your money's worth.
+- **The bill.** What it would cost at API list prices, and how many times over that is a $200/month Max plan for the months you were active.
 - **Showed up.** Your year as a calendar, your active days and your longest streak.
 - **Your clock.** Night owl or early bird, your peak hour, the hour you're angriest and the hour you're a saint.
-- **A quiz.** Guess which model did the most work before the bars reveal it. Then your model eras, from the one you started the year on to the one you're ending on.
+- **First and last words.** Your first prompt of the year and your latest one, on the page only, with an eye to hide them.
+- **Top models.** The five models that did the most work, numbered like a top-songs list, and how much longer your prompts got from January to December.
 - **Manners and talk.** F-bombs per thank-you, the model you swear at and the one you're sweetest to, your catchphrase, what you call your agent, how often you typed "continue".
 - **The priciest sentence.** One prompt, its cost and how many times your median it was. The sentence itself stays hidden unless you reveal it.
-- **Projects and subagents.** Where your year went, the one that got away, and how you went from doing to managing.
-- **The verdict.** One of six: The Night Shift, Middle Management, Jekyll & Hyde, The Sweetheart, The Grinder or The Spec Writer, with a tagline that quotes one of your own numbers.
+- **Projects and your team.** Where your year went, the one that got away, and every subagent you launched as a dot in a constellation of month rings.
+- **Your personality.** One of five: The Boss, The Night Owl, The Hothead, The Sweetheart or The Architect, with its emblem, a one-liner that quotes one of your own numbers, four traits and a four-letter code (night or day, salty or polite, boss or hands-on, long or quick prompts).
 
-<img alt="Four Wrapped slides on a phone: tokens and burn tier, the year calendar, manners, the verdict" src="https://raw.githubusercontent.com/HulkInTherapy/slopie/main/docs/images/wrapped-phone.png" width="100%">
+<img alt="Four Wrapped slides on a phone: tokens and the tier ladder, the year calendar, manners, the personality card" src="https://raw.githubusercontent.com/HulkInTherapy/slopie/main/docs/images/wrapped-phone.jpg" width="100%">
 
-**Share it.** Save a 1080×1920 story image or a 1600×900 wide image, save any single slide as its own card, or copy a pre-written post. Project names and prompt text never go on an image.
+**Share it.** Save a 1080×1920 story image or a 1600×900 wide image (light or dark, following the page), or copy a pre-written post. Project names and prompt text never go on an image.
 
-<img alt="The 1080×1920 share card" src="https://raw.githubusercontent.com/HulkInTherapy/slopie/main/docs/images/wrapped-story.png" width="300">
+<img alt="The 1080×1920 share card: the personality emblem and name, tokens, the bill, the tier, three facts and a mini calendar" src="https://raw.githubusercontent.com/HulkInTherapy/slopie/main/docs/images/wrapped-story.jpg" width="300">
 
-Keys: `←`/`→` move, `space` pauses (or hold), `1`–`4` answer the quiz. On a phone, tap either side or swipe.
+Keys: `←`/`→` move, `space` pauses (or hold). On a phone, tap either side or swipe.
 
 | | |
 |---|---|

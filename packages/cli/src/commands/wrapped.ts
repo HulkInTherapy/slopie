@@ -17,6 +17,8 @@ export interface WrappedCommandOptions extends AuditOptions {
   all?: boolean;
   /** The 1.9 terminal story instead of the browser page (also the fallback with no display). */
   terminal?: boolean;
+  /** Preserve the local terminal story for explicit audit --terminal and --overview. */
+  auditTerminal?: boolean;
   /** false with --no-open. */
   open?: boolean;
 }
@@ -43,14 +45,14 @@ export function writeWrappedPage(data: WrappedData, slopieDir?: string): string 
 
 /**
  * `wrapped --json`: built from an allowlist. Counts, labels and model names only: no quotes, no typed
- * phrases or nudge words, no name from git, and project names only with --private.
+ * phrases or nudge words, no name from git, and project aliases.
  */
-export function publicWrapped(d: WrappedData, priv = false) {
+export function publicWrapped(d: WrappedData) {
   return {
     v: d.v, label: d.label, year: d.year, range: d.range, generatedAt: d.generatedAt, logsStart: d.logsStart,
     totals: {...d.totals},
     tokens: {...d.tokens}, tier: d.tiers[d.tokens.tier]?.name ?? null, tiers: d.tiers.map(t => ({...t})),
-    bill: d.bill ? {usd: d.bill.usd, exact: d.bill.exact, activeMonths: d.bill.activeMonths, monthly: d.bill.monthly.map(m => ({...m}))} : null,
+    bill: d.bill ? {usd: d.bill.usd, exact: d.bill.exact, activeMonths: d.bill.activeMonths, multiple: d.bill.multiple, monthly: d.bill.monthly.map(m => ({...m}))} : null,
     calendar: {start: d.calendar.start, span: d.calendar.span, counts: [...d.calendar.counts], activeDays: d.calendar.activeDays, streak: d.calendar.streak, busiest: d.calendar.busiest ? {...d.calendar.busiest} : null},
     clock: d.clock ? {hours: [...d.clock.hours], peakHour: d.clock.peakHour, persona: d.clock.persona, lateNightPct: d.clock.lateNightPct, after10Pct: d.clock.after10Pct,
       beforeNinePct: d.clock.beforeNinePct, angriestHour: d.clock.angriestHour, calmestHour: d.clock.calmestHour} : null,
@@ -60,10 +62,13 @@ export function publicWrapped(d: WrappedData, priv = false) {
     talk: d.talk ? {catchphraseCount: d.talk.phraseCount, petNameCount: d.talk.petCount, nudgeCount: d.talk.nudgeCount} : null,
     priciest: d.priciest ? {usd: d.priciest.usd, timesMedian: d.priciest.timesMedian, day: d.priciest.day, model: d.priciest.model} : null,
     projects: d.projects ? {total: d.projects.total,
-      top: d.projects.top.map((p, i) => ({name: priv ? p.name : `Project ${String.fromCharCode(65 + i)}`, prompts: p.prompts})),
-      gotAway: d.projects.gotAway ? {name: priv ? d.projects.gotAway.name : 'a project', idleDays: d.projects.gotAway.idleDays, prompts: d.projects.gotAway.prompts} : null} : null,
+      top: d.projects.top.map((p, i) => ({name: `Project ${String.fromCharCode(65 + i)}`, prompts: p.prompts})),
+      gotAway: d.projects.gotAway ? {name: 'a project', idleDays: d.projects.gotAway.idleDays, prompts: d.projects.gotAway.prompts} : null} : null,
     managing: d.managing ? {total: d.managing.total, months: d.managing.months.map(m => ({...m})), firstMonth: d.managing.firstMonth, peakMonth: d.managing.peakMonth, peak: d.managing.peak} : null,
     verdict: {id: d.verdict.id, name: d.verdict.name, tagline: d.verdict.tagline, blurb: d.verdict.blurb},
+    // fixed labels and the code letters; the line is built from counts only
+    personality: {id: d.personality.id, name: d.personality.name, code: d.personality.code, line: d.personality.line, traits: [...d.personality.traits]},
+    lengths: d.lengths ? {months: d.lengths.months.map(m => ({...m})), first: d.lengths.first, last: d.lengths.last, ratio: d.lengths.ratio} : null,
     facts: [...d.facts],
   };
 }
@@ -103,9 +108,7 @@ export async function runWrapped(o: WrappedCommandOptions): Promise<number> {
   if (!range) throw new UserError(`--since/--until fall outside ${win.year}. Use --year to pick another year, or --all.`);
   const {since, until} = range;
   const tty = Boolean(process.stdin.isTTY && process.stdout.isTTY);
-  spawnBackgroundSync(o);
-  const name = gitName();
-  const toData = (s: AuditSnapshot) => wrappedModel(s, {name});
+  const toData = (s: AuditSnapshot) => wrappedModel(s, {name: o.json ? null : gitName()});
   const tellOpen = (file: string) => print(`  open this file: ${file}`);
 
   if (tty && !o.json && (o.terminal || o.online || !hasDisplay())) {
@@ -118,13 +121,14 @@ export async function runWrapped(o: WrappedCommandOptions): Promise<number> {
       const data = toData(s);
       file = writeWrappedPage(data);
       label = data.label;
-    }});
+    }}, {redactStory: !o.auditTerminal});
     if (file) {
       const opened = o.open !== false && !o.terminal && hasDisplay() ? await openFile(file) : false;
       print(`\n  your ${label} Wrapped page ${opened ? 'is open in your browser' : 'is ready'}: ${home(file)}`);
       if (!opened) print(`  open it on a machine with a browser, or: open this file: ${file}`);
       print('');
     }
+    spawnBackgroundSync(o);
     return code;
   }
 
@@ -142,27 +146,25 @@ export async function runWrapped(o: WrappedCommandOptions): Promise<number> {
       const snapshot = await session.run();
       if (!scanUsable(snapshot, false)) { process.stderr.write('slopie: the scan did not finish.\n'); return snapshot.status === 'cancelled' ? 130 : 1; }
       const data = toData(snapshot);
-      if (o.json) { printJson(publicWrapped(data, o.private)); return 0; }
+      if (o.json) { printJson(publicWrapped(data)); return 0; }
       const file = writeWrappedPage(data);
       print(`your ${data.label} Wrapped: ${file}`);
       if (o.open === true && !(await openFile(file))) tellOpen(file);
       return 0;
     } finally {
       session.dispose();
+      spawnBackgroundSync(o);
     }
   }
 
   // Interactive: the trailer plays while the scan runs in a worker, so the animation never stalls.
   const {startTrailer} = await import('../wrapped/trailer.js');
-  const session: AuditSession = await sessionFor(options);
+  const session: AuditSession = await sessionFor({...options, wrappedProgress: true});
   const trailer = startTrailer({color: o.color, ascii: o.ascii, motion: o.motion, label: win.year === null ? 'all time' : String(win.year), onCancel: () => session.cancel()});
   let file: string | null = null, opened = false, data: WrappedData | null = null;
   try {
     const snapshot = await session.run((event: AuditEvent) => {
-      const snap = event.type === 'snapshot' ? event.snapshot : null;
-      const detail = event.type === 'progress' ? (event.progress as {detail?: {counts?: {prompts?: number}}}).detail : (snap?.progress as {detail?: {counts?: {prompts?: number}}} | undefined)?.detail;
-      const n = detail?.counts?.prompts;
-      if (typeof n === 'number') trailer.setScanned(n);
+      if (event.type === 'progress' && event.progress.detail) trailer.setProgress(event.progress.detail);
     });
     if (trailer.cancelled() || snapshot.status === 'cancelled') return 130;
     if (!scanUsable(snapshot, false)) {
@@ -172,6 +174,7 @@ export async function runWrapped(o: WrappedCommandOptions): Promise<number> {
     }
     data = toData(snapshot);
     file = writeWrappedPage(data);
+    spawnBackgroundSync(o);
     if (o.open !== false) opened = await openFile(file);
     const r = await trailer.play({label: data.label, tokens: data.tokens.value, usd: data.bill?.usd ?? null, verdict: data.verdict.name, tagline: data.verdict.tagline, path: home(file), opened});
     if (r === 'cancelled') return 130;

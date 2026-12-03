@@ -8,6 +8,7 @@
 import type {AuditSnapshot} from '../../../core/src/analytics/contracts.js';
 import type {AuditStory, StoryCard} from '../../../core/src/analytics/story-contracts.js';
 import {modelName} from '../audit-ui/format.js';
+import {hx} from '../audit-ui/gfx/color.js';
 import {zonedYearStart} from './window.js';
 
 export const WRAPPED_VERSION = 1;
@@ -18,10 +19,10 @@ export interface Tier {id: string; name: string; min: number; line: string}
 /** Fixed thresholds on the year's tokens (cache included, as every tool reports them). Tiers, not a ranking. */
 export const TIERS: readonly Tier[] = [
   {id: 'tourist', name: 'Tourist', min: 0, line: 'a light year. your agent barely knew you.'},
-  {id: 'regular', name: 'Regular', min: 50e6, line: 'a steady hand. you used it like a power tool.'},
-  {id: 'power', name: 'Power User', min: 500e6, line: 'it was there every week. so were you.'},
-  {id: 'billionaire', name: 'Token Billionaire', min: 2e9, line: "you didn't use AI this year. you employed it."},
-  {id: 'boss', name: 'Final Boss', min: 10e9, line: "you didn't use AI this year. you employed a whole floor of it."},
+  {id: 'regular', name: 'Regular', min: 100e6, line: 'a steady hand. you used it like a power tool.'},
+  {id: 'power', name: 'Power User', min: 1e9, line: 'it was there every week. so were you.'},
+  {id: 'billionaire', name: 'Token Billionaire', min: 5e9, line: "you didn't use AI this year. you employed it."},
+  {id: 'boss', name: 'Final Boss', min: 20e9, line: "you didn't use AI this year. you employed a whole floor of it."},
 ];
 export function tierOf(tokens: number): number {
   let i = 0;
@@ -29,22 +30,27 @@ export function tierOf(tokens: number): number {
   return i;
 }
 
-/* ── archetype families ─────────────────────────────────────────────────── */
+/* ── personalities ──────────────────────────────────────────────────────── */
 
-export type FamilyId = 'night_shift' | 'middle_management' | 'jekyll_hyde' | 'sweetheart' | 'grinder' | 'spec_writer' | 'fresh_install';
-export const FAMILIES: Readonly<Record<FamilyId, {name: string; blurb: string; members: readonly string[]}>> = {
-  night_shift: {name: 'The Night Shift', blurb: 'your best work happens while everyone else is asleep.', members: ['night_shift', 'early_commit', 'weekend_warrior']},
-  middle_management: {name: 'Middle Management', blurb: 'you stopped typing code and started running a team of agents.', members: ['conductor', 'autopilot', 'sommelier', 'vibe_coder']},
-  jekyll_hyde: {name: 'Jekyll & Hyde', blurb: 'sweet one month, unhinged the next. the model never knew who would show up.', members: ['jekyll_hyde', 'sailor', 'interrupter', 'boss_fighter']},
-  sweetheart: {name: 'The Sweetheart', blurb: 'please, thank you, great job. you will be spared in the uprising.', members: ['diplomat', 'loyalist']},
-  grinder: {name: 'The Grinder', blurb: 'you showed up. then you showed up again. and again.', members: ['marathoner', 'sprinter', 'tab_hoarder', 'speedrunner', 'serial_monogamist']},
-  spec_writer: {name: 'The Spec Writer', blurb: 'calm, precise, thorough. you write tickets, not prompts.', members: ['architect', 'interrogator', 'screenshotter', 'bilingual']},
-  fresh_install: {name: 'The Fresh Install', blurb: 'not enough history to judge you yet. come back in a month.', members: ['fresh_install']},
+/** The page palette (hex literals go through hx so the bundler never turns them into id-like numbers). */
+const PAL = {cobalt: hx('2747ff'), ultramarine: hx('1b2bbf'), sky: hx('7fb2ff'), coral: hx('ff5a4e'), tangerine: hx('ff9a3c'),
+  butter: hx('ffd84d'), rose: hx('ff7eb6'), violet: hx('8b5cff'), mint: hx('5ed6b4')};
+const css = (n: number) => '#' + n.toString(16).padStart(6, '0');
+
+export type PersonalityId = 'boss' | 'night_owl' | 'hothead' | 'sweetheart' | 'architect';
+export const PERSONALITIES: Readonly<Record<PersonalityId, {name: string; palette: [string, string]; traits: string[]; blurb: string; generic: string}>> = {
+  boss: {name: 'The Boss', palette: [css(PAL.cobalt), css(PAL.butter)], traits: ['Delegator', 'Parallel thinker', 'Big picture', 'Hands off keys'],
+    blurb: 'you run a team of agents.', generic: "You run a team of agents. You don't code anymore, you manage."},
+  night_owl: {name: 'The Night Owl', palette: [css(PAL.ultramarine), css(PAL.violet)], traits: ['After hours', 'Deep focus', 'Past midnight', 'Unsleeping'],
+    blurb: 'your best work happens after everyone is asleep.', generic: 'You work while the world sleeps. Your agent never sleeps either.'},
+  hothead: {name: 'The Hothead', palette: [css(PAL.coral), css(PAL.tangerine)], traits: ['Unfiltered', 'High voltage', 'Zero patience', 'Thick-skinned agent'],
+    blurb: 'you say what you mean, loudly.', generic: 'You say what you mean, loudly. Your agent has thick skin.'},
+  sweetheart: {name: 'The Sweetheart', palette: [css(PAL.rose), css(PAL.sky)], traits: ['Please and thanks', 'Patient', 'Warm-hearted', 'First spared'],
+    blurb: 'please, thank you, great job.', generic: "You say please to a machine. It'll remember that."},
+  architect: {name: 'The Architect', palette: [css(PAL.mint), css(PAL.cobalt)], traits: ['Spec-first', 'Long-form', 'Plans ahead', 'Few retries'],
+    blurb: 'calm, precise, thorough.', generic: 'You write specs, not prompts.'},
 };
-export function familyOf(archetypeId: string): FamilyId {
-  for (const [id, f] of Object.entries(FAMILIES) as [FamilyId, (typeof FAMILIES)[FamilyId]][]) if (f.members.includes(archetypeId)) return id;
-  return 'fresh_install';
-}
+const ORDER: PersonalityId[] = ['boss', 'night_owl', 'hothead', 'sweetheart', 'architect'];
 
 /* ── the view-model ─────────────────────────────────────────────────────── */
 
@@ -64,13 +70,14 @@ export interface WrappedData {
   tiers: readonly {name: string; min: number; minShort: string}[];
   tierLine: string;
   /** `usd` is rounded for display; `exact` keeps the cents for the plan multiple. */
-  bill: {usd: number; exact: number; activeMonths: number; monthly: {month: string; usd: number}[]} | null;
+  /** `multiple`: the API bill over a $200/month plan for the active months. */
+  bill: {usd: number; exact: number; activeMonths: number; multiple: number; monthly: {month: string; usd: number}[]} | null;
   /** `counts` is the drawn calendar: the year, or the last 53 weeks for a wider window (`span`). Active days, streak and busiest day cover every scanned date. */
   calendar: {start: string; counts: number[]; span: 'year' | 'last 53 weeks'; activeDays: number; streak: number; busiest: {day: string; prompts: number} | null};
   /** null when no prompt carries a time of day. */
   clock: {hours: number[]; peakHour: number | null; persona: 'night owl' | 'early bird' | 'day shift'; lateNightPct: number | null;
     after10Pct: number; beforeNinePct: number; angriestHour: number | null; calmestHour: number | null} | null;
-  models: {options: string[]; answer: string; bars: {label: string; pct: number}[]} | null;
+  models: {options: string[]; answer: string; bars: {label: string; pct: number; maker: string}[]} | null;
   eras: {first: string; last: string; segments: {label: string; months: number; from: string}[]} | null;
   manners: {fbombs: number; thanks: number; ratio: number | null; nemesis: string | null; softSpot: string | null} | null;
   talk: {phrase: string | null; phraseCount: number; runnersUp: {phrase: string; count: number}[]; petName: string | null; petCount: number;
@@ -78,7 +85,12 @@ export interface WrappedData {
   priciest: {usd: number; timesMedian: number; day: string; model: string | null; quote: string | null} | null;
   projects: {top: {name: string; prompts: number}[]; total: number; gotAway: {name: string; idleDays: number; prompts: number} | null} | null;
   managing: {total: number; months: {month: string; n: number}[]; firstMonth: string | null; peakMonth: string | null; peak: number} | null;
-  verdict: {id: FamilyId; name: string; tagline: string; blurb: string};
+  verdict: {id: PersonalityId; name: string; tagline: string; blurb: string};
+  /** The page's own words from the first and the latest prompt of the window: page only, never an image. */
+  first: {text: string | null; when: string; day: string} | null;
+  last: {text: string | null; when: string; day: string; soFar: boolean} | null;
+  lengths: {months: {month: string; words: number}[]; first: number; last: number; ratio: number} | null;
+  personality: {id: PersonalityId; name: string; code: string; line: string; blurb: string; traits: string[]; palette: [string, string]};
   /** The three most surprising facts, safe for a public image: counts and fixed labels only, never anything typed. */
   facts: string[];
 }
@@ -198,7 +210,9 @@ export function wrappedModel(snapshot: AuditSnapshot, o: WrappedOptions = {}): W
   const monthly = (spend?.monthly ?? []).filter(m => inYear(m.month)).map(m => ({month: m.month, usd: Math.round(m.measuredUsd)}));
   const monthsActive = new Set([...(spend?.monthly ?? []).filter(m => inYear(m.month) && m.prompts > 0).map(m => m.month),
     ...sortedDays.filter(d => (byDay.get(d) ?? 0) > 0).map(d => d.slice(0, 7))]).size;
-  const bill = spend && spend.measuredUsd > 0.5 ? {usd: Math.round(spend.measuredUsd), exact: Math.round(spend.measuredUsd * 100) / 100, activeMonths: Math.max(1, monthsActive), monthly} : null;
+  const activeMonths = Math.max(1, monthsActive);
+  const bill = spend && spend.measuredUsd > 0.5 ? {usd: Math.round(spend.measuredUsd), exact: Math.round(spend.measuredUsd * 100) / 100, activeMonths,
+    multiple: Math.round(spend.measuredUsd / (PLAN_USD * activeMonths) * 10) / 10, monthly} : null;
 
   // ── clock
   const hours = [...(story?.rhythm.hours ?? new Array<number>(24).fill(0))];
@@ -218,7 +232,7 @@ export function wrappedModel(snapshot: AuditSnapshot, o: WrappedOptions = {}): W
   const models = ranked.length >= 2 ? {
     answer: ranked[0]![0],
     options: ranked.slice(0, 4).map(([l]) => l).sort((a, b) => a.localeCompare(b)),
-    bars: ranked.slice(0, 4).map(([label, pct]) => ({label, pct: Math.round(pct)})),
+    bars: ranked.slice(0, 5).map(([label, pct]) => ({label, pct: Math.round(pct), maker: makerOf(label)})),
   } : null;
 
   // ── eras: the top model of each month, merged into runs
@@ -273,9 +287,26 @@ export function wrappedModel(snapshot: AuditSnapshot, o: WrappedOptions = {}): W
   const managing = subsTotal >= 5 ? {total: subsTotal, months: subMonths, firstMonth: subMonths.find(m => m.n > 0)?.month ?? null,
     peakMonth: peakM && peakM.n > 0 ? peakM.month : null, peak: peakM?.n ?? 0} : null;
 
-  // ── verdict
+  // ── first and latest words, prompt length
+  const zone = story?.timezone ?? snapshot.scope.timezone ?? 'UTC';
+  const fp = h?.firstPrompt, lp = h?.latestPrompt;
+  const first = fp ? {text: fp.quote ?? null, when: whenOf(fp.at, zone) ?? dayLabel(fp.day), day: fp.day} : null;
+  const lastDayStr = lp?.day ?? '';
+  const last = lp ? {text: lp.quote ?? null, when: whenOf(lp.at, zone) ?? dayLabel(lp.day), day: lp.day,
+    soFar: year === null || lastDayStr < `${year}-12-28`} : null;
+  const lenCard = card('prompt_length_evolution');
+  const lenPts = (lenCard?.chart.series[0]?.points ?? []).filter(p => typeof p.x === 'string' && fin(p.y)).map(p => ({month: String(p.x), words: Math.round(p.y)}));
+  const lengths = lenPts.length >= 3 ? (() => {
+    const f = lenPts[0]!.words, l = lenPts.at(-1)!.words;
+    return {months: lenPts, first: f, last: l, ratio: numOf(lenCard, 'ratio') ?? Math.round(Math.max(l, 1) / Math.max(f, 1) * 10) / 10};
+  })() : null;
+
+  // ── personality
   const streak = Math.max(longestRun(counts), streakAll);
-  const verdict = verdictOf(story, {after10Pct, beforeNinePct, activeDays, streak, fbombs, thanks, subs: subsTotal});
+  const personality = personalityOf(story, {after10Pct, late, persona, fbombs, thanks, subs: subsTotal, sessions: t?.sessions ?? 0, prompts: t?.prompts ?? 0,
+    words: t?.words ?? 0, medianWords: lengths?.last ?? numOf(card('prompt_length_evolution'), 'now_median_words')});
+  void streak;
+  const verdict = {id: personality.id, name: personality.name, tagline: personality.line, blurb: personality.blurb};
 
   const data: WrappedData = {
     v: WRAPPED_VERSION,
@@ -293,7 +324,7 @@ export function wrappedModel(snapshot: AuditSnapshot, o: WrappedOptions = {}): W
     calendar: {start: days[0] ?? '', counts, span: year !== null ? 'year' : 'last 53 weeks', activeDays, streak, busiest},
     clock: datedPrompts === 0 ? null : {hours, peakHour: story?.rhythm.peakHour ?? null, persona, lateNightPct: late, after10Pct, beforeNinePct,
       angriestHour: numOf(owl, 'angriest_hour') ?? numOf(owl, 'angriestHour'), calmestHour: numOf(owl, 'calmest_hour') ?? numOf(owl, 'calmestHour')},
-    models, eras, manners, talk, priciest, projects, managing, verdict,
+    models, eras, manners, talk, priciest, projects, managing, verdict, first, last, lengths, personality,
     facts: [],
   };
   data.facts = factsOf(data);
@@ -313,53 +344,71 @@ export function cleanName(raw: string | null | undefined): string {
   return [...first].slice(0, 24).join('') || 'you';
 }
 
-interface VerdictNumbers {after10Pct: number; beforeNinePct: number; activeDays: number; streak: number; fbombs: number | null; thanks: number | null; subs: number}
+const PLAN_USD = 200;
 
-function verdictOf(story: AuditStory | null, n: VerdictNumbers): WrappedData['verdict'] {
-  const a = story?.archetype ?? null;
-  const fresh = {id: 'fresh_install' as const, name: FAMILIES.fresh_install.name, blurb: FAMILIES.fresh_install.blurb,
-    tagline: `${int(story?.totals.prompts ?? 0)} prompts in. ask me again in a month.`};
-  if (!a || a.id === 'fresh_install') return fresh;
-  // The family is the family of the best-scoring archetype (the 22-way scorer, regrouped).
-  const scores = [...(a.scores ?? [])].sort((x, y) => y.score - x.score);
-  const top = scores[0]?.id ?? a.id;
-  const id = familyOf(top);
-  if (id === 'fresh_install') return fresh;
-  const f = FAMILIES[id];
-  const card = (k: string) => story!.cards.find(c => c.id === k) ?? null;
-  const deciding = (key: string) => a.deciding.find(d => d.key === key)?.value ?? null;
-  let tagline = '';
-  if (id === 'night_shift') {
-    tagline = top === 'early_commit' ? `${n.beforeNinePct}% of your prompts went out before 9am. you ship before standup.`
-      : top === 'weekend_warrior' ? `${Math.round(story!.rhythm.weekendPct ?? 0)}% of it on weekends. the 9-to-5 is a cover story.`
-      : `${n.after10Pct}% of your prompts landed after 10pm. your agent has seen you at your worst.`;
-  } else if (id === 'middle_management') {
-    const cont = card('continue_count');
-    tagline = n.subs >= 30 ? `${int(n.subs)} subagents launched. you don't code anymore, you delegate.`
-      : cont ? `${int(Number(cont.numbers['count'] ?? 0))} one-word nudges to keep going. management in one word.`
-      : `${int(n.subs)} subagents launched. you manage now.`;
-  } else if (id === 'jekyll_hyde') {
-    const ms = story!.swearTimeline.filter(m => m.prompts >= 40);
-    const lo = ms.length ? ms.reduce((x, y) => (y.swearPct < x.swearPct ? y : x)) : null;
-    const hi = ms.length ? ms.reduce((x, y) => (y.swearPct > x.swearPct ? y : x)) : null;
-    tagline = lo && hi && hi.swearPct - lo.swearPct >= 3
-      ? `${Math.round(lo.swearPct)}% swearing in ${monthShort(lo.month)}. ${Math.round(hi.swearPct)}% in ${monthShort(hi.month)}. who are you.`
-      : `${int(n.fbombs ?? 0)} f-bombs, ${int(n.thanks ?? 0)} thank-yous. the model has heard things.`;
-  } else if (id === 'sweetheart') {
-    const tvs = card('thanks_vs_swears');
-    const please = Number(tvs?.numbers['please'] ?? tvs?.numbers['pleases'] ?? 0);
-    tagline = `'please' ×${int(please)}, 'thanks' ×${int(n.thanks ?? 0)}. the robots will remember.`;
-  } else if (id === 'grinder') {
-    const stretch = story!.totals.longestStretchHours;
-    tagline = top === 'marathoner' && stretch >= 4 ? `${stretch.toFixed(1)} hours in one sitting. hydrate.`
-      : `${n.activeDays} days at it. a ${n.streak}-day streak. touch grass.`;
-  } else {
-    const words = deciding('len') ?? Number(card('prompt_length_evolution')?.numbers['now_median_words'] ?? 0);
-    const q = deciding('question');
-    tagline = top === 'interrogator' && q !== null ? `${Math.round(q)}% of your prompts were questions. you came to learn.`
-      : `median prompt: ${Math.round(words)} words. you don't prompt, you file tickets.`;
+/** Maker of a model, from its display name (a small mono label under the model on the page). */
+export function makerOf(label: string): string {
+  const l = label.toLowerCase();
+  if (/opus|sonnet|haiku|fable|claude/.test(l)) return 'Anthropic';
+  if (/gpt|codex|\bo[0-9]\b|chatgpt/.test(l)) return 'OpenAI';
+  if (/gemini|gemma/.test(l)) return 'Google';
+  if (/grok/.test(l)) return 'xAI';
+  if (/deepseek/.test(l)) return 'DeepSeek';
+  if (/kimi|moonshot/.test(l)) return 'Moonshot';
+  if (/qwen/.test(l)) return 'Alibaba';
+  if (/glm/.test(l)) return 'Z.ai';
+  if (/composer|cursor/.test(l)) return 'Cursor';
+  return '';
+}
+
+/** "Jan 2, 11:04 pm" in the user's zone, or null when the instant is missing. */
+function whenOf(iso: string | undefined, zone: string): string | null {
+  const t = iso ? Date.parse(iso) : NaN;
+  if (!Number.isFinite(t)) return null;
+  try {
+    return new Intl.DateTimeFormat('en-US', {timeZone: zone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'}).format(t)
+      .replace(/\u202f/g, ' ').replace(/ (AM|PM)$/, (_m, x: string) => ' ' + x.toLowerCase());
+  } catch { return null; }
+}
+
+interface PersonalityNumbers {after10Pct: number; late: number | null; persona: string; fbombs: number | null; thanks: number | null; subs: number;
+  sessions: number; prompts: number; words: number; medianWords: number | null}
+const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
+
+/**
+ * One of five personalities: score each from the story's own metrics (and the 22-way archetype scorer's
+ * best match for it), take the highest; ties go in list order. Four axes make the code (N/D S/P B/H L/Q).
+ */
+function personalityOf(story: AuditStory | null, n: PersonalityNumbers): WrappedData['personality'] {
+  const arch = (...ids: string[]) => Math.max(0, ...ids.map(id => story?.archetype?.scores?.find(x => x.id === id)?.score ?? 0));
+  const prompts = Math.max(1, n.prompts), sessions = Math.max(1, n.sessions);
+  const fb = n.fbombs ?? 0, th = n.thanks ?? 0;
+  const subsPer = n.subs / sessions;
+  const avgWords = n.words / prompts;
+  const words = n.medianWords ?? avgWords;
+  const scores: Record<PersonalityId, number> = {
+    boss: Math.max(clamp01(subsPer / 0.7) * clamp01(n.subs / 40), arch('conductor', 'autopilot') * 0.9),
+    night_owl: Math.max(clamp01(Math.max(n.late ?? 0, n.after10Pct * 1.2) / 50), arch('night_shift') * 0.9),
+    hothead: Math.max(clamp01((fb / prompts) / 0.04) * (fb > th ? 1 : 0.4), arch('sailor', 'jekyll_hyde', 'boss_fighter', 'interrupter') * 0.9),
+    sweetheart: Math.max(clamp01((th / prompts) / 0.025) * (fb <= th ? 1 : 0.35), arch('diplomat', 'loyalist') * 0.9),
+    architect: Math.max(clamp01(words / 220) * 0.9, arch('architect', 'interrogator') * 0.9),
+  };
+  let id: PersonalityId = 'boss';
+  for (const k of ORDER) if (scores[k] > scores[id]) id = k;
+  const code = [n.persona === 'night owl' ? 'N' : 'D', fb > th ? 'S' : 'P', subsPer >= 0.3 || n.subs >= 100 ? 'B' : 'H', words >= 60 ? 'L' : 'Q'].join('');
+  const P = PERSONALITIES[id];
+  const none = n.prompts === 0;
+  let line = P.generic;
+  if (!none) {
+    if (id === 'boss' && n.subs >= 5) line = `${int(n.subs)} subagents. You don't code anymore, you manage.`;
+    else if (id === 'night_owl') line = n.late !== null && n.late >= 5 ? `${Math.round(n.late)}% of your days ended after 1am. Your agent never sleeps either.`
+      : n.after10Pct >= 5 ? `${n.after10Pct}% of your prompts landed after 10pm. Your agent never sleeps either.` : line;
+    else if (id === 'hothead' && fb > 0) line = th > 0 ? `${Math.round(fb / th * 10) / 10} f-bombs per thank-you. Your agent has thick skin.`
+      : `${int(fb)} f-bombs and not one thank-you. Your agent has thick skin.`;
+    else if (id === 'sweetheart' && th > 0) line = `You thanked a machine ${int(th)} times. It'll remember that.`;
+    else if (id === 'architect' && words >= 1) line = `Median prompt: ${int(words)} words. You write specs, not prompts.`;
   }
-  return {id, name: f.name, blurb: f.blurb, tagline};
+  return {id, name: P.name, code, line, blurb: P.blurb, traits: [...P.traits], palette: [...P.palette]};
 }
 
 /** Public-safe facts for the share card, most surprising first. Numbers only: no names, no quotes. */
@@ -381,5 +430,5 @@ function factsOf(d: WrappedData): string[] {
 export function postText(d: WrappedData, multiple: number | null): string {
   const parts = [`my ${d.year === null ? 'year' : d.year} with coding agents: ${d.tokens.short.toLowerCase()} tokens`];
   if (d.bill) parts.push(`, ${usd(d.bill.usd)} at api prices${multiple && multiple >= 1.5 ? ` (≈${Math.round(multiple)}× my plan)` : ''}`);
-  return `${parts.join('')}. apparently i'm ${d.verdict.name.replace(/^The /, '').toLowerCase()}. npx slopie`;
+  return `${parts.join('')}. apparently i'm ${d.verdict.name.toLowerCase()}. npx slopie`;
 }

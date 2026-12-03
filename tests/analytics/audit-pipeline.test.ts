@@ -4,10 +4,11 @@ import os from 'node:os';
 import path from 'node:path';
 import {createAuditSession, publicAuditSnapshot} from '../../packages/core/src/analytics/index.js';
 import {classifyText, extractFile} from '../../packages/core/src/analytics/extract.js';
+import {probeFile, pruneCopies} from '../../packages/core/src/analytics/copy-prune.js';
 import {PriceBook, usageCost} from '../../packages/core/src/analytics/pricing.js';
 import {sourceId} from '../../packages/core/src/sources/identity.js';
 import {openDatabase} from '../../packages/core/src/sqlite-driver.js';
-import type {AuditOverviewOptions} from '../../packages/core/src/analytics/contracts.js';
+import type {AuditOverviewOptions, AuditProgressDetail} from '../../packages/core/src/analytics/contracts.js';
 
 const roots: string[] = [];
 afterEach(() => { roots.splice(0).forEach(root => fs.rmSync(root, {recursive: true, force: true})); vi.unstubAllEnvs(); });
@@ -204,5 +205,65 @@ describe('conversations, history and opt-outs', () => {
     const text = JSON.stringify(publicAuditSnapshot(snapshot));
     expect(text).not.toContain('PRIVATE');
     expect(text).not.toContain('/work/app');
+  });
+});
+
+describe('Wrapped scan', () => {
+  it('reports in-window prompt counts, usage and the month before the story is built', async () => {
+    const {dirs, options, write} = home();
+    write(path.join(dirs.claude, 'projects', 'p', 's1.jsonl'), [
+      user('u1', 'Please build the export feature'),
+      assistant('m1', 'r1', {input_tokens: 1_000_000, output_tokens: 100_000}),
+      user('u8', 'Please build the import feature'),
+      assistant('m2', 'r2', {input_tokens: 500_000, output_tokens: 10}, {timestamp: at(9)}),
+    ]);
+    const session = createAuditSession({...options, harnesses: ['claude'], since: at(0), until: at(3), wrappedProgress: true});
+    const updates: AuditProgressDetail[] = [];
+    try {
+      await session.run(event => {
+        if (event.type === 'progress' && event.progress.detail) updates.push(event.progress.detail);
+      });
+    } finally { session.dispose(); }
+    const progress = updates.find(detail => detail.stage === 'aggregating');
+    expect(progress?.harnesses[0]?.prompts).toBe(1);
+    expect(progress?.wrapped).toMatchObject({tokens: 1_100_000, usd: 4.5, month: 9, monthsRead: 1 << 9});
+  });
+
+  it('marks each month of scoped usage or prompts within one file', async () => {
+    const {dirs, options, write} = home();
+    write(path.join(dirs.claude, 'projects', 'p', 's1.jsonl'), [
+      user('u1', 'Earlier synthetic prompt', {timestamp: '2026-01-01T01:00:00Z'}),
+      user('u2', 'In-window synthetic prompt', {timestamp: '2026-02-01T01:00:00Z'}),
+      assistant('m1', 'r1', {input_tokens: 100, output_tokens: 10}, {timestamp: '2026-03-01T01:00:00Z'}),
+      user('u3', 'Final synthetic prompt', {timestamp: '2026-04-01T01:00:00Z'}),
+    ]);
+    const session = createAuditSession({...options, harnesses: ['claude'], since: '2026-02-01', wrappedProgress: true});
+    const updates: AuditProgressDetail[] = [];
+    try {
+      await session.run(event => {
+        if (event.type === 'progress' && event.progress.detail) updates.push(event.progress.detail);
+      });
+    } finally { session.dispose(); }
+    const progress = updates.find(detail => detail.stage === 'aggregating');
+    expect(progress?.wrapped).toMatchObject({month: 3, monthsRead: 0b1110, tokens: 110});
+  });
+
+  it('verifies only matching heads when probing native copies', () => {
+    const {dirs, write} = home();
+    const head = user('u1', 'a'.repeat(9000));
+    const original = write(path.join(dirs.claude, 'original.jsonl'), [head]);
+    const copy = write(path.join(dirs.claude, 'copy.jsonl'), [head, user('u2', 'same prefix')]);
+    const other = write(path.join(dirs.claude, 'other.jsonl'), [user('u3', 'b'.repeat(9000))]);
+    const candidates = (headOnly: boolean) => [original, copy, other].map(file => ({
+      file, probe: probeFile(file, 'claude', headOnly)!, archive: false,
+    }));
+    const full = pruneCopies(candidates(false), new Map());
+    const heads = pruneCopies(candidates(true), new Map());
+    expect(heads.skipped.get(original)).toBe(copy);
+    expect(heads.skipped).toEqual(full.skipped);
+    expect(heads.verifiedReads).toBe(2);
+    const cached = pruneCopies(candidates(true), new Map(heads.relations.map(relation => [relation.file, relation])));
+    expect(cached.skipped).toEqual(full.skipped);
+    expect(cached.verifiedReads).toBe(0);
   });
 });

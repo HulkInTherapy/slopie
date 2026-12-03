@@ -106,7 +106,7 @@ also brings the session records (~/.slopie/records) current in the background.`)
     const o = globals(program, audit, opts);
     // Interactive and not asked for text: the Wrapped (trailer + page). --overview keeps its 1.9 meaning (the terminal story).
     if (!opts['json'] && !opts['plain'] && !opts['export'] && process.stdin.isTTY && process.stdout.isTTY) {
-      await run(() => wrapped(o, opts, Boolean(opts['overview'] || opts['terminal'])), o);
+      await run(() => wrapped(o, opts, Boolean(opts['overview'] || opts['terminal']), true), o);
       return;
     }
     await run(
@@ -128,7 +128,7 @@ also brings the session records (~/.slopie/records) current in the background.`)
       .option('--all', 'all of your history, not one year')
       .option('--terminal', 'the terminal story instead of the browser page')
       .option('--no-open', 'write the page but do not open it')
-      .option('--private', 'with --json: keep project names')
+      .option('--private', 'accepted for compatibility; Wrapped JSON always uses project aliases')
       .option('--harness <list>', 'only these sources: claude,codex,pi,opencode,cursor,gemini,copilot,antigravity')
       .option('--project <path>', 'only this project')
       .option('--timezone <zone>', 'calendar timezone (default: this machine)')
@@ -416,9 +416,9 @@ example:
   program.parseAsync(argv).catch((err: unknown) => fail(err, {}));
 }
 
-async function wrapped(o: GlobalOptions, opts: Record<string, unknown>, terminal: boolean): Promise<number> {
+async function wrapped(o: GlobalOptions, opts: Record<string, unknown>, terminal: boolean, audit = false): Promise<number> {
   const {runWrapped} = await import('./commands/wrapped.js');
-  return runWrapped({...o, terminal, year: str(opts['year']), all: Boolean(opts['all']), open: opts['open'] !== false,
+  return runWrapped({...o, terminal, auditTerminal: audit && terminal, year: str(opts['year']), all: Boolean(opts['all']), open: opts['open'] !== false,
     motion: opts['motion'] !== false, private: Boolean(opts['private']), online: Boolean(opts['online']),
     harness: str(opts['harness']), project: str(opts['project']), since: str(opts['since']), until: str(opts['until']), timezone: str(opts['timezone']), tone: str(opts['tone'])});
 }

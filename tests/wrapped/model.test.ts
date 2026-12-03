@@ -1,6 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {cleanName, FAMILIES, familyOf, postText, shortNumber, TIERS, tierOf, wrappedModel} from '../../packages/cli/src/wrapped/model.js';
-import {ARCHETYPES} from '../../packages/core/src/analytics/story-archetype.js';
+import {cleanName, PERSONALITIES, postText, shortNumber, TIERS, tierOf, wrappedModel} from '../../packages/cli/src/wrapped/model.js';
 import {storySnapshot} from '../audit-ui/story-fixture.js';
 import {readySnapshot} from '../audit-ui/fixture.js';
 
@@ -8,20 +7,27 @@ import {readySnapshot} from '../audit-ui/fixture.js';
 const data = () => wrappedModel(storySnapshot(), {year: 2026, name: 'Robin Example', now: new Date('2026-12-03T12:00:00Z')});
 
 describe('Wrapped view-model', () => {
-  it('maps every one of the 22 archetypes to one of six families', () => {
-    for (const a of ARCHETYPES) expect(familyOf(a.id), a.id).not.toBe('fresh_install');
-    const members = Object.values(FAMILIES).flatMap(f => f.members);
-    expect(new Set(members).size).toBe(members.length);
-    expect(Object.keys(FAMILIES).length).toBe(7); // six + The Fresh Install
+  it('has exactly five personalities, each with a palette, four traits and a generic line', () => {
+    expect(Object.keys(PERSONALITIES)).toEqual(['boss', 'night_owl', 'hothead', 'sweetheart', 'architect']);
+    for (const [id, p] of Object.entries(PERSONALITIES)) {
+      expect(p.traits, id).toHaveLength(4);
+      expect(p.palette, id).toHaveLength(2);
+      for (const c of p.palette) expect(c, id).toMatch(/^#[0-9a-f]{6}$/);
+      expect(p.generic.split(/\s+/).length, id).toBeLessThanOrEqual(12);
+    }
   });
 
   it('places tokens on fixed tiers', () => {
     expect(TIERS.map(t => t.name)).toEqual(['Tourist', 'Regular', 'Power User', 'Token Billionaire', 'Final Boss']);
     expect(tierOf(0)).toBe(0);
-    expect(tierOf(49_999_999)).toBe(0);
-    expect(tierOf(50e6)).toBe(1);
-    expect(tierOf(1.9e9)).toBe(2);
-    expect(tierOf(2e9)).toBe(3);
+    expect(tierOf(99_999_999)).toBe(0);
+    expect(tierOf(100e6)).toBe(1);
+    expect(tierOf(999e6)).toBe(1);
+    expect(tierOf(1e9)).toBe(2);
+    expect(tierOf(4.9e9)).toBe(2);
+    expect(tierOf(5e9)).toBe(3);
+    expect(tierOf(19.9e9)).toBe(3);
+    expect(tierOf(20e9)).toBe(4);
     expect(tierOf(22.9e9)).toBe(4);
     expect(shortNumber(22_903_861_721)).toBe('22.9B');
     expect(shortNumber(512_000_000)).toBe('512M');
@@ -34,12 +40,15 @@ describe('Wrapped view-model', () => {
     expect(d.calendar.counts).toHaveLength(365);
     expect(d.tokens.short).toMatch(/^[\d.]+[KMB]?$/);
     expect(d.bill?.usd).toBeGreaterThan(0);
-    expect(d.models?.options).toContain(d.models?.answer);
-    expect(d.models?.options.length).toBeLessThanOrEqual(4);
-    expect(d.eras?.segments.length).toBeGreaterThan(0);
+    expect(d.models?.bars[0]?.label).toBe(d.models?.answer);
+    expect(d.models?.bars.length).toBeLessThanOrEqual(5);
     expect(d.manners?.fbombs).toBe(131);
-    expect(d.verdict.name).toBe(FAMILIES[d.verdict.id].name);
-    expect(d.verdict.tagline).toMatch(/\d/); // every tagline quotes a real number
+    expect(d.personality.name).toBe(PERSONALITIES[d.personality.id].name);
+    expect(d.verdict.name).toBe(d.personality.name);
+    expect(d.personality.code).toMatch(/^[ND][SP][BH][LQ]$/);
+    expect(d.personality.line).toMatch(/\d/); // with real numbers, the one-liner quotes one
+    expect(d.personality.line.split(/\s+/).length).toBeLessThanOrEqual(12);
+    expect(d.bill?.multiple).toBe(Math.round(d.bill!.exact / (200 * d.bill!.activeMonths) * 10) / 10);
     expect(d.facts.length).toBeGreaterThan(0);
     expect(d.facts.length).toBeLessThanOrEqual(3);
   });
@@ -53,10 +62,11 @@ describe('Wrapped view-model', () => {
     expect(postText(d, 1.1)).not.toContain('my plan');
   });
 
-  it('has a fresh-install verdict and empty slides when there is no story', () => {
+  it('still picks a personality, with its generic line, when there is no story', () => {
     const d = wrappedModel(readySnapshot(), {year: 2026, name: null});
     expect(d.name).toBe('you');
-    expect(d.verdict.id).toBe('fresh_install');
+    expect(d.personality.id).toBe('boss'); // ties go in list order
+    expect(d.personality.line).toBe(PERSONALITIES.boss.generic);
     expect(d.calendar.counts).toHaveLength(365);
   });
 

@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {featurize, safeQuote, FLAG, has, TICS, ADDRESS} from '../../packages/core/src/analytics/story-lexicon.js';
+import {featurize, quoteExcerpt, safeQuote, FLAG, has, TICS, ADDRESS} from '../../packages/core/src/analytics/story-lexicon.js';
 import {runDetectors, modelLabel, type DetectorContext} from '../../packages/core/src/analytics/story-detectors.js';
 import {assignArchetype} from '../../packages/core/src/analytics/story-archetype.js';
 import {buildStory} from '../../packages/core/src/analytics/story.js';
@@ -21,7 +21,7 @@ function row(spec: RowSpec, i: number): StoryRow {
     gapReplyS: spec.gap === undefined ? 300 : spec.gap, gapPromptS: null, intr: spec.intr ?? false, prevIntr: false,
     costUsd: spec.cost ?? 0.5, costTotalUsd: spec.cost ?? 0.5, outTokens: 100, durS: 30, tools: 1, subs: spec.subs ?? 0,
     day: local.day, month: local.month, hour: local.hour, minute: local.minute, dow: local.dow,
-    f, q: safeQuote(spec.text ?? 'please update the synthetic parser'), typed: true, angry: f.sw > 0 || f.ins > 0, polite: has(f, FLAG.polite),
+    f, q: safeQuote(spec.text ?? 'please update the synthetic parser'), excerpt: quoteExcerpt(spec.text ?? 'please update the synthetic parser') ?? undefined, typed: true, angry: f.sw > 0 || f.ins > 0, polite: has(f, FLAG.polite),
   };
 }
 function table(specs: RowSpec[]): StoryTable {

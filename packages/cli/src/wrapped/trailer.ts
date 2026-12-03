@@ -1,15 +1,15 @@
 /**
- * The terminal trailer (~12 s): on black, centred, big digits only. It runs while the scan runs,
+ * The terminal trailer shows live scan totals,
  * then plays tokens → $ at API prices → "you are…" → "your Wrapped is open in your browser".
  * Any key skips to the end. Every frame is a pure function of (state, elapsed ms, size), so the
  * frames are snapshot-tested.
  */
-import {Canvas} from '../audit-ui/gfx/canvas.js';
+import type {AuditProgressDetail} from '@potsherd/core';
+import {Canvas, textWidth} from '../audit-ui/gfx/canvas.js';
 import {C, fade, type Rgb} from '../audit-ui/gfx/color.js';
 import {easeOutCubic, easeOutQuart, seg} from '../audit-ui/gfx/motion.js';
 import {CellRenderer, detectCaps} from '../audit-ui/gfx/screen.js';
 import {displayHeight, drawDisplay, fitDisplay, type DisplayOptions} from '../audit-ui/theme/display.js';
-import {textWidth} from '../audit-ui/gfx/canvas.js';
 import {shortNumber, usd} from './model.js';
 
 export interface TrailerFacts {
@@ -23,8 +23,7 @@ export interface TrailerFacts {
   opened: boolean;
 }
 export interface TrailerState {
-  /** Prompts counted so far (the scan counter). */
-  scanned: number;
+  progress?: AuditProgressDetail;
   /** Set once the scan is done; the reel plays from here. */
   facts: TrailerFacts | null;
   unicode: boolean;
@@ -34,7 +33,14 @@ export interface TrailerState {
 
 /** Reel beats, in ms after the scan finishes. */
 export const BEATS = {tokens: 0, bill: 2600, verdict: 5200, done: 9000, end: 11800} as const;
-export const MIN_SCAN_MS = 1200;
+const SPINNER_MS = 150;
+const SPINNER = ['◐', '◓', '◑', '◒'];
+const ASCII_SPINNER = ['-', '\\', '|', '/'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const SOURCE_NAMES = {claude: 'claude code', codex: 'codex', pi: 'pi', opencode: 'opencode',
+  cursor: 'cursor', gemini: 'gemini', copilot: 'copilot', antigravity: 'antigravity'};
+const number = new Intl.NumberFormat('en-US');
+const money = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD'});
 
 const alphaOf = (t: number, start: number, end: number) => Math.min(seg(t, start, 320), 1 - seg(t, end - 260, 260));
 
@@ -65,6 +71,44 @@ function displayWidthOf(text: string, o: DisplayOptions): number {
   return drawDisplay(scratch, 0, 0, text, 0, C.bg, o);
 }
 
+function scanBlock(c: Canvas, state: TrailerState, frame: number): void {
+  const {progress, unicode} = state;
+  const harnesses = progress?.harnesses.filter(h => h.discovered && (!h.absent || h.prompts > 0)) ?? [];
+  const {tokens, usd: dollars, month, monthsRead} = progress?.wrapped ?? {tokens: 0, usd: null, month: null, monthsRead: 0};
+  const combining = progress?.stage === 'aggregating' || progress?.stage === 'detecting' || progress?.stage === 'ready';
+  const rows = harnesses.slice(0, Math.max(0, c.h - 11));
+  const top = Math.max(3, Math.floor((c.h - (6 + rows.length)) / 2));
+  const spinner = (unicode ? SPINNER : ASCII_SPINNER)[frame % 4];
+  const heading = progress?.stage === 'detecting' ? 'Finding patterns' : combining ? 'Putting it together'
+    : progress?.stage === 'reading' ? 'Reading history' : 'Finding your agents';
+  centre(c, top, `${spinner}  ${heading}`, C.accentHi, true);
+
+  rows.forEach((h, i) => {
+    const done = combining || (h.files > 0 && h.filesDone >= h.files);
+    const x = Math.max(0, Math.floor((c.w - 30) / 2));
+    c.text(x, top + 2 + i, SOURCE_NAMES[h.harness], {fg: C.text3});
+    c.text(x + 12, top + 2 + i, `${number.format(h.prompts).padStart(8)} prompts`, {fg: C.text});
+    if (done) c.text(x + 29, top + 2 + i, unicode ? '✓' : '+', {fg: C.accentHi});
+  });
+
+  const line = top + 3 + rows.length;
+  const cost = dollars === null ? (unicode ? '$ —' : '$ --') : `~${money.format(dollars)}`;
+  centre(c, line, `~${number.format(tokens)} tokens   ${unicode ? '·' : '|'}   ${cost}`, C.text, true);
+  const y = line + 2;
+  const barWidth = 23;
+  const x = Math.max(0, Math.floor((c.w - barWidth) / 2));
+  const label = month === null ? null : MONTHS[month];
+  c.text(Math.max(0, x - 5), y, 'Jan', {fg: C.text3});
+  c.text(x + barWidth + 2, y, 'Dec', {fg: C.text3});
+  for (let i = 0; i < 12; i++) {
+    const read = Boolean(monthsRead & (1 << i));
+    const active = i === month;
+    const cell = unicode ? (active ? '━' : read ? '─' : '·') : (active ? '=' : read ? '-' : '.');
+    c.text(x + i * 2, y, cell, {fg: active ? C.accentHi : read ? C.text : C.text3});
+  }
+  if (label) centre(c, y + 1, label, C.accentHi);
+}
+
 export function trailerFrame(state: TrailerState, t: number, w: number, h: number, scanT = t): Canvas {
   const c = new Canvas(w, h, C.bg);
   c.fill(0, 0, w, h, ' ', {bg: C.bg});
@@ -72,23 +116,25 @@ export function trailerFrame(state: TrailerState, t: number, w: number, h: numbe
   c.text(mx, 1, 'slopie', {fg: C.text, bold: true});
   c.text(mx + 7, 1, `${state.facts?.label ?? state.label ?? ''} wrapped`.trim(), {fg: C.text3});
   const hint = 'any key to skip';
-  c.text(w - mx - hint.length, h - 2, hint, {fg: C.faint});
-  c.text(mx, h - 2, state.unicode ? '●' : '*', {fg: C.accent});
+  c.text(w - mx - hint.length, h - 2, hint, {fg: state.facts ? C.faint : C.text3});
+  c.text(mx, h - 2, state.unicode ? '●' : '*', {fg: state.facts ? C.accent : C.accentHi});
   c.text(mx + 2, h - 2, 'all local', {fg: C.text3});
 
   const f = state.facts;
   if (!f) {
-    const a = seg(scanT, 0, 400);
-    bigBlock(c, state.label && state.label !== 'all time' ? `reading your ${state.label}` : 'reading your history', state.scanned.toLocaleString('en-US'), C.text, a, 'prompts so far');
+    scanBlock(c, state, Math.floor(scanT / SPINNER_MS));
     return c;
   }
+  const live = state.progress?.wrapped;
+  const countTo = (from: number, to: number, progress: number) => progress >= 1 ? to : from + (to - from) * progress;
   if (t < BEATS.bill) {
     const k = seg(t, 200, 1500, easeOutQuart);
-    bigBlock(c, 'tokens', shortNumber(f.tokens * (k >= 1 ? 1 : k)).replace(/^0$/, '0'), C.accentHi, alphaOf(t, 0, BEATS.bill),
-      `${Math.round(f.tokens).toLocaleString('en-US')} of them, cache included`);
+    const tokens = countTo(live?.tokens ?? 0, f.tokens, k);
+    bigBlock(c, 'tokens', shortNumber(tokens), C.accentHi, alphaOf(t, 0, BEATS.bill),
+      `${Math.round(tokens).toLocaleString('en-US')} of them, cache included`);
   } else if (t < BEATS.verdict && f.usd !== null) {
     const k = seg(t, BEATS.bill + 200, 1500, easeOutQuart);
-    bigBlock(c, 'at api prices', usd(f.usd * (k >= 1 ? 1 : k)), C.text, alphaOf(t, BEATS.bill, BEATS.verdict), 'what your agents would have cost, list price');
+    bigBlock(c, 'at api prices', usd(countTo(live?.usd ?? 0, f.usd, k)), C.text, alphaOf(t, BEATS.bill, BEATS.verdict), 'what your agents would have cost, list price');
   } else if (t < BEATS.done) {
     const t0 = f.usd === null ? BEATS.bill : BEATS.verdict;
     const a1 = alphaOf(t, t0, BEATS.done), a2 = Math.min(seg(t, t0 + 900, 500, easeOutCubic), a1);
@@ -113,8 +159,7 @@ export function trailerFrame(state: TrailerState, t: number, w: number, h: numbe
 }
 
 export interface TrailerRun {
-  /** The scan counter. */
-  setScanned(n: number): void;
+  setProgress(progress: AuditProgressDetail): void;
   /** Play the reel once the scan is done. */
   play(facts: TrailerFacts): Promise<'done' | 'skipped' | 'cancelled'>;
   /** Restore the terminal (idempotent). */
@@ -137,8 +182,10 @@ export function startTrailer(o: {color?: boolean; ascii?: boolean; motion?: bool
   const out: Out = o.out ?? process.stdout, input: In = o.input ?? process.stdin, proc = o.proc ?? process;
   const caps = detectCaps(process.env, {color: o.color, motion: o.motion, ascii: o.ascii});
   const renderer = new CellRenderer(caps.color);
-  const state: TrailerState = {scanned: 0, facts: null, unicode: caps.unicode, ...(o.label ? {label: o.label} : {})};
+  const state: TrailerState = {facts: null, unicode: caps.unicode, ...(o.label ? {label: o.label} : {})};
   const t0 = Date.now();
+  let scanChanged = true, lastScanFrame = -1;
+  let renderedProgress: AuditProgressDetail | undefined;
   let reelStart = 0, skipped = false, finished: ((r: 'done' | 'skipped' | 'cancelled') => void) | null = null, stopped = false, wasCancelled = false;
   (globalThis as {__slopieSplash?: {handOff(): void}}).__slopieSplash?.handOff();
   out.write('\x1b[?1049h\x1b[?25l\x1b[H\x1b[2J');
@@ -166,16 +213,23 @@ export function startTrailer(o: {color?: boolean; ascii?: boolean; motion?: bool
       const w = out.columns || 80, h = out.rows || 24;
       const now = Date.now();
       const t = state.facts ? now - reelStart : 0;
-      const shown = state.facts && t < 0 ? {...state, facts: null} : state;
-      const frame = renderer.frame(trailerFrame(shown, caps.motion ? t : Math.max(t, BEATS.done), w, h, now - t0));
-      if (frame) out.write(frame);
+      const scanTime = caps.motion ? now - t0 : 0;
+      const scanFrame = Math.floor(scanTime / SPINNER_MS);
+      if (!state.facts && !scanChanged && scanFrame === lastScanFrame) return;
+      scanChanged = false;
+      lastScanFrame = scanFrame;
+      const frame = renderer.frame(trailerFrame(state, caps.motion ? t : Math.max(t, BEATS.done), w, h, scanTime));
+      if (frame) {
+        out.write(frame);
+        if (!state.facts) renderedProgress = state.progress;
+      }
       if (state.facts && t >= BEATS.end) finish(skipped ? 'skipped' : 'done');
     } catch {
       finish('done'); // a drawing error never leaves the terminal in raw mode
     }
   };
   const timer = setInterval(draw, 33);
-  const onResize = () => renderer.invalidate();
+  const onResize = () => { renderer.invalidate(); scanChanged = true; };
   out.on('resize', onResize);
   function restore(): void {
     if (stopped) return;
@@ -196,12 +250,13 @@ export function startTrailer(o: {color?: boolean; ascii?: boolean; motion?: bool
     f?.(r);
   }
   proc.once('exit', restore);
+  draw();
   return {
-    setScanned(n) { state.scanned = n; },
+    setProgress(progress) { state.progress = progress; scanChanged = true; },
     play(facts) {
+      state.progress = renderedProgress;
       state.facts = facts;
-      const wait = Math.max(0, MIN_SCAN_MS - (Date.now() - t0));
-      reelStart = Date.now() + wait;
+      reelStart = Date.now();
       if (skipped || !caps.motion) reelStart = Date.now() - BEATS.done;
       return new Promise(resolve => { if (stopped) resolve(wasCancelled ? 'cancelled' : 'done'); else finished = resolve; });
     },
