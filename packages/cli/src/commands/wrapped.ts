@@ -45,9 +45,9 @@ export function writeWrappedPage(data: WrappedData, slopieDir?: string): string 
 
 /**
  * `wrapped --json`: built from an allowlist. Counts, labels and model names only: no quotes, no typed
- * phrases or nudge words, no name from git, and project names only with --private.
+ * phrases or nudge words, no name from git, and project aliases.
  */
-export function publicWrapped(d: WrappedData, priv = false) {
+export function publicWrapped(d: WrappedData) {
   return {
     v: d.v, label: d.label, year: d.year, range: d.range, generatedAt: d.generatedAt, logsStart: d.logsStart,
     totals: {...d.totals},
@@ -62,8 +62,8 @@ export function publicWrapped(d: WrappedData, priv = false) {
     talk: d.talk ? {catchphraseCount: d.talk.phraseCount, petNameCount: d.talk.petCount, nudgeCount: d.talk.nudgeCount} : null,
     priciest: d.priciest ? {usd: d.priciest.usd, timesMedian: d.priciest.timesMedian, day: d.priciest.day, model: d.priciest.model} : null,
     projects: d.projects ? {total: d.projects.total,
-      top: d.projects.top.map((p, i) => ({name: priv ? p.name : `Project ${String.fromCharCode(65 + i)}`, prompts: p.prompts})),
-      gotAway: d.projects.gotAway ? {name: priv ? d.projects.gotAway.name : 'a project', idleDays: d.projects.gotAway.idleDays, prompts: d.projects.gotAway.prompts} : null} : null,
+      top: d.projects.top.map((p, i) => ({name: `Project ${String.fromCharCode(65 + i)}`, prompts: p.prompts})),
+      gotAway: d.projects.gotAway ? {name: 'a project', idleDays: d.projects.gotAway.idleDays, prompts: d.projects.gotAway.prompts} : null} : null,
     managing: d.managing ? {total: d.managing.total, months: d.managing.months.map(m => ({...m})), firstMonth: d.managing.firstMonth, peakMonth: d.managing.peakMonth, peak: d.managing.peak} : null,
     verdict: {id: d.verdict.id, name: d.verdict.name, tagline: d.verdict.tagline, blurb: d.verdict.blurb},
     // fixed labels and the code letters; the line is built from counts only
@@ -146,7 +146,7 @@ export async function runWrapped(o: WrappedCommandOptions): Promise<number> {
       const snapshot = await session.run();
       if (!scanUsable(snapshot, false)) { process.stderr.write('slopie: the scan did not finish.\n'); return snapshot.status === 'cancelled' ? 130 : 1; }
       const data = toData(snapshot);
-      if (o.json) { printJson(publicWrapped(data, o.private)); return 0; }
+      if (o.json) { printJson(publicWrapped(data)); return 0; }
       const file = writeWrappedPage(data);
       print(`your ${data.label} Wrapped: ${file}`);
       if (o.open === true && !(await openFile(file))) tellOpen(file);

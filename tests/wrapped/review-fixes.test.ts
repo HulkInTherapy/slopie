@@ -53,7 +53,7 @@ describe('review fixes', () => {
     expect(body).toContain("'first prompt: ' + D.first.when");
   });
 
-  it('2: wrapped --json is an allowlist: no quotes, phrases, nudge words or git name; projects only with --private', () => {
+  it('2: wrapped --json is an allowlist: no quotes, phrases, nudge words or git name; project aliases only', () => {
     const d = wrappedModel(typed('autopilot'), {year: 2026, name: GITNAME});
     const pub = JSON.stringify(publicWrapped(d));
     expect(leaks(pub)).toEqual([]);
@@ -63,7 +63,7 @@ describe('review fixes', () => {
     expect(Object.keys(publicWrapped(d))).not.toContain('last');
     expect(publicWrapped(d).personality.code).toMatch(/^[ND][SP][BH][LQ]$/);
     for (const p of d.projects!.top) expect(pub).not.toContain(`"${p.name}"`);
-    expect(publicWrapped(d, true).projects!.top.map(p => p.name)).toEqual(d.projects!.top.map(p => p.name));
+    expect(publicWrapped(d).projects!.top.map(p => p.name)).toEqual(['Project A', 'Project B', 'Project C', 'Project D', 'Project E']);
   });
 
   it('3: Windows opens without cmd.exe, the path as one argv entry', () => {
