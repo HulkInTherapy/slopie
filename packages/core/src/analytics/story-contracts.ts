@@ -220,8 +220,8 @@ export interface StoryHighlights {
   /** Private text (swears masked). */
   mostTypedLine: {text: string; count: number} | null;
   mostExpensivePrompt: {costUsd: number; quote: string | null; model: string | null; day: string; project: string | null; timesMedian: number; sharePct: number} | null;
-  firstPrompt: {day: string; words: number; quote: string | null; shellCommand: boolean} | null;
-  latestPrompt: {day: string; words: number; quote: string | null} | null;
+  firstPrompt: {day: string; /** ISO instant, for the time of day. */ at?: string; words: number; quote: string | null; shellCommand: boolean} | null;
+  latestPrompt: {day: string; at?: string; words: number; quote: string | null} | null;
   fuse: {medianTurn: number; sessions: number; ofSessions: number; firstPromptSwears: number} | null;
   honeymoon: {model: string; label: string; politeEarlyPct: number; politeLatePct: number; swearEarlyPct: number; swearLatePct: number; firstDay: string} | null;
   gotAway: {project: string | null; prompts: number; activeDays: number; idleDays: number; lastDay: string; lastWords: string | null} | null;
