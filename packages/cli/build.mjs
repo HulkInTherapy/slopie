@@ -69,3 +69,5 @@ copyFileSync(path.join(repo,'licenses','models-dev-MIT.txt'),path.join(here,'lic
 copyFileSync(path.join(repo,'licenses','ccusage-MIT.txt'),path.join(here,'licenses','ccusage-MIT.txt'));
 
 copyFileSync(path.join(repo,'licenses','geist-OFL.txt'),path.join(here,'licenses','geist-OFL.txt'));
+
+copyFileSync(path.join(repo,'licenses','instrument-serif-OFL.txt'),path.join(here,'licenses','instrument-serif-OFL.txt'));
