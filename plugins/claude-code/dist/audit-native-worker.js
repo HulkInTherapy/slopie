@@ -1113,6 +1113,21 @@ function safeQuote(text, maxLength = 90) {
   const space = cut.lastIndexOf(" ");
   return (space > 0 ? cut.slice(0, space) : cut) + "\u2026";
 }
+function quoteExcerpt(text) {
+  const cleaned = text.replace(PLACEHOLDER2, "");
+  const line = cleaned.split(/\r\n?|[\n\u2028\u2029]/).find((part) => part.trim());
+  if (!line || SENSITIVE.test(cleaned.replace(/\s+/g, " ")) || SECRETISH.test(cleaned) || cleaned.includes("\u2039redacted:")) return null;
+  const excerpt = maskLine(line.replace(/\s+/g, " ").trim());
+  if (excerpt.length <= 140) return excerpt;
+  const end = excerpt[139] === " " ? 139 : excerpt.lastIndexOf(" ", 138);
+  return (end >= 0 ? excerpt.slice(0, end) : "") + "\u2026";
+}
+function maskLine(text) {
+  return text.replace(/[A-Za-z']+/g, (w) => {
+    const l = w.toLowerCase();
+    return isSwearWord(l) || isSlur(l) ? mask(w) : w;
+  });
+}
 var TOPIC_STOP = new Set("the a an and or of to in on for is it that this i you we be are was with as at by from so if but not do can me my your our just what how all also now like then there they them these those one some any more much very really thing things something everything get got make made want need see know think going go let lets let's okay ok yes no up out into about will would should could have has had been being he she his her him its it's i'm don't can't isn't doesn't which who when where why here same other only even still well right good way time new use using done try give take put come look".split(" "));
 function vocabularyWords(text) {
   return words3(cleanForTone(text).toLowerCase()).filter((w) => w.length >= 3 && w.length <= 24);
@@ -1146,6 +1161,7 @@ var QUOTE_SUBAGENT_TOP = 5;
 var QUOTE_LAST_PER_PROJECT = 3;
 function deriveStory(prompts, events, interrupts, options) {
   const human = prompts.filter((p) => p.kind === "human" && p.at !== null).sort((a, b) => a.at - b.at);
+  if (!human.length) return { vocab: null, topics: null };
   const fresh = new Set(prompts.slice(options.from ?? 0));
   const models = /* @__PURE__ */ new Set();
   for (const p of prompts) {
@@ -1165,8 +1181,7 @@ function deriveStory(prompts, events, interrupts, options) {
   }
   turnStats(human, events, interrupts);
   const weight = /* @__PURE__ */ new Map();
-  const slots = /* @__PURE__ */ new Set();
-  if (human.length) slots.add(human[0]);
+  const excerptSlots = /* @__PURE__ */ new Set([human[0]]);
   const byProject = /* @__PURE__ */ new Map();
   for (const p of human) {
     const k = p.project ?? "";
@@ -1174,7 +1189,13 @@ function deriveStory(prompts, events, interrupts, options) {
     list.push(p);
     byProject.set(k, list);
   }
-  for (const list of byProject.values()) for (const p of list.slice(-QUOTE_LAST_PER_PROJECT)) slots.add(p);
+  for (const list of byProject.values()) for (const p of list.slice(-QUOTE_LAST_PER_PROJECT)) excerptSlots.add(p);
+  for (const p of excerptSlots) {
+    if (!p.text) continue;
+    const excerpt = quoteExcerpt(p.text);
+    if (excerpt) p.excerpt = excerpt;
+  }
+  const slots = new Set(excerptSlots);
   turnWeights(human, events, weight);
   for (const p of [...human].sort((a, b) => (weight.get(b) ?? 0) - (weight.get(a) ?? 0)).slice(0, QUOTE_TOP)) slots.add(p);
   for (const p of human.filter((p2) => (p2.t?.sa ?? 0) > 0).sort((a, b) => b.t.sa - a.t.sa).slice(0, QUOTE_SUBAGENT_TOP)) slots.add(p);
@@ -1230,42 +1251,46 @@ var SNIFF = 64 * 1024;
 var CLASSIFY_MAX_BYTES = 512 * 1024 * 1024;
 var sha1 = (b) => createHash2("sha1").update(b).digest("base64");
 var StreamHashes = class {
-  headParts = [];
+  head = Buffer.allocUnsafe(HEAD);
   headLength = 0;
   /** The last TAIL bytes seen. */
-  window = Buffer.alloc(0);
+  window = Buffer.allocUnsafe(TAIL);
+  windowLength = 0;
   produced = 0;
   offsets;
+  next = 0;
   at = [];
   constructor(offsets) {
     this.offsets = [...offsets].sort((a, b) => a - b);
   }
   push(chunk) {
     if (!chunk.length) return;
-    if (this.headLength < HEAD) {
-      const part = chunk.subarray(0, HEAD - this.headLength);
-      this.headParts.push(Buffer.from(part));
-      this.headLength += part.length;
-    }
+    if (this.headLength < HEAD) this.headLength += chunk.copy(this.head, this.headLength, 0, HEAD - this.headLength);
     const from = this.produced, to = from + chunk.length;
-    let joined = null;
-    while (this.offsets.length && this.offsets[0] <= to) {
-      const end = this.offsets.shift();
+    while (this.next < this.offsets.length && this.offsets[this.next] <= to) {
+      const end = this.offsets[this.next++];
       if (end <= from) continue;
-      joined ??= Buffer.concat([this.window, chunk]);
-      const stop = end - (from - this.window.length);
-      this.at.push([end, sha1(joined.subarray(Math.max(0, stop - TAIL), stop))]);
+      const stop = end - from;
+      const prior = TAIL - stop;
+      const digest2 = createHash2("sha1");
+      if (prior > 0) digest2.update(this.window.subarray(Math.max(0, this.windowLength - prior), this.windowLength));
+      digest2.update(chunk.subarray(Math.max(0, -prior), stop));
+      this.at.push([end, digest2.digest("base64")]);
     }
-    this.window = chunk.length >= TAIL ? Buffer.from(chunk.subarray(chunk.length - TAIL)) : Buffer.concat([this.window, chunk]).subarray(-TAIL);
+    if (this.next < this.offsets.length) {
+      const retained = Math.min(this.windowLength, Math.max(0, TAIL - chunk.length));
+      if (retained) this.window.copyWithin(0, this.windowLength - retained, this.windowLength);
+      this.windowLength = retained + chunk.copy(this.window, retained, Math.max(0, chunk.length - TAIL));
+    }
     this.produced = to;
   }
   result() {
-    return { head: sha1(Buffer.concat(this.headParts)), at: this.at };
+    return { head: sha1(this.head.subarray(0, this.headLength)), at: this.at };
   }
 };
 
 // packages/core/src/analytics/extract.ts
-var FACTS_VERSION = 8;
+var FACTS_VERSION = 10;
 var MAX_PROMPT_CHARS = 4e3;
 var isRec = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 var str = (v) => typeof v === "string" && v.length > 0 ? v : null;
@@ -1397,15 +1422,38 @@ function addPrompt(b, key, at, project, kind2, reason, text) {
   touch(b, at);
 }
 var SUBAGENT_DIR = `${path.sep}subagents${path.sep}`;
+var IMAGE_SOURCE = '"type":"base64","data":"';
+var IMAGE_RESULT = '"file":{"base64":"';
+var NON_BASE64 = /[^a-zA-Z0-9+/=]/;
+var LARGE_IMAGE = 16 * 1024;
+function imageEnd(line, start) {
+  const end = line.indexOf(34, start);
+  return end - start >= LARGE_IMAGE && !NON_BASE64.test(line.toString("latin1", start, end)) ? end : -1;
+}
+function withoutClaudeImageData(line) {
+  if (line.length < LARGE_IMAGE) return null;
+  const key = line.toString("latin1", 0, 1024).indexOf(IMAGE_SOURCE);
+  if (key < 0) return null;
+  const start = key + IMAGE_SOURCE.length, end = imageEnd(line, start);
+  if (end < 0) return null;
+  const prefix = line.toString("utf8", 0, start);
+  const copy = line.toString("latin1", end, Math.min(line.length, end + 2048)).indexOf(IMAGE_RESULT);
+  if (copy >= 0) {
+    const copyStart = end + copy + IMAGE_RESULT.length, copyEnd = imageEnd(line, copyStart);
+    if (copyEnd >= 0) return prefix + line.toString("utf8", end, copyStart) + line.toString("utf8", copyEnd);
+  }
+  return prefix + line.toString("utf8", end);
+}
 function claudeLine(b, line, subagentPath, sessions, archive = false) {
   let subagent = subagentPath || !!b.sidechainFile;
-  const assistant = line.includes('"type":"assistant"');
-  if (assistant ? !line.includes('"usage"') : subagent || !line.includes('"type":"user"')) {
-    if (line.length > 4096 || !line.includes('-title"') && !line.includes('"type":"summary"')) return;
+  const record = withoutClaudeImageData(line) ?? line;
+  const assistant = record.includes('"type":"assistant"');
+  if (assistant ? !record.includes('"usage"') : subagent || !record.includes('"type":"user"')) {
+    if (line.length > 4096 || !record.includes('-title"') && !record.includes('"type":"summary"')) return;
   }
   let r;
   try {
-    r = JSON.parse(line.toString("utf8"));
+    r = JSON.parse(typeof record === "string" ? record : record.toString("utf8"));
   } catch {
     b.facts.malformed++;
     return;
@@ -1529,9 +1577,12 @@ function codexFact(model, tier, at, d, key) {
 function codexWanted(head, lineNo) {
   return lineNo === 0 && head.includes("session_meta") || head.includes('"token_count"') || head.includes('"turn_context"') || head.includes("thread_settings_applied") || head.includes('"task_started"') || head.includes('"token_usage_record"') || head.includes('"type":"compacted"') || head.includes('"UserMessage"') && head.includes("item_completed") || head.includes('"role":"user"') && head.includes('"response_item"') || head.includes('"event_msg"') && head.includes('"type":"user_message"');
 }
-function codexLine(b, line, s) {
+var CODEX_INTERESTING_HEAD = /"token_count"|"turn_context"|thread_settings_applied|"task_started"|"token_usage_record"|"type":"compacted"|"UserMessage"|"role":"user"|"event_msg"|"type":"(?:function_call|custom_tool_call)"/;
+function codexLine(b, bytes, start, end, s) {
   const n = s.lineNo++;
-  const head = line.toString("latin1", 0, Math.min(line.length, 260));
+  const head = bytes.toString("latin1", start, Math.min(start + 260, end));
+  if (n !== 0 && !CODEX_INTERESTING_HEAD.test(head)) return;
+  const line = bytes.subarray(start, end);
   const f = b.facts;
   const parse = () => {
     try {
@@ -1650,8 +1701,8 @@ function codexLine(b, line, s) {
   if (head.includes('"type":"compacted"')) {
     const at = line.lastIndexOf('"compaction_response_id":"');
     if (at >= 0) {
-      const start = at + 26, end = line.indexOf(34, start);
-      if (end > start) s.compacted.add(line.toString("latin1", start, end));
+      const start2 = at + 26, end2 = line.indexOf(34, start2);
+      if (end2 > start2) s.compacted.add(line.toString("latin1", start2, end2));
     }
   }
 }
@@ -1675,10 +1726,15 @@ function codexToolOrAbort(b, head) {
 function finishCodex(b, s) {
   const f = b.facts;
   for (const id of s.compacted) {
-    if (s.compactionDone.has(id)) continue;
     const record = s.records.get(id);
     const d = record ? tuple(record.usage) : null;
-    if (!record || !d || !(d[0] || d[1] || d[2] || d[3]) || s.deltas.has(d.join(","))) continue;
+    if (!record || !d || !(d[0] || d[1] || d[2] || d[3])) continue;
+    const overlaps = s.deltas.has(d.join(","));
+    if (s.compactionDone.has(id)) {
+      if (overlaps) throw new ResumeMismatch();
+      continue;
+    }
+    if (overlaps) continue;
     s.compactionDone.add(id);
     const fact = codexFact(record.model, record.tier, record.at, d, `codex-compaction:${id}`);
     fact.compaction = true;
@@ -1785,10 +1841,11 @@ var sharedBuffer = null;
 var RESUME_RECENT_MS = 48 * 36e5;
 function extractFile(file, requested, options = {}, previous) {
   const fd = fs.openSync(file, "r");
+  let zst = null;
   try {
     const stat = fs.fstatSync(fd);
     const hashes = options.checks?.length ? new StreamHashes(options.checks) : null;
-    const zst = isZstd(fd) ? zstdStream(fd, file, hashes) : null;
+    zst = isZstd(fd) ? zstdStream(fd, file, hashes) : null;
     const harness = requested === "auto" ? sniffHarness(zst ? zst.peek(64 * 1024) : headBytes(fd, 64 * 1024)) : requested;
     if (!harness) throw new Error("unrecognised_archive_source");
     if (zst && previous) throw new ResumeMismatch();
@@ -1810,7 +1867,7 @@ function extractFile(file, requested, options = {}, previous) {
       firstNew = b.facts.prompts.length;
     }
     const archive = !!options.archive;
-    const onLine = harness === "claude" ? (line) => claudeLine(b, line, subagent, sessions, archive) : harness === "codex" ? (line) => codexLine(b, line, codex) : (line) => piLine(b, line);
+    const onLine = harness === "claude" ? (bytes, start, end) => claudeLine(b, bytes.subarray(start, end), subagent, sessions, archive) : harness === "codex" ? (bytes, start, end) => codexLine(b, bytes, start, end, codex) : (bytes, start, end) => piLine(b, bytes.subarray(start, end));
     let buffer = sharedBuffer ??= Buffer.allocUnsafe(CHUNK);
     let filled = 0, skipping = false, base = position, endsWithNewline = true;
     for (; ; ) {
@@ -1833,21 +1890,22 @@ function extractFile(file, requested, options = {}, previous) {
           if (bigger.length <= 4 * CHUNK) sharedBuffer = bigger;
         }
       }
-      const n = zst ? zst.read(buffer, filled, buffer.length - filled) : fs.readSync(fd, buffer, filled, buffer.length - filled, position);
+      const n = zst ? zst.read(buffer, filled, buffer.length - filled) : fs.readSync(fd, buffer, filled, buffer.length - filled, previous ? position : null);
       position += n;
       const end = filled + n;
+      const bytes = end === buffer.length ? buffer : buffer.subarray(0, end);
       let start = 0;
       for (; ; ) {
-        const nl = buffer.indexOf(10, start);
-        if (nl < 0 || nl >= end) break;
+        const nl = bytes.indexOf(10, start);
+        if (nl < 0) break;
         if (skipping) skipping = false;
-        else if (nl > start) onLine(buffer.subarray(start, nl));
+        else if (nl > start) onLine(buffer, start, nl);
         start = nl + 1;
       }
       if (n === 0) {
         if (start < end) {
           endsWithNewline = false;
-          if (!skipping) onLine(buffer.subarray(start, end));
+          if (!skipping) onLine(buffer, start, end);
         }
         base += start;
         break;
@@ -1887,6 +1945,7 @@ function extractFile(file, requested, options = {}, previous) {
     }
     return b.facts;
   } finally {
+    zst?.close();
     fs.closeSync(fd);
   }
 }
@@ -1901,8 +1960,7 @@ function isZstd(fd) {
   return head.length === 4 && head.readUInt32LE(0) === ZSTD_MAGIC;
 }
 var ZSTD_INPUT = 1024 * 1024;
-var ZSTD_OUTPUT = 1024 * 1024;
-function chunkedZstd() {
+function chunkedZstd(fd) {
   const Engine = zlib.ZstdDecompress;
   if (zstdMode !== "node" || !Engine) return null;
   let engine;
@@ -1919,75 +1977,68 @@ function chunkedZstd() {
   engine.on("error", () => {
   });
   const flush = zlib.constants.ZSTD_e_continue;
+  const input = Buffer.allocUnsafe(ZSTD_INPUT);
+  let inOffset = 0, available = 0, drain = false, atEnd = false, closed = false;
   return {
-    step(input) {
-      const outs = [];
-      let inOff = 0, availIn = input.length;
-      for (; ; ) {
-        const out = Buffer.allocUnsafe(ZSTD_OUTPUT);
-        handle.writeSync(flush, input, inOff, availIn, out, 0, out.length);
+    read(target, offset, length) {
+      let written = 0;
+      while (!closed && !atEnd && written < length) {
+        if (!available && !drain) {
+          inOffset = 0;
+          available = fs.readSync(fd, input, 0, input.length, null);
+          if (!available) {
+            atEnd = true;
+            break;
+          }
+        }
+        const remaining = length - written;
+        handle.writeSync(flush, input, inOffset, available, target, offset + written, remaining);
         if (engine.destroyed) throw new Error("zstd_corrupt");
-        const availOut = state[0], availInAfter = state[1];
-        if (out.length - availOut > 0) outs.push(out.subarray(0, out.length - availOut));
-        inOff += availIn - availInAfter;
-        availIn = availInAfter;
-        if (availOut !== 0) break;
+        inOffset += available - state[1];
+        available = state[1];
+        written += remaining - state[0];
+        drain = state[0] === 0;
       }
-      return outs;
+      return written;
     },
-    close: () => engine.close()
+    close() {
+      if (!closed) engine.close();
+      closed = true;
+    }
   };
 }
 function zstdStream(fd, file, hashes) {
   zstdMode ??= zstdSupport();
-  const engine = chunkedZstd();
-  let pending = [], inPos = 0, done = false;
-  const input = engine ? Buffer.allocUnsafe(ZSTD_INPUT) : null;
-  const emit = (out) => {
-    if (out.length) {
-      pending.push(out);
-      hashes?.push(out);
+  const engine = chunkedZstd(fd);
+  let pending = Buffer.alloc(0);
+  let full = null, position = 0;
+  const decode = (target, offset, length) => {
+    let n;
+    if (engine) n = engine.read(target, offset, length);
+    else {
+      full ??= decompressZstd(file);
+      n = full.copy(target, offset, position, position + length);
+      position += n;
     }
-  };
-  const fill = () => {
-    if (!engine) {
-      emit(decompressZstd(file));
-      done = true;
-      return;
-    }
-    const n = fs.readSync(fd, input, 0, ZSTD_INPUT, inPos);
-    inPos += n;
-    if (!n) {
-      done = true;
-      engine.close();
-      return;
-    }
-    try {
-      for (const out of engine.step(input.subarray(0, n))) emit(out);
-    } catch (error) {
-      done = true;
-      engine.close();
-      throw error;
-    }
+    if (hashes && n) hashes.push(target.subarray(offset, offset + n));
+    return n;
   };
   return {
     read(target, offset, length) {
-      while (!pending.length && !done) fill();
-      let written = 0;
-      while (written < length && pending.length) {
-        const head = pending[0], n = Math.min(head.length, length - written);
-        head.copy(target, offset + written, 0, n);
-        written += n;
-        if (n === head.length) pending.shift();
-        else pending[0] = head.subarray(n);
-      }
-      return written;
+      const n = pending.length ? pending.copy(target, offset, 0, length) : 0;
+      if (n) pending = pending.subarray(n);
+      return n === length ? n : n + decode(target, offset + n, length - n);
     },
     peek(max) {
-      while (pending.reduce((x, p) => x + p.length, 0) < max && !done) fill();
-      const all = Buffer.concat(pending);
-      pending = all.length ? [all] : [];
-      return all.subarray(0, max);
+      if (pending.length < max) {
+        const target = Buffer.allocUnsafe(max);
+        const offset = pending.copy(target);
+        pending = target.subarray(0, offset + decode(target, offset, max - offset));
+      }
+      return pending.subarray(0, max);
+    },
+    close() {
+      engine?.close();
     }
   };
 }
@@ -2063,6 +2114,7 @@ function finishStory(b, harness, options, from = 0) {
       delete p.f;
       delete p.lex;
       delete p.q;
+      delete p.excerpt;
     }
     delete f.story;
     return;
