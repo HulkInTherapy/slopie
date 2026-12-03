@@ -2,7 +2,7 @@
 
 Public releases use package versions. Internal development phase numbers are planning milestones, not product versions. This public release consolidates a development snapshot; the original private development branches are preserved separately.
 
-## Unreleased
+## 1.9.10 (2026-12-03)
 
 ### Wrapped v2: paper and aura
 
