@@ -106,9 +106,7 @@ export async function runWrapped(o: WrappedCommandOptions): Promise<number> {
   if (!range) throw new UserError(`--since/--until fall outside ${win.year}. Use --year to pick another year, or --all.`);
   const {since, until} = range;
   const tty = Boolean(process.stdin.isTTY && process.stdout.isTTY);
-  spawnBackgroundSync(o);
-  const name = gitName();
-  const toData = (s: AuditSnapshot) => wrappedModel(s, {name});
+  const toData = (s: AuditSnapshot) => wrappedModel(s, {name: o.json ? null : gitName()});
   const tellOpen = (file: string) => print(`  open this file: ${file}`);
 
   if (tty && !o.json && (o.terminal || o.online || !hasDisplay())) {
@@ -128,6 +126,7 @@ export async function runWrapped(o: WrappedCommandOptions): Promise<number> {
       if (!opened) print(`  open it on a machine with a browser, or: open this file: ${file}`);
       print('');
     }
+    spawnBackgroundSync(o);
     return code;
   }
 
@@ -152,20 +151,18 @@ export async function runWrapped(o: WrappedCommandOptions): Promise<number> {
       return 0;
     } finally {
       session.dispose();
+      spawnBackgroundSync(o);
     }
   }
 
   // Interactive: the trailer plays while the scan runs in a worker, so the animation never stalls.
   const {startTrailer} = await import('../wrapped/trailer.js');
-  const session: AuditSession = await sessionFor(options);
+  const session: AuditSession = await sessionFor({...options, wrappedProgress: true});
   const trailer = startTrailer({color: o.color, ascii: o.ascii, motion: o.motion, label: win.year === null ? 'all time' : String(win.year), onCancel: () => session.cancel()});
   let file: string | null = null, opened = false, data: WrappedData | null = null;
   try {
     const snapshot = await session.run((event: AuditEvent) => {
-      const snap = event.type === 'snapshot' ? event.snapshot : null;
-      const detail = event.type === 'progress' ? (event.progress as {detail?: {counts?: {prompts?: number}}}).detail : (snap?.progress as {detail?: {counts?: {prompts?: number}}} | undefined)?.detail;
-      const n = detail?.counts?.prompts;
-      if (typeof n === 'number') trailer.setScanned(n);
+      if (event.type === 'progress' && event.progress.detail) trailer.setProgress(event.progress.detail);
     });
     if (trailer.cancelled() || snapshot.status === 'cancelled') return 130;
     if (!scanUsable(snapshot, false)) {
@@ -175,6 +172,7 @@ export async function runWrapped(o: WrappedCommandOptions): Promise<number> {
     }
     data = toData(snapshot);
     file = writeWrappedPage(data);
+    spawnBackgroundSync(o);
     if (o.open !== false) opened = await openFile(file);
     const r = await trailer.play({label: data.label, tokens: data.tokens.value, usd: data.bill?.usd ?? null, verdict: data.verdict.name, tagline: data.verdict.tagline, path: home(file), opened});
     if (r === 'cancelled') return 130;

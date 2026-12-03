@@ -1,33 +1,60 @@
 import {describe, expect, it} from 'vitest';
+import type {AuditProgressDetail} from '@potsherd/core';
 import {BEATS, trailerFrame, type TrailerState} from '../../packages/cli/src/wrapped/trailer.js';
 
 // SYNTHETIC numbers.
 const facts = {label: '2026', tokens: 4_812_000_000, usd: 6413, verdict: 'The Night Shift', tagline: '41% of your prompts landed after 10pm.', path: '~/.slopie/wrapped/2026/index.html', opened: true};
 
+const progress: AuditProgressDetail = {
+  stage: 'reading',
+  harnesses: [
+    {harness: 'claude', files: 8, filesDone: 8, bytes: 64, firstAt: null, lastAt: null, discovered: true, absent: false, chats: 8, prompts: 1234},
+    {harness: 'codex', files: 3, filesDone: 1, bytes: 24, firstAt: null, lastAt: null, discovered: true, absent: false, chats: 1, prompts: 56},
+  ],
+  counts: {files: 11, filesDone: 9, bytes: 88, bytesDone: 72, messages: 4100, chats: 9, prompts: 1290},
+  wrapped: {tokens: 123456, usd: 45.67, month: 2, monthsRead: 5},
+  elapsedMs: 1000,
+};
+
 describe('terminal trailer frames', () => {
   const at = (state: TrailerState, t: number, w = 100, h = 30) => trailerFrame(state, t, w, h, 2000).toText();
   it('scan → tokens → bill → verdict → done, at 100×30', () => {
-    expect(at({scanned: 3102, facts: null, unicode: true, label: '2026'}, 0)).toMatchSnapshot('scan');
-    expect(at({scanned: 0, facts, unicode: true}, BEATS.tokens + 2000)).toMatchSnapshot('tokens');
-    expect(at({scanned: 0, facts, unicode: true}, BEATS.bill + 2000)).toMatchSnapshot('bill');
-    expect(at({scanned: 0, facts, unicode: true}, BEATS.verdict + 2500)).toMatchSnapshot('verdict');
-    expect(at({scanned: 0, facts, unicode: true}, BEATS.done + 1000)).toMatchSnapshot('done');
+    expect(at({progress, facts: null, unicode: true, label: '2026'}, 0)).toMatchSnapshot('scan');
+    expect(at({facts, unicode: true}, BEATS.tokens + 2000)).toMatchSnapshot('tokens');
+    expect(at({facts, unicode: true}, BEATS.bill + 2000)).toMatchSnapshot('bill');
+    expect(at({facts, unicode: true}, BEATS.verdict + 2500)).toMatchSnapshot('verdict');
+    expect(at({facts, unicode: true}, BEATS.done + 1000)).toMatchSnapshot('done');
   });
 
   it('fits small terminals and stays inside every frame', () => {
     for (const [w, h] of [[80, 24], [60, 20], [100, 30], [160, 48]] as const) {
       for (let t = 0; t <= BEATS.end; t += 400) {
-        const text = trailerFrame({scanned: 99, facts, unicode: true}, t, w, h).toText().split('\n');
+        const text = trailerFrame({facts, unicode: true}, t, w, h).toText().split('\n');
         expect(text.length).toBeLessThanOrEqual(h);
         for (const line of text) expect([...line].length).toBeLessThanOrEqual(w);
       }
     }
     // Long verdicts fall back to the narrow face, then plain text.
-    const long = trailerFrame({scanned: 0, facts: {...facts, verdict: 'Middle Management'}, unicode: true}, BEATS.verdict + 2500, 60, 20).toText();
+    const long = trailerFrame({facts: {...facts, verdict: 'Middle Management'}, unicode: true}, BEATS.verdict + 2500, 60, 20).toText();
     expect(long).toMatch(/MIDDLE|Middle/);
   });
 
+  it('shows live totals immediately and keeps eight source rows inside the frame', () => {
+    const sources = (['claude', 'codex', 'pi', 'opencode', 'cursor', 'gemini', 'copilot', 'antigravity'] as const)
+      .map(harness => ({...progress.harnesses[0]!, harness}));
+    for (const [w, h] of [[80, 24], [120, 40]] as const) {
+      const state = {progress: {...progress, harnesses: sources}, facts: null, unicode: false};
+      const scan = trailerFrame(state, 0, w, h).toText();
+      expect(scan).toContain('antigravity');
+      expect(scan).toContain('1,234 prompts +');
+      expect(scan).toContain('123,456 tokens');
+      expect(scan).toContain('~$45.67');
+      expect(scan).toContain('Mar');
+      expect(trailerFrame(state, 0, w, h, 150).toText()).not.toBe(scan);
+    }
+  });
+
   it('says "is ready" when no browser was opened', () => {
-    expect(at({scanned: 0, facts: {...facts, opened: false}, unicode: true}, BEATS.done + 1000)).toContain('your 2026 Wrapped is ready');
+    expect(at({facts: {...facts, opened: false}, unicode: true}, BEATS.done + 1000)).toContain('your 2026 Wrapped is ready');
   });
 });

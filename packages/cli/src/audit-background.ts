@@ -251,9 +251,14 @@ export async function runAuditWorkerHost(): Promise<void> {
   let session: AuditSession | null = null, nextAck = 0;
   const acknowledgements = new Map<string, {resolve: () => void; reject: (error: Error) => void}>();
   const send = (value: unknown) => { if (process.connected) process.send!(value); };
-  const emit = (event: AuditEvent) => { if (event.type !== 'transfer') send({kind: 'event', event}); };
+  let progressOnly = false;
+  const emit = (event: AuditEvent) => {
+    if (event.type === 'transfer' || (progressOnly && event.type === 'snapshot')) return;
+    send({kind: 'event', event});
+  };
   process.on('message', async (raw: any) => {
     if (raw?.kind === 'init') {
+      progressOnly = raw.options.wrappedProgress === true;
       session = createAuditSession({
         ...raw.options,
         nativeScanExecutor: localScanPool(),

@@ -66,6 +66,8 @@ const QUOTE_TOP = 8, QUOTE_SUBAGENT_TOP = 5, QUOTE_LAST_PER_PROJECT = 3;
  */
 export function deriveStory(prompts: PromptLike[], events: TurnEvent[], interrupts: number[], options: {typed: boolean; counters: boolean; timezone: string; from?: number; previous?: StoryTextFacts}): StoryTextFacts {
   const human = prompts.filter(p => p.kind === 'human' && p.at !== null).sort((a, b) => a.at! - b.at!);
+  // Subagents and automated runs can have many assistant events and no dated human turn.
+  if (!human.length) return {vocab: null, topics: null};
   const fresh = new Set(prompts.slice(options.from ?? 0));
   const models = new Set<string>();
   for (const p of prompts) { if (p.before) models.add(p.before); if (p.after) models.add(p.after); }

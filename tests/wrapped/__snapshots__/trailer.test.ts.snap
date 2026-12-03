@@ -75,20 +75,20 @@ exports[`terminal trailer frames > scan → tokens → bill → verdict → done
 
 
 
-                                         reading your 2026
 
-                     ██████████          ██████        ██████████    ██████████
-                             ██              ██        ██      ██            ██
-                             ██              ██        ██      ██            ██
-                             ██              ██        ██      ██            ██
-                     ██████████              ██        ██      ██    ██████████
-                             ██              ██        ██      ██    ██
-                             ██              ██        ██      ██    ██
-                             ██              ██        ██      ██    ██
-                     ██████████    ██    ██████████    ██████████    ██████████
-                                   ██
 
-                                           prompts so far
+
+                                         ◓  Reading history
+
+                                   claude code    1,234 prompts ✓
+                                   codex             56 prompts
+
+                                    123,456 tokens   ·   ~$45.67
+
+                                 Jan  ─ · ━ · · · · · · · · ·  Dec
+                                                Mar
+
+
 
 
 
