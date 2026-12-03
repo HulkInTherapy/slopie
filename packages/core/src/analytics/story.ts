@@ -162,7 +162,10 @@ function highlights(rows: readonly StoryRow[], drafts: Map<string, Draft>): Stor
   for (const r of rows) if (r.f.sl && r.f.sl.replace(/[^\p{L}\p{N}]/gu, '').length >= 2) lines.set(r.f.sl, (lines.get(r.f.sl) ?? 0) + 1);
   const topLine = [...lines].sort((a, b) => b[1] - a[1])[0];
   const exp = drafts.get('most_expensive_sentence');
-  const first = rows[0], latest = rows.at(-1);
+  // First/last words: the earliest and latest prompts that have a safe quote (long or multi-line
+  // prompts get none), falling back to the plain first/last row when no quote exists at all.
+  const quoted = (from: number, step: number) => { for (let i = from; i >= 0 && i < rows.length; i += step) if (rows[i]!.q) return rows[i]; return undefined; };
+  const first = quoted(0, 1) ?? rows[0], latest = quoted(rows.length - 1, -1) ?? rows.at(-1);
   const fuse = drafts.get('fuse_length'), honey = drafts.get('honeymoon'), away = drafts.get('one_that_got_away');
   const short = (q: string | null | undefined, max: number) => (q ? (q.length <= max ? q : q.slice(0, max - 1).replace(/\s+\S*$/, '') + '…') : null);
   return {
