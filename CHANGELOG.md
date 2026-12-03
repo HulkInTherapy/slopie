@@ -2,6 +2,21 @@
 
 Public releases use package versions. Internal development phase numbers are planning milestones, not product versions. This public release consolidates a development snapshot; the original private development branches are preserved separately.
 
+## 1.9.9 — Your 2026, Wrapped
+
+`npx slopie` is now a Wrapped you can read at a glance and post.
+
+- **A trailer, then a page.** `npx slopie` (also `slopie wrapped`, and an interactive `slopie audit`) plays a ~15-second trailer in the terminal while it scans: the scan counter, your tokens, your bill at API prices and your verdict, in big digits on black. Any key skips. It then writes `~/.slopie/wrapped/<year>/index.html` and opens it in your browser.
+- **One idea per slide.** Big type, generous space, black and the slopie purple, 60 fps motion (transforms and opacity only; `prefers-reduced-motion` is respected). Story progress bars, auto-advance with pause on hold or space, ←/→, tap halves and swipe. 12 to 13 slides: cover, tokens with a burn tier, the bill with a "what do you actually pay?" plan picker and your money's-worth multiple, a year calendar, your clock, a guess-first model quiz, model eras, manners, how you talk, the priciest sentence (hidden unless you reveal it), projects, subagents, and the verdict.
+- **Six archetypes instead of 22.** The existing scorer is regrouped into The Night Shift, Middle Management, Jekyll & Hyde, The Sweetheart, The Grinder and The Spec Writer (plus The Fresh Install for thin data). Every tagline quotes one of your numbers.
+- **Burn tiers.** Tourist (<50M tokens), Regular, Power User (500M+), Token Billionaire (2B+), Final Boss (10B+). Fixed thresholds, labelled as tiers, not a ranking.
+- **Share cards.** A 1080×1920 story image and a 1600×900 wide image drawn with Canvas 2D, a 9:16 card for any slide, and a pre-written post to copy. Every image and the post carry counts and fixed labels only: no project names, no prompt text, not even a catchphrase or a nudge word.
+- **Written privately.** The directory is 0700 and must be yours (no symlinks); the file is written to a fresh 0600 temp file and renamed into place. Windows opens it with `explorer.exe`, never through `cmd.exe`.
+- **The page cannot phone home.** One self-contained file (about 150 KB) with Geist and Geist Mono embedded (SIL OFL, see `licenses/geist-OFL.txt`), a CSP of `default-src 'none'`, data embedded as escaped JSON and written only with `textContent`. The file is mode 0600 in a 0700 directory.
+- **The calendar year.** The Wrapped covers January 1 to December 31 in your timezone; `--year 2025` and `--all` change that. `--since`/`--until` narrow it inside the year, and the label always matches what was scanned. If your logs start later in the year, the page says when, with the `cleanupPeriodDays` tip.
+- **Fallbacks.** Over SSH, on Linux without a display, or with `--terminal`, the 1.9 terminal story runs (scoped to the same year) and the page is still written. `--json`, `--plain` and `--export` are unchanged. `slopie wrapped --json` prints an allowlist of the page's data: counts, labels and model names, no quotes, typed phrases or name, and project names only with `--private`. `--no-open` writes the page without opening it; a browser that fails to open says so and prints the path. `--online` runs the terminal route, which handles its transfer notices, and writes the page after.
+- Memory (`sync`, `search`, `setup`, `mcp`) is unchanged.
+
 ## 1.9.4 — Antigravity, read as far as it can be read
 
 - Antigravity (Google's agent IDE) is a new source for the audit and for the records. What is read: each conversation's id and file times (`~/.gemini/antigravity/conversations/*.pb`), its title, workspace, timestamps, the agent's `notify_user` messages and task boundaries (from the app's `state.vscdb`, read from a temporary copy), and the plans, task lists and walkthroughs the agent wrote (`~/.gemini/antigravity/brain/<id>/`).

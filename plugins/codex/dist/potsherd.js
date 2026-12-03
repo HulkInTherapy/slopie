@@ -972,9 +972,9 @@ var require_command = __commonJS({
   "node_modules/.pnpm/commander@12.1.0/node_modules/commander/lib/command.js"(exports) {
     var EventEmitter = __require("node:events").EventEmitter;
     var childProcess = __require("node:child_process");
-    var path32 = __require("node:path");
-    var fs39 = __require("node:fs");
-    var process10 = __require("node:process");
+    var path34 = __require("node:path");
+    var fs41 = __require("node:fs");
+    var process13 = __require("node:process");
     var { Argument: Argument2, humanReadableArgName } = require_argument();
     var { CommanderError: CommanderError2 } = require_error();
     var { Help: Help2 } = require_help();
@@ -1020,10 +1020,10 @@ var require_command = __commonJS({
         this._showHelpAfterError = false;
         this._showSuggestionAfterError = true;
         this._outputConfiguration = {
-          writeOut: (str8) => process10.stdout.write(str8),
-          writeErr: (str8) => process10.stderr.write(str8),
-          getOutHelpWidth: () => process10.stdout.isTTY ? process10.stdout.columns : void 0,
-          getErrHelpWidth: () => process10.stderr.isTTY ? process10.stderr.columns : void 0,
+          writeOut: (str8) => process13.stdout.write(str8),
+          writeErr: (str8) => process13.stderr.write(str8),
+          getOutHelpWidth: () => process13.stdout.isTTY ? process13.stdout.columns : void 0,
+          getErrHelpWidth: () => process13.stderr.isTTY ? process13.stderr.columns : void 0,
           outputError: (str8, write) => write(str8)
         };
         this._hidden = false;
@@ -1402,7 +1402,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
         if (this._exitCallback) {
           this._exitCallback(new CommanderError2(exitCode, code, message));
         }
-        process10.exit(exitCode);
+        process13.exit(exitCode);
       }
       /**
        * Register callback `fn` for the command.
@@ -1800,16 +1800,16 @@ Expecting one of '${allowedValues.join("', '")}'`);
         }
         parseOptions = parseOptions || {};
         if (argv === void 0 && parseOptions.from === void 0) {
-          if (process10.versions?.electron) {
+          if (process13.versions?.electron) {
             parseOptions.from = "electron";
           }
-          const execArgv = process10.execArgv ?? [];
+          const execArgv = process13.execArgv ?? [];
           if (execArgv.includes("-e") || execArgv.includes("--eval") || execArgv.includes("-p") || execArgv.includes("--print")) {
             parseOptions.from = "eval";
           }
         }
         if (argv === void 0) {
-          argv = process10.argv;
+          argv = process13.argv;
         }
         this.rawArgs = argv.slice();
         let userArgs;
@@ -1820,7 +1820,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
             userArgs = argv.slice(2);
             break;
           case "electron":
-            if (process10.defaultApp) {
+            if (process13.defaultApp) {
               this._scriptPath = argv[1];
               userArgs = argv.slice(2);
             } else {
@@ -1905,11 +1905,11 @@ Expecting one of '${allowedValues.join("', '")}'`);
         let launchWithNode = false;
         const sourceExt = [".js", ".ts", ".tsx", ".mjs", ".cjs"];
         function findFile(baseDir, baseName) {
-          const localBin = path32.resolve(baseDir, baseName);
-          if (fs39.existsSync(localBin)) return localBin;
-          if (sourceExt.includes(path32.extname(baseName))) return void 0;
+          const localBin = path34.resolve(baseDir, baseName);
+          if (fs41.existsSync(localBin)) return localBin;
+          if (sourceExt.includes(path34.extname(baseName))) return void 0;
           const foundExt = sourceExt.find(
-            (ext) => fs39.existsSync(`${localBin}${ext}`)
+            (ext) => fs41.existsSync(`${localBin}${ext}`)
           );
           if (foundExt) return `${localBin}${foundExt}`;
           return void 0;
@@ -1921,21 +1921,21 @@ Expecting one of '${allowedValues.join("', '")}'`);
         if (this._scriptPath) {
           let resolvedScriptPath;
           try {
-            resolvedScriptPath = fs39.realpathSync(this._scriptPath);
+            resolvedScriptPath = fs41.realpathSync(this._scriptPath);
           } catch (err) {
             resolvedScriptPath = this._scriptPath;
           }
-          executableDir = path32.resolve(
-            path32.dirname(resolvedScriptPath),
+          executableDir = path34.resolve(
+            path34.dirname(resolvedScriptPath),
             executableDir
           );
         }
         if (executableDir) {
           let localFile = findFile(executableDir, executableFile);
           if (!localFile && !subcommand._executableFile && this._scriptPath) {
-            const legacyName = path32.basename(
+            const legacyName = path34.basename(
               this._scriptPath,
-              path32.extname(this._scriptPath)
+              path34.extname(this._scriptPath)
             );
             if (legacyName !== this._name) {
               localFile = findFile(
@@ -1946,25 +1946,25 @@ Expecting one of '${allowedValues.join("', '")}'`);
           }
           executableFile = localFile || executableFile;
         }
-        launchWithNode = sourceExt.includes(path32.extname(executableFile));
+        launchWithNode = sourceExt.includes(path34.extname(executableFile));
         let proc;
-        if (process10.platform !== "win32") {
+        if (process13.platform !== "win32") {
           if (launchWithNode) {
             args.unshift(executableFile);
-            args = incrementNodeInspectorPort(process10.execArgv).concat(args);
-            proc = childProcess.spawn(process10.argv[0], args, { stdio: "inherit" });
+            args = incrementNodeInspectorPort(process13.execArgv).concat(args);
+            proc = childProcess.spawn(process13.argv[0], args, { stdio: "inherit" });
           } else {
             proc = childProcess.spawn(executableFile, args, { stdio: "inherit" });
           }
         } else {
           args.unshift(executableFile);
-          args = incrementNodeInspectorPort(process10.execArgv).concat(args);
-          proc = childProcess.spawn(process10.execPath, args, { stdio: "inherit" });
+          args = incrementNodeInspectorPort(process13.execArgv).concat(args);
+          proc = childProcess.spawn(process13.execPath, args, { stdio: "inherit" });
         }
         if (!proc.killed) {
           const signals = ["SIGUSR1", "SIGUSR2", "SIGTERM", "SIGINT", "SIGHUP"];
           signals.forEach((signal) => {
-            process10.on(signal, () => {
+            process13.on(signal, () => {
               if (proc.killed === false && proc.exitCode === null) {
                 proc.kill(signal);
               }
@@ -1975,7 +1975,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
         proc.on("close", (code) => {
           code = code ?? 1;
           if (!exitCallback) {
-            process10.exit(code);
+            process13.exit(code);
           } else {
             exitCallback(
               new CommanderError2(
@@ -1998,7 +1998,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
             throw new Error(`'${executableFile}' not executable`);
           }
           if (!exitCallback) {
-            process10.exit(1);
+            process13.exit(1);
           } else {
             const wrappedError = new CommanderError2(
               1,
@@ -2490,13 +2490,13 @@ Expecting one of '${allowedValues.join("', '")}'`);
        */
       _parseOptionsEnv() {
         this.options.forEach((option) => {
-          if (option.envVar && option.envVar in process10.env) {
+          if (option.envVar && option.envVar in process13.env) {
             const optionKey = option.attributeName();
             if (this.getOptionValue(optionKey) === void 0 || ["default", "config", "env"].includes(
               this.getOptionValueSource(optionKey)
             )) {
               if (option.required || option.optional) {
-                this.emit(`optionEnv:${option.name()}`, process10.env[option.envVar]);
+                this.emit(`optionEnv:${option.name()}`, process13.env[option.envVar]);
               } else {
                 this.emit(`optionEnv:${option.name()}`);
               }
@@ -2786,7 +2786,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
        * @return {Command}
        */
       nameFromFilename(filename) {
-        this._name = path32.basename(filename, path32.extname(filename));
+        this._name = path34.basename(filename, path34.extname(filename));
         return this;
       }
       /**
@@ -2800,9 +2800,9 @@ Expecting one of '${allowedValues.join("', '")}'`);
        * @param {string} [path]
        * @return {(string|null|Command)}
        */
-      executableDir(path33) {
-        if (path33 === void 0) return this._executableDir;
-        this._executableDir = path33;
+      executableDir(path35) {
+        if (path35 === void 0) return this._executableDir;
+        this._executableDir = path35;
         return this;
       }
       /**
@@ -2925,7 +2925,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
        */
       help(contextOptions) {
         this.outputHelp(contextOptions);
-        let exitCode = process10.exitCode || 0;
+        let exitCode = process13.exitCode || 0;
         if (exitCode === 0 && contextOptions && typeof contextOptions !== "function" && contextOptions.error) {
           exitCode = 1;
         }
@@ -3468,11 +3468,11 @@ function wrap(db) {
         Object.assign(variant, variants);
       return variants.default;
     },
-    loadExtension(path32) {
+    loadExtension(path34) {
       db.enableLoadExtension?.(true);
       if (!db.loadExtension)
         throw new Error("this sqlite cannot load extensions");
-      db.loadExtension(path32);
+      db.loadExtension(path34);
     },
     // 5. **`function()` registers an application-defined function.** Both
     //    drivers spell it the same way and both take the arity from
@@ -6030,8 +6030,8 @@ function codexLine(b2, line2, s) {
     if (isRec(source) && "subagent" in source) {
       f.child = true;
       const sub = isRec(source.subagent) ? source.subagent : {};
-      const spawn2 = isRec(sub.thread_spawn) ? sub.thread_spawn : {};
-      f.parentId = str(spawn2.parent_thread_id) ?? str(p.parent_thread_id) ?? str(p.forked_from_id);
+      const spawn3 = isRec(sub.thread_spawn) ? sub.thread_spawn : {};
+      f.parentId = str(spawn3.parent_thread_id) ?? str(p.parent_thread_id) ?? str(p.forked_from_id);
     }
     if (str(p.forked_from_id))
       f.forkedFrom = str(p.forked_from_id);
@@ -9502,11 +9502,11 @@ function recoveredSpend(caches, claudeObserved, book, dateAllowed) {
         continue;
       }
       const r3 = price.rates;
-      const usd3 = (res.input * r3.input + res.output * r3.output + res.cacheRead * r3.cacheRead + res.cacheWrite * r3.cacheWrite) / MILLION;
+      const usd4 = (res.input * r3.input + res.output * r3.output + res.cacheRead * r3.cacheRead + res.cacheWrite * r3.cacheWrite) / MILLION;
       const row = out.byModel.get(model) ?? { usd: 0, output: 0, byMonth: /* @__PURE__ */ new Map() };
       row.output += Math.round(res.output * share);
       for (const [d, w] of inScope) {
-        const part = usd3 * (w / weight), month = d.slice(0, 7);
+        const part = usd4 * (w / weight), month = d.slice(0, 7);
         out.usd += part;
         row.usd += part;
         out.byMonth.set(month, (out.byMonth.get(month) ?? 0) + part);
@@ -10434,8 +10434,8 @@ function usageCost(u, price, fast = false) {
         rates2 = tier.rates;
   }
   const write1h = Math.min(u.cacheWrite1h, u.cacheWrite), write5m = u.cacheWrite - write1h;
-  const usd3 = (u.input * rates2.input + u.output * rates2.output + u.cacheRead * rates2.cacheRead + write5m * rates2.cacheWrite + write1h * rates2.input * 2) / MILLION2;
-  return fast ? usd3 * price.fast : usd3;
+  const usd4 = (u.input * rates2.input + u.output * rates2.output + u.cacheRead * rates2.cacheRead + write5m * rates2.cacheWrite + write1h * rates2.input * 2) / MILLION2;
+  return fast ? usd4 * price.fast : usd4;
 }
 var PROVIDER_ORDER, normalizeModel, REGIONAL, tokens, PriceBook, FAST_EXACT, FAST_PREFIX, MILLION2;
 var init_pricing = __esm({
@@ -13690,14 +13690,14 @@ var init_adapter_facts = __esm({
 import os4 from "node:os";
 import fs14 from "node:fs";
 import path10 from "node:path";
-function nativeAuditRoots(harness, options, env = process.env, home2 = os4.homedir()) {
+function nativeAuditRoots(harness, options, env = process.env, home3 = os4.homedir()) {
   if (harness === "claude") {
     const configured = options.claudeDir ?? env.CLAUDE_CONFIG_DIR;
-    const roots = configured ? list(configured) : [path10.join(env.XDG_CONFIG_HOME && path10.isAbsolute(env.XDG_CONFIG_HOME) ? env.XDG_CONFIG_HOME : path10.join(home2, ".config"), "claude"), path10.join(home2, ".claude")];
+    const roots = configured ? list(configured) : [path10.join(env.XDG_CONFIG_HOME && path10.isAbsolute(env.XDG_CONFIG_HOME) ? env.XDG_CONFIG_HOME : path10.join(home3, ".config"), "claude"), path10.join(home3, ".claude")];
     return [...new Set(roots.map((p) => path10.basename(p) === "projects" ? p : path10.join(p, "projects")))];
   }
   if (harness === "codex") {
-    const roots = list(options.codexDir ?? env.POTSHERD_CODEX_DIR ?? env.CODEX_HOME ?? path10.join(home2, ".codex"));
+    const roots = list(options.codexDir ?? env.POTSHERD_CODEX_DIR ?? env.CODEX_HOME ?? path10.join(home3, ".codex"));
     return [...new Set(roots.flatMap((p) => ["sessions", "archived_sessions"].includes(path10.basename(p)) ? [p] : [path10.join(p, "sessions"), path10.join(p, "archived_sessions")]))];
   }
   if (harness === "pi") {
@@ -13705,15 +13705,15 @@ function nativeAuditRoots(harness, options, env = process.env, home2 = os4.homed
       return list(env.PI_CODING_AGENT_DIR).map((p) => path10.join(p, "sessions"));
     if (!options.piDir && !env.POTSHERD_PI_DIR && env.PI_AGENT_DIR)
       return list(env.PI_AGENT_DIR);
-    return list(options.piDir ?? env.POTSHERD_PI_DIR ?? path10.join(home2, ".pi")).map((p) => path10.join(p, "agent", "sessions"));
+    return list(options.piDir ?? env.POTSHERD_PI_DIR ?? path10.join(home3, ".pi")).map((p) => path10.join(p, "agent", "sessions"));
   }
-  return list(options.opencodeDir ?? env.POTSHERD_OPENCODE_DIR ?? env.OPENCODE_DATA_DIR ?? path10.join(env.XDG_DATA_HOME && path10.isAbsolute(env.XDG_DATA_HOME) ? env.XDG_DATA_HOME : path10.join(home2, ".local", "share"), "opencode"));
+  return list(options.opencodeDir ?? env.POTSHERD_OPENCODE_DIR ?? env.OPENCODE_DATA_DIR ?? path10.join(env.XDG_DATA_HOME && path10.isAbsolute(env.XDG_DATA_HOME) ? env.XDG_DATA_HOME : path10.join(home3, ".local", "share"), "opencode"));
 }
-function claudeDesktopRoots(options, env = process.env, home2 = os4.homedir()) {
+function claudeDesktopRoots(options, env = process.env, home3 = os4.homedir()) {
   const explicit = env.POTSHERD_CLAUDE_DESKTOP_DIR;
   if (!explicit && (options.claudeDir ?? env.CLAUDE_CONFIG_DIR))
     return [];
-  const base3 = explicit ? path10.resolve(expandTilde(explicit)) : path10.join(home2, "Library", "Application Support", "Claude", "local-agent-mode-sessions");
+  const base3 = explicit ? path10.resolve(expandTilde(explicit)) : path10.join(home3, "Library", "Application Support", "Claude", "local-agent-mode-sessions");
   const out = [];
   const walk = (dir, depth) => {
     let entries;
@@ -16123,9 +16123,9 @@ function resumeFacts(previous, job, timezone) {
   }
 }
 function codexFastDefault(options) {
-  const home2 = options.codexDir ?? process.env["POTSHERD_CODEX_DIR"] ?? process.env["CODEX_HOME"] ?? path17.join(os6.homedir(), ".codex");
+  const home3 = options.codexDir ?? process.env["POTSHERD_CODEX_DIR"] ?? process.env["CODEX_HOME"] ?? path17.join(os6.homedir(), ".codex");
   try {
-    for (const line2 of fs21.readFileSync(path17.join(home2.split(",")[0].trim(), "config.toml"), "utf8").split("\n")) {
+    for (const line2 of fs21.readFileSync(path17.join(home3.split(",")[0].trim(), "config.toml"), "utf8").split("\n")) {
       const m = /^\s*service_tier\s*=\s*["']?([\w-]+)/.exec(line2.split("#")[0]);
       if (m)
         return m[1] === "priority" || m[1] === "fast";
@@ -18758,8 +18758,8 @@ function codexMeta(homes, imports) {
   const titles = /* @__PURE__ */ new Map();
   const db = /* @__PURE__ */ new Map();
   const imported = /* @__PURE__ */ new Set();
-  for (const home2 of homes) {
-    const idx = path20.join(home2, "session_index.jsonl");
+  for (const home3 of homes) {
+    const idx = path20.join(home3, "session_index.jsonl");
     if (fs24.existsSync(idx)) {
       forEachRecord(idx, (o) => {
         const r3 = o;
@@ -18768,7 +18768,7 @@ function codexMeta(homes, imports) {
       });
     }
     try {
-      const raw = JSON.parse(fs24.readFileSync(path20.join(home2, "external_agent_session_imports.json"), "utf8"));
+      const raw = JSON.parse(fs24.readFileSync(path20.join(home3, "external_agent_session_imports.json"), "utf8"));
       for (const r3 of raw.records ?? []) {
         if (!r3.imported_thread_id)
           continue;
@@ -18782,12 +18782,12 @@ function codexMeta(homes, imports) {
     }
     let states = [];
     try {
-      states = fs24.readdirSync(home2).filter((f) => /^state_\d+\.sqlite$/.test(f)).sort((a, b2) => Number(b2.match(/\d+/)[0]) - Number(a.match(/\d+/)[0]));
+      states = fs24.readdirSync(home3).filter((f) => /^state_\d+\.sqlite$/.test(f)).sort((a, b2) => Number(b2.match(/\d+/)[0]) - Number(a.match(/\d+/)[0]));
     } catch {
     }
     if (states.length) {
       try {
-        const snap = openAuditSqliteSnapshot(path20.join(home2, states[0]));
+        const snap = openAuditSqliteSnapshot(path20.join(home3, states[0]));
         try {
           for (const r3 of snap.db.prepare("select id, title from threads").all())
             db.set(r3.id, { ...db.get(r3.id), title: r3.title });
@@ -20725,7 +20725,7 @@ var VERSION;
 var init_version = __esm({
   "packages/core/dist/version.js"() {
     "use strict";
-    VERSION = "1.9.4";
+    VERSION = "1.9.9";
   }
 });
 
@@ -20877,6 +20877,254 @@ var init_output = __esm({
         this.name = "UserError";
       }
     };
+  }
+});
+
+// packages/cli/src/commands/memory.ts
+import fs27 from "node:fs";
+import process5 from "node:process";
+import { spawn } from "node:child_process";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
+function workerUrl() {
+  try {
+    const url = new URL("./records-worker.js", import.meta.url);
+    return url.protocol === "file:" && fs27.existsSync(fileURLToPath2(url)) ? url : null;
+  } catch {
+    return null;
+  }
+}
+async function runSync(o) {
+  let r3;
+  try {
+    r3 = await syncRecords({
+      ...o.recordsDir ? { recordsDir: o.recordsDir } : {},
+      ...o.claudeDir ? { claudeDir: o.claudeDir } : {},
+      ...o.codexDir ? { codexDir: o.codexDir } : {},
+      ...o.piDir ? { piDir: o.piDir } : {},
+      ...o.potsherdDir ? { potsherdDir: o.potsherdDir } : {},
+      ...o.sidecar !== void 0 ? { sidecar: o.sidecar } : {},
+      ...o.threads ? { threads: o.threads } : {},
+      full: !!o.full,
+      workerUrl: workerUrl(),
+      ...!o.quiet && !o.json && process5.stderr.isTTY ? { onProgress: (phase, done, total2) => {
+        if (done === total2 || done % 25 === 0) process5.stderr.write(`\r  ${phase} ${done}/${total2}${done === total2 ? "\n" : ""}`);
+      } } : {}
+    });
+  } catch (e) {
+    if (e instanceof SyncBusyError && o.ifIdle) return 0;
+    throw e;
+  }
+  if (o.json) {
+    printJson(r3);
+    return r3.errors.length && !r3.sessions ? 1 : 0;
+  }
+  if (o.quiet) return 0;
+  const h = r3.byHarness;
+  print(`slopie sync: ${r3.sessions} sessions (${h["claude"] ?? 0} claude, ${h["codex"] ?? 0} codex, ${h["pi"] ?? 0} pi${h["antigravity"] ? `, ${h["antigravity"]} antigravity` : ""}; ${r3.subagents} subagents, ${r3.promptOnly} prompt-only, ${r3.kept} kept after their source was deleted)`);
+  print(`  ${r3.sources} source files, ${r3.parsed} parsed this run, ${r3.written} records written, ${r3.removed} removed, ${r3.seconds.toFixed(1)} s`);
+  print(`  records: ${r3.recordsDir}  (${mb(r3.recordBytes)}; search index ${mb(r3.indexBytes)})`);
+  if (r3.excludedByPolicy) print(`  ${r3.excludedByPolicy} sessions left out by your ignore / forget lists`);
+  if (r3.errors.length) print(`  ${r3.errors.length} files could not be read, e.g. ${r3.errors[0]}`);
+  return 0;
+}
+function engine(o) {
+  try {
+    return new Engine(o.recordsDir, "cli");
+  } catch (e) {
+    if (e instanceof NoIndexError) throw new UserError(`No records index yet. Run:  slopie sync`);
+    throw e;
+  }
+}
+function withEngine(o, fn) {
+  const e = engine(o);
+  try {
+    const text = scrub(fn(e));
+    if (o.json) printJson({ text });
+    else print(text);
+    return 0;
+  } finally {
+    e.close();
+  }
+}
+async function refreshIndex(o, budgetMs = 1500) {
+  if (process5.env["SLOPIE_NO_REFRESH"] === "1" || process5.env["SLOPIE_NO_SYNC"] === "1") return null;
+  const dir = paths_exports.recordsDir(o.recordsDir);
+  const idx = `${dir}/.slopie/index.sqlite`;
+  try {
+    if (Date.now() - fs27.statSync(idx).mtimeMs < 6e4) return null;
+  } catch {
+    return null;
+  }
+  const child = spawnBackgroundSync(o);
+  if (!child) return null;
+  const finished = await new Promise((resolve) => {
+    const t = setTimeout(() => resolve(false), budgetMs);
+    child.once("exit", () => {
+      clearTimeout(t);
+      resolve(true);
+    });
+    child.once("error", () => {
+      clearTimeout(t);
+      resolve(true);
+    });
+  });
+  if (finished) return null;
+  child.removeAllListeners();
+  return `(refresh did not finish in ${(budgetMs / 1e3).toFixed(1)} s; searched the existing index. It keeps running in the background.)`;
+}
+async function runSearch(o) {
+  const note = await refreshIndex(o);
+  const e = engine(o);
+  try {
+    if (note) e.notes.push(note);
+    const r3 = e.findResult({
+      query: o.query,
+      k: num5(o.k),
+      project: o.project,
+      harness: o.harness,
+      since: o.since,
+      until: o.until,
+      session: o.session,
+      turns: o.turns,
+      latest: o.latest,
+      includeSubagents: o.includeSubagents,
+      parent: o.parent
+    });
+    if (o.json) printJson(r3);
+    else print(r3.text);
+    return 0;
+  } finally {
+    e.close();
+  }
+}
+function runRead(o) {
+  return withEngine(o, (e) => e.read({ session: o.session, from_turn: num5(o.from) ?? null, to_turn: num5(o.to) ?? null, max_chars: num5(o.maxChars) ?? null, from_char: num5(o.fromChar) ?? null }));
+}
+function runThreads(o) {
+  return withEngine(o, (e) => e.threads({ project: o.project, harness: o.harness, since: o.since, until: o.until, text: o.text, include_subagents: !!o.subagents, parent: o.parent, limit: num5(o.limit), offset: num5(o.offset) }));
+}
+function runGrep(o) {
+  return withEngine(o, (e) => e.grep({ session: o.session, pattern: o.pattern, regex: !!o.regex, offset: num5(o.offset) }));
+}
+async function runMcp(o) {
+  await serveMcp({ version: VERSION, ...o.recordsDir ? { recordsDir: o.recordsDir } : {}, refresh: () => refreshIndex(o) });
+  return 0;
+}
+function spawnBackgroundSync(o = {}) {
+  if (process5.env["SLOPIE_NO_SYNC"] === "1") return null;
+  const entry = process5.argv[1];
+  if (!entry) return null;
+  const args = [entry, "sync", "--quiet", "--if-idle"];
+  for (const [flag, v] of [["--claude-dir", o.claudeDir], ["--codex-dir", o.codexDir], ["--pi-dir", o.piDir], ["--potsherd-dir", o.potsherdDir], ["--records-dir", o.recordsDir]]) if (v) args.push(flag, v);
+  try {
+    const child = spawn(process5.execPath, args, { detached: true, stdio: "ignore", env: { ...process5.env, POTSHERD_CLI_PUBLIC_NAME: "slopie" } });
+    child.unref();
+    return child;
+  } catch {
+  }
+  return null;
+}
+async function readStdin(timeoutMs = 2e3) {
+  if (process5.stdin.isTTY) return "";
+  return new Promise((resolve) => {
+    let data = "";
+    const done = () => {
+      process5.stdin.removeAllListeners();
+      process5.stdin.pause();
+      resolve(data);
+    };
+    const timer = setTimeout(done, timeoutMs);
+    process5.stdin.setEncoding("utf8");
+    process5.stdin.on("data", (d) => {
+      data += d;
+      if (data.length > 1e6) {
+        clearTimeout(timer);
+        done();
+      }
+    });
+    process5.stdin.on("end", () => {
+      clearTimeout(timer);
+      done();
+    });
+    process5.stdin.on("error", () => {
+      clearTimeout(timer);
+      done();
+    });
+  });
+}
+async function runHook(o) {
+  try {
+    if (o.event !== "session-start") throw new UserError(`unknown hook event ${o.event}; the one hook is session-start`);
+    const input = parseHookInput(await readStdin());
+    const id = input.session_id ?? input.sessionId ?? "";
+    const harness = o.harness ?? "claude";
+    const dir = paths_exports.recordsDir(o.recordsDir);
+    const continuing = isContinuation(input.source);
+    spawnBackgroundSync(o);
+    if (!continuing || !id) return 0;
+    const budget = Math.max(0, Math.min(Number(process5.env["SLOPIE_HOOK_WAIT_MS"] ?? 3e3) || 0, 1e4));
+    if (process5.env["SLOPIE_NO_SYNC"] !== "1" && !hasRecord(id, dir)) {
+      const until = Date.now() + budget;
+      while (Date.now() < until && !hasRecord(id, dir)) await new Promise((r3) => setTimeout(r3, 100));
+    }
+    print(continuationPointer(id, harness, dir).join("\n"));
+  } catch {
+  }
+  return 0;
+}
+async function runForget(o) {
+  const root = paths_exports.slopieDir();
+  let list3 = readForgetList(root);
+  if (list3 === null) {
+    list3 = [...legacyForgotten(paths_exports.potsherdDir(o.potsherdDir)).ids].map((sourceId2) => ({ sourceId: sourceId2 }));
+  }
+  if (!o.session) {
+    if (o.json) printJson({ forgotten: list3 });
+    else print(list3.length ? list3.map((e) => `${e.harness ?? "?"}:${e.id ?? e.sourceId}`).join("\n") : "nothing is forgotten.");
+    return 0;
+  }
+  const raw = o.session.trim();
+  const [h, id] = raw.includes(":") && ["claude", "codex", "pi", "antigravity"].includes(raw.split(":")[0]) ? [raw.split(":")[0], raw.split(":").slice(1).join(":")] : [null, raw];
+  let harnesses = h ? [h] : ["claude", "codex", "pi", "antigravity"];
+  let full = id;
+  try {
+    const e = new Engine(o.recordsDir, "cli");
+    try {
+      const r3 = e.resolve(raw);
+      if (r3.s) {
+        full = r3.s.id;
+        harnesses = [r3.s.harness];
+      }
+    } finally {
+      e.close();
+    }
+  } catch {
+  }
+  if (!/^[A-Za-z0-9._:-]{6,}$/.test(full)) throw new UserError("Give a full session id (or an 8+ character prefix that the records know).");
+  const entries = harnesses.map((x) => ({ sourceId: sourceId(x, full), harness: x, id: full, at: (/* @__PURE__ */ new Date()).toISOString() }));
+  const ids = new Set(entries.map((e) => e.sourceId));
+  const next = o.remove ? list3.filter((e) => !ids.has(e.sourceId)) : [...list3.filter((e) => !ids.has(e.sourceId)), ...entries];
+  writeForgetList(next, root);
+  if (!o.json) print(o.remove ? `unforgot ${full}; the next slopie sync writes its record again.` : `forgot ${full}: removed from the records now; the audit no longer counts it.`);
+  if (!o.remove) {
+    try {
+      await syncRecords({ ...o.recordsDir ? { recordsDir: o.recordsDir } : {}, workerUrl: workerUrl() });
+    } catch (e) {
+      if (!(e instanceof SyncBusyError)) throw e;
+      if (!o.json) print("(a sync is running; the record goes when it finishes and the next one starts)");
+    }
+  }
+  if (o.json) printJson({ forgotten: next.length, changed: entries.map((e) => e.id) });
+  return 0;
+}
+var mb, num5;
+var init_memory = __esm({
+  "packages/cli/src/commands/memory.ts"() {
+    "use strict";
+    init_dist();
+    init_output();
+    mb = (n) => `${(n / 1e6).toFixed(1)} MB`;
+    num5 = (v) => v === void 0 || v === null || v === "" ? void 0 : Number(v);
   }
 });
 
@@ -22475,8 +22723,8 @@ function codexLine2(b2, line2, s) {
     if (isRec4(source) && "subagent" in source) {
       f.child = true;
       const sub = isRec4(source.subagent) ? source.subagent : {};
-      const spawn2 = isRec4(sub.thread_spawn) ? sub.thread_spawn : {};
-      f.parentId = str5(spawn2.parent_thread_id) ?? str5(p.parent_thread_id) ?? str5(p.forked_from_id);
+      const spawn3 = isRec4(sub.thread_spawn) ? sub.thread_spawn : {};
+      f.parentId = str5(spawn3.parent_thread_id) ?? str5(p.parent_thread_id) ?? str5(p.forked_from_id);
     }
     if (str5(p.forked_from_id)) f.forkedFrom = str5(p.forked_from_id);
     if (source === "exec" || p.originator === "codex_exec" || p.originator === "codex_sdk_ts") f.automated = true;
@@ -23172,8 +23420,8 @@ function crashLogDir() {
   return process.env["SLOPIE_LOG_DIR"] || path24.join(os9.homedir(), ".slopie", "logs");
 }
 function tildePath(file) {
-  const home2 = os9.homedir();
-  return home2 && (file === home2 || file.startsWith(home2 + path24.sep)) ? "~" + file.slice(home2.length) : file;
+  const home3 = os9.homedir();
+  return home3 && (file === home3 || file.startsWith(home3 + path24.sep)) ? "~" + file.slice(home3.length) : file;
 }
 function errorText(error) {
   if (error instanceof Error) return { message: error.message || error.name, stack: error.stack ?? error.message };
@@ -25267,8 +25515,8 @@ function taglineIsPublic(tagline, story) {
 }
 function posterHeroes(story, board, spend) {
   const out = [];
-  const usd3 = spend ? spend.measuredUsd : board.hero.value ?? story?.totals.costUsd ?? null;
-  if (usd3 !== null && usd3 >= 1) out.push({ value: money(usd3).replace(/\.\d\d$/, ""), label: "at API prices" });
+  const usd4 = spend ? spend.measuredUsd : board.hero.value ?? story?.totals.costUsd ?? null;
+  if (usd4 !== null && usd4 >= 1) out.push({ value: money(usd4).replace(/\.\d\d$/, ""), label: "at API prices" });
   const prompts = story?.totals.prompts ?? board.stats.prompts;
   if (prompts && prompts > 0) out.push({ value: count3(prompts), label: "prompts" });
   const active2 = story?.totals.activeDays ?? board.stats.activeDays;
@@ -25285,10 +25533,10 @@ function eras(timeline) {
 function agentsPanel(story, board, spend) {
   const automated = automatedRunsOf(story);
   const merged = /* @__PURE__ */ new Map();
-  const add = (harness, prompts, usd3) => {
+  const add = (harness, prompts, usd4) => {
     const key3 = harness === "claude_hist" ? "claude" : harness;
     const prior = merged.get(key3) ?? { prompts: 0, usd: 0 };
-    merged.set(key3, { prompts: prior.prompts + prompts, usd: prior.usd + usd3 });
+    merged.set(key3, { prompts: prior.prompts + prompts, usd: prior.usd + usd4 });
   };
   if (spend && spend.byHarness.length) for (const h of spend.byHarness) add(h.harness, h.prompts, h.usd);
   else if (story) {
@@ -27328,12 +27576,12 @@ function dayGrid(k, r3, days, start = 600) {
       day.setUTCDate(first.getUTCDate() + w * 7 + d);
       if (day > last) continue;
       const iso = day.toISOString().slice(0, 10);
-      const usd3 = byDay.get(iso) ?? 0;
-      const v = usd3 > 0 ? Math.sqrt(usd3 / max) : 0;
-      const color = usd3 <= 0 ? empty : iso === brightest.day ? tk.accentHi : heat(0.1 + v * 0.75);
+      const usd4 = byDay.get(iso) ?? 0;
+      const v = usd4 > 0 ? Math.sqrt(usd4 / max) : 0;
+      const color = usd4 <= 0 ? empty : iso === brightest.day ? tk.accentHi : heat(0.1 + v * 0.75);
       if (tall) k.c.put(r3.x + lx + w, r3.y + d, "\u2580", color, tk.bg, 0);
       else if (pixel) setPx(k, r3.x + lx + w, r3.y * 2 + d, color);
-      else if (d % 2 === 0) k.c.put(r3.x + lx + w, r3.y + d / 2, usd3 <= 0 ? "\xB7" : v > 0.5 ? "#" : "+", usd3 <= 0 ? tk.rule : tk.text2, tk.bg, 0);
+      else if (d % 2 === 0) k.c.put(r3.x + lx + w, r3.y + d / 2, usd4 <= 0 ? "\xB7" : v > 0.5 ? "#" : "+", usd4 <= 0 ? tk.rule : tk.text2, tk.bg, 0);
     }
   }
   const ca = fade2(k, start + 900);
@@ -27456,8 +27704,8 @@ function posterBody(s, d) {
     step(plan2);
     pieces = build(k, d, plan2);
   }
-  const RESTORE = ["bigTitle", "ticker", "bigPrice", "tagline", "awards", "day", "factGap", "diagrams", "label", "memory"];
-  for (const key3 of RESTORE) {
+  const RESTORE2 = ["bigTitle", "ticker", "bigPrice", "tagline", "awards", "day", "factGap", "diagrams", "label", "memory"];
+  for (const key3 of RESTORE2) {
     if (plan2[key3] === true || key3 === "ticker" && (!d.sinceLast || s.share)) continue;
     const next = { ...plan2, [key3]: true };
     const tried2 = build(k, d, next);
@@ -30761,6 +31009,7 @@ async function runAuditOverview(o) {
         options = { ...options, harnesses: scope.harnesses, project: scope.project ?? void 0, since: scope.eventFrom ?? void 0, until: scope.asOf ?? void 0, timezone: scope.timezone };
         continue;
       }
+      o.onSnapshot?.(result.snapshot);
       if (o.debug && result.error) process.stderr.write(`${result.error instanceof Error ? result.error.stack ?? result.error.message : String(result.error)}
 `);
       return result.reason === "cancelled" ? 130 : result.snapshot.status === "error" ? 1 : 0;
@@ -30788,8 +31037,966 @@ var init_audit_overview = __esm({
   }
 });
 
-// packages/cli/src/index.ts
+// packages/cli/src/wrapped/window.ts
+function offsetAt(t, zone) {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(new Date(t));
+  const get = (type) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+  const asUtc = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour") % 24, get("minute"), get("second"));
+  return asUtc - Math.floor(t / 1e3) * 1e3;
+}
+function zonedYearStart(year, zone) {
+  const guess2 = Date.UTC(year, 0, 1);
+  let t = guess2 - offsetAt(guess2, zone);
+  t = guess2 - offsetAt(t, zone);
+  return t;
+}
+function yearWindow(o) {
+  if (o.all) return { year: null };
+  const now = o.now ?? /* @__PURE__ */ new Date();
+  const current = Number(new Intl.DateTimeFormat("en-US", { timeZone: o.zone, year: "numeric" }).format(now));
+  const year = o.year === void 0 || o.year === null || o.year === "" ? current : Number(o.year);
+  if (!Number.isInteger(year) || year < 2e3 || year > 2100) throw new Error(`not a year: ${String(o.year)}`);
+  const since = new Date(zonedYearStart(year, o.zone)).toISOString();
+  const until = new Date(zonedYearStart(year + 1, o.zone) - 1).toISOString();
+  return { year, since, until };
+}
+var init_window = __esm({
+  "packages/cli/src/wrapped/window.ts"() {
+    "use strict";
+  }
+});
+
+// packages/cli/src/wrapped/model.ts
+function tierOf(tokens2) {
+  let i = 0;
+  for (let k = 0; k < TIERS.length; k++) if (tokens2 >= TIERS[k].min) i = k;
+  return i;
+}
+function familyOf(archetypeId) {
+  for (const [id, f] of Object.entries(FAMILIES)) if (f.members.includes(archetypeId)) return id;
+  return "fresh_install";
+}
+function shortNumber(n) {
+  for (const [s, u] of [[1e12, "T"], [1e9, "B"], [1e6, "M"], [1e3, "K"]]) {
+    if (Math.abs(n) >= s) {
+      const v = n / s;
+      return (v >= 100 ? Math.round(v).toString() : (Math.round(v * 10) / 10).toString()) + u;
+    }
+  }
+  return Math.round(n).toString();
+}
+function modelLabel2(raw) {
+  if (!raw) return null;
+  const name = /[A-Z]/.test(raw) && !raw.includes("/") ? raw : modelName(raw);
+  return name.replace(/^Claude\s+/, "");
+}
+function storyOf2(s) {
+  const st = s.launch?.story;
+  return st && typeof st === "object" && Array.isArray(st.cards) ? st : null;
+}
+function isoDays(year) {
+  const out = [];
+  for (let t = Date.UTC(year, 0, 1); new Date(t).getUTCFullYear() === year; t += 864e5) out.push(new Date(t).toISOString().slice(0, 10));
+  return out;
+}
+function spanDays(first, last) {
+  const out = [];
+  for (let t = Date.parse(first + "T00:00:00Z"), end = Date.parse(last + "T00:00:00Z"); t <= end; t += 864e5) out.push(new Date(t).toISOString().slice(0, 10));
+  return out;
+}
+function longestRun(counts) {
+  let best = 0, run2 = 0;
+  for (const c of counts) {
+    run2 = c > 0 ? run2 + 1 : 0;
+    best = Math.max(best, run2);
+  }
+  return best;
+}
+function scopeOf(snapshot2) {
+  const zone = snapshot2.scope.timezone || "UTC";
+  const from = snapshot2.scope.eventFrom ? localDay(snapshot2.scope.eventFrom, zone) : null;
+  const to = snapshot2.scope.asOf ? localDay(snapshot2.scope.asOf, zone) : null;
+  if (!from && !to) return { year: null, label: "all time", range: null, from: null, to: null };
+  if (from && to && from.slice(0, 4) === to.slice(0, 4)) {
+    const year = Number(from.slice(0, 4));
+    const full = Date.parse(snapshot2.scope.eventFrom) <= zonedYearStart(year, zone) && Date.parse(snapshot2.scope.asOf) >= zonedYearStart(year + 1, zone) - 1;
+    return { year, label: String(year), range: full ? null : `${dayLabel(from)} \u2013 ${dayLabel(to)}`, from, to };
+  }
+  const longDay = (d) => `${dayLabel(d)}, ${d.slice(0, 4)}`;
+  return { year: null, label: from && to ? `${longDay(from)} \u2013 ${longDay(to)}` : from ? `since ${longDay(from)}` : `until ${longDay(to)}`, range: null, from, to };
+}
+function wrappedModel(snapshot2, o = {}) {
+  const story = storyOf2(snapshot2);
+  const card = (id) => story?.cards.find((c) => c.id === id) ?? null;
+  const sc2 = o.year !== void 0 ? { year: o.year, label: o.year === null ? "all time" : String(o.year), range: null, from: null, to: null } : scopeOf(snapshot2);
+  const year = sc2.year;
+  const inScope = (d) => year !== null ? d.startsWith(`${year}-`) : (!sc2.from || d >= sc2.from.slice(0, d.length)) && (!sc2.to || d <= sc2.to.slice(0, d.length));
+  const inYear = inScope;
+  const t = story?.totals;
+  const act = (snapshot2.activity ?? []).filter((a) => a && typeof a.date === "string" && inScope(a.date.slice(0, 10)));
+  const byDay = new Map(act.map((a) => [a.date.slice(0, 10), a.count]));
+  if (!byDay.size && story) {
+    for (const d of story.spend.daily) if (inScope(d.day) && d.prompts > 0) byDay.set(d.day, d.prompts);
+  }
+  const sortedDays = [...byDay.keys()].sort();
+  let days;
+  if (year !== null) days = isoDays(year);
+  else {
+    const first = sortedDays[0] ?? (o.now ?? /* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+    const lastYear = Number((sortedDays.at(-1) ?? first).slice(0, 4));
+    days = [];
+    for (let y = Number(first.slice(0, 4)); y <= lastYear; y++) days.push(...isoDays(y));
+    const lastIdx = sortedDays.length ? days.indexOf(sortedDays.at(-1)) : days.length - 1;
+    days = days.slice(Math.max(0, lastIdx + 1 - 371), lastIdx + 1);
+  }
+  const counts = days.map((d) => byDay.get(d) ?? 0);
+  const activeDays2 = [...byDay.values()].filter((c) => c > 0).length;
+  let busiest = null;
+  for (const [d, c] of byDay) if (c > 0 && (!busiest || c > busiest.prompts)) busiest = { day: d, prompts: c };
+  const allDays = sortedDays.length ? spanDays(sortedDays[0], sortedDays.at(-1)) : [];
+  const streakAll = longestRun(allDays.map((d) => byDay.get(d) ?? 0));
+  const firstDay = t?.firstAt ? localDay(t.firstAt, story?.timezone ?? snapshot2.scope.timezone) : sortedDays[0] ?? null;
+  const logsStart = year !== null && firstDay && firstDay > (sc2.from ?? `${year}-01-01`) && firstDay > `${year}-01-07` ? firstDay : null;
+  const tokens2 = t?.tokens ?? 0;
+  const tier = tierOf(tokens2);
+  const spend = story?.spend;
+  const monthly = (spend?.monthly ?? []).filter((m) => inYear(m.month)).map((m) => ({ month: m.month, usd: Math.round(m.measuredUsd) }));
+  const monthsActive = (/* @__PURE__ */ new Set([
+    ...(spend?.monthly ?? []).filter((m) => inYear(m.month) && m.prompts > 0).map((m) => m.month),
+    ...sortedDays.filter((d) => (byDay.get(d) ?? 0) > 0).map((d) => d.slice(0, 7))
+  ])).size;
+  const bill2 = spend && spend.measuredUsd > 0.5 ? { usd: Math.round(spend.measuredUsd), exact: Math.round(spend.measuredUsd * 100) / 100, activeMonths: Math.max(1, monthsActive), monthly } : null;
+  const hours = [...story?.rhythm.hours ?? new Array(24).fill(0)];
+  const datedPrompts = hours.reduce((a, b2) => a + b2, 0);
+  const totalH = datedPrompts || 1;
+  const share = (hs) => Math.round(hs.reduce((a, h2) => a + (hours[h2] ?? 0), 0) / totalH * 100);
+  const after10Pct = share([22, 23, 0, 1, 2, 3, 4]);
+  const beforeNinePct = share([5, 6, 7, 8]);
+  const late = story?.rhythm.lateNightDaysPct ?? null;
+  const persona = late !== null && late >= 30 || after10Pct >= 25 ? "night owl" : beforeNinePct >= 15 ? "early bird" : "day shift";
+  const owl = card("night_owl");
+  const byLabel = /* @__PURE__ */ new Map();
+  for (const r3 of story?.modelShare.rows ?? []) {
+    const l = modelLabel2(r3.label || r3.model);
+    if (l) byLabel.set(l, (byLabel.get(l) ?? 0) + r3.tokenSharePct);
+  }
+  const ranked = [...byLabel].sort((a, b2) => b2[1] - a[1]).filter(([, p]) => p > 0);
+  const models2 = ranked.length >= 2 ? {
+    answer: ranked[0][0],
+    options: ranked.slice(0, 4).map(([l]) => l).sort((a, b2) => a.localeCompare(b2)),
+    bars: ranked.slice(0, 4).map(([label2, pct2]) => ({ label: label2, pct: Math.round(pct2) }))
+  } : null;
+  const timeline = (story?.modelShare.timeline ?? []).filter((m) => inYear(m.month)).sort((a, b2) => a.month < b2.month ? -1 : 1);
+  const segments = [];
+  for (const m of timeline) {
+    const label2 = modelLabel2(m.label || m.model) ?? "?";
+    const last = segments.at(-1);
+    if (last && last.label === label2) last.months++;
+    else segments.push({ label: label2, months: 1, from: m.month });
+  }
+  const eras2 = segments.length ? { first: segments[0].label, last: segments.at(-1).label, segments } : null;
+  const tvs = card("thanks_vs_swears");
+  const fbombs = numOf(tvs, "fbombs") ?? numOf(tvs, "fwords"), thanks = numOf(tvs, "thanks");
+  const nemesis = modelLabel2(story?.models.worst?.label ?? story?.models.worst?.model);
+  const softSpot = modelLabel2(story?.models.best?.label ?? story?.models.best?.model);
+  const manners2 = fbombs !== null && thanks !== null && (fbombs > 0 || thanks > 0) ? { fbombs, thanks, ratio: thanks > 0 && fbombs > 0 ? Math.round(fbombs / thanks * 10) / 10 : null, nemesis, softSpot } : null;
+  const h = story?.highlights;
+  const cont = card("continue_count");
+  const phrases = h?.catchphrase ? [{ phrase: h.catchphrase.phrase, count: h.catchphrase.count }, ...h.catchphrase.runnersUp.map((r3) => ({ phrase: r3.phrase, count: r3.count }))].sort((a, b2) => b2.count - a.count) : [];
+  const talk2 = h?.catchphrase || h?.petName || cont ? {
+    phrase: phrases[0]?.phrase ?? null,
+    phraseCount: phrases[0]?.count ?? 0,
+    runnersUp: phrases.slice(1, 3),
+    petName: h?.petName?.term ?? null,
+    petCount: h?.petName?.count ?? 0,
+    nudge: strOf(cont, "word"),
+    nudgeCount: numOf(cont, "count") ?? 0
+  } : null;
+  const mep = h?.mostExpensivePrompt;
+  const mepCard = card("most_expensive_sentence");
+  const priciest = mep && mep.costUsd > 0 ? {
+    usd: mep.costUsd,
+    timesMedian: mep.timesMedian,
+    day: mep.day,
+    model: modelLabel2(mep.model),
+    quote: mep.quote ?? mepCard?.quote ?? null
+  } : null;
+  const projectList = (story?.projects ?? []).slice(0, 5).map((p) => ({ name: p.name ?? p.alias, prompts: p.prompts }));
+  const ga = h?.gotAway;
+  const projects3 = projectList.length ? {
+    top: projectList,
+    total: t?.projects ?? projectList.length,
+    gotAway: ga && ga.project ? { name: ga.project, idleDays: ga.idleDays, prompts: ga.prompts } : null
+  } : null;
+  const orch = card("orchestrator");
+  const subMonths = (orch?.chart.series[0]?.points ?? []).filter((p) => typeof p.x === "string" && inYear(p.x)).map((p) => ({ month: String(p.x), n: p.y }));
+  const subsTotal = t?.subagents ?? 0;
+  const peakM = subMonths.reduce((b2, m) => !b2 || m.n > b2.n ? m : b2, null);
+  const managing = subsTotal >= 5 ? {
+    total: subsTotal,
+    months: subMonths,
+    firstMonth: subMonths.find((m) => m.n > 0)?.month ?? null,
+    peakMonth: peakM && peakM.n > 0 ? peakM.month : null,
+    peak: peakM?.n ?? 0
+  } : null;
+  const streak2 = Math.max(longestRun(counts), streakAll);
+  const verdict = verdictOf(story, { after10Pct, beforeNinePct, activeDays: activeDays2, streak: streak2, fbombs, thanks, subs: subsTotal });
+  const data = {
+    v: WRAPPED_VERSION,
+    label: sc2.label,
+    year,
+    range: sc2.range,
+    name: cleanName(o.name),
+    generatedAt: (o.now ?? /* @__PURE__ */ new Date()).toISOString(),
+    logsStart,
+    totals: { prompts: t?.prompts ?? 0, sessions: t?.sessions ?? 0, activeDays: activeDays2, projects: t?.projects ?? 0 },
+    tokens: { value: tokens2, short: shortNumber(tokens2), novels: Math.round(tokens2 / 12e4), tier },
+    tiers: TIERS.map((x) => ({ name: x.name, min: x.min, minShort: x.min ? shortNumber(x.min) : "0" })),
+    tierLine: TIERS[tier].line,
+    bill: bill2,
+    calendar: { start: days[0] ?? "", counts, span: year !== null ? "year" : "last 53 weeks", activeDays: activeDays2, streak: streak2, busiest },
+    clock: datedPrompts === 0 ? null : {
+      hours,
+      peakHour: story?.rhythm.peakHour ?? null,
+      persona,
+      lateNightPct: late,
+      after10Pct,
+      beforeNinePct,
+      angriestHour: numOf(owl, "angriest_hour") ?? numOf(owl, "angriestHour"),
+      calmestHour: numOf(owl, "calmest_hour") ?? numOf(owl, "calmestHour")
+    },
+    models: models2,
+    eras: eras2,
+    manners: manners2,
+    talk: talk2,
+    priciest,
+    projects: projects3,
+    managing,
+    verdict,
+    facts: []
+  };
+  data.facts = factsOf(data);
+  return data;
+}
+function localDay(iso, tz) {
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return null;
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(t);
+  } catch {
+    return iso.slice(0, 10);
+  }
+}
+function cleanName(raw) {
+  const first = (raw ?? "").normalize("NFC").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ").trim().split(/\s+/)[0] ?? "";
+  return [...first].slice(0, 24).join("") || "you";
+}
+function verdictOf(story, n) {
+  const a = story?.archetype ?? null;
+  const fresh = {
+    id: "fresh_install",
+    name: FAMILIES.fresh_install.name,
+    blurb: FAMILIES.fresh_install.blurb,
+    tagline: `${int4(story?.totals.prompts ?? 0)} prompts in. ask me again in a month.`
+  };
+  if (!a || a.id === "fresh_install") return fresh;
+  const scores = [...a.scores ?? []].sort((x, y) => y.score - x.score);
+  const top = scores[0]?.id ?? a.id;
+  const id = familyOf(top);
+  if (id === "fresh_install") return fresh;
+  const f = FAMILIES[id];
+  const card = (k) => story.cards.find((c) => c.id === k) ?? null;
+  const deciding = (key3) => a.deciding.find((d) => d.key === key3)?.value ?? null;
+  let tagline = "";
+  if (id === "night_shift") {
+    tagline = top === "early_commit" ? `${n.beforeNinePct}% of your prompts went out before 9am. you ship before standup.` : top === "weekend_warrior" ? `${Math.round(story.rhythm.weekendPct ?? 0)}% of it on weekends. the 9-to-5 is a cover story.` : `${n.after10Pct}% of your prompts landed after 10pm. your agent has seen you at your worst.`;
+  } else if (id === "middle_management") {
+    const cont = card("continue_count");
+    tagline = n.subs >= 30 ? `${int4(n.subs)} subagents launched. you don't code anymore, you delegate.` : cont ? `${int4(Number(cont.numbers["count"] ?? 0))} one-word nudges to keep going. management in one word.` : `${int4(n.subs)} subagents launched. you manage now.`;
+  } else if (id === "jekyll_hyde") {
+    const ms = story.swearTimeline.filter((m) => m.prompts >= 40);
+    const lo = ms.length ? ms.reduce((x, y) => y.swearPct < x.swearPct ? y : x) : null;
+    const hi = ms.length ? ms.reduce((x, y) => y.swearPct > x.swearPct ? y : x) : null;
+    tagline = lo && hi && hi.swearPct - lo.swearPct >= 3 ? `${Math.round(lo.swearPct)}% swearing in ${monthShort(lo.month)}. ${Math.round(hi.swearPct)}% in ${monthShort(hi.month)}. who are you.` : `${int4(n.fbombs ?? 0)} f-bombs, ${int4(n.thanks ?? 0)} thank-yous. the model has heard things.`;
+  } else if (id === "sweetheart") {
+    const tvs = card("thanks_vs_swears");
+    const please = Number(tvs?.numbers["please"] ?? tvs?.numbers["pleases"] ?? 0);
+    tagline = `'please' \xD7${int4(please)}, 'thanks' \xD7${int4(n.thanks ?? 0)}. the robots will remember.`;
+  } else if (id === "grinder") {
+    const stretch = story.totals.longestStretchHours;
+    tagline = top === "marathoner" && stretch >= 4 ? `${stretch.toFixed(1)} hours in one sitting. hydrate.` : `${n.activeDays} days at it. a ${n.streak}-day streak. touch grass.`;
+  } else {
+    const words7 = deciding("len") ?? Number(card("prompt_length_evolution")?.numbers["now_median_words"] ?? 0);
+    const q2 = deciding("question");
+    tagline = top === "interrogator" && q2 !== null ? `${Math.round(q2)}% of your prompts were questions. you came to learn.` : `median prompt: ${Math.round(words7)} words. you don't prompt, you file tickets.`;
+  }
+  return { id, name: f.name, blurb: f.blurb, tagline };
+}
+function factsOf(d) {
+  const out = [];
+  if (d.manners?.ratio && d.manners.ratio >= 1.5) out.push([90, `${d.manners.ratio} f-bombs per thank-you`]);
+  else if (d.manners && d.manners.thanks > d.manners.fbombs * 2 && d.manners.thanks >= 10) out.push([70, `${int4(d.manners.thanks)} thank-yous, ${int4(d.manners.fbombs)} f-bombs`]);
+  if (d.priciest && d.priciest.usd >= 5) out.push([85, `one prompt cost ${usd3(d.priciest.usd)}`]);
+  if (d.managing && d.managing.total >= 50) out.push([80, `${int4(d.managing.total)} subagents launched`]);
+  if (d.clock && d.clock.lateNightPct !== null && d.clock.lateNightPct >= 25) out.push([75, `${Math.round(d.clock.lateNightPct)}% of days ended after 1am`]);
+  if (d.calendar.streak >= 10) out.push([70, `a ${d.calendar.streak}-day streak`]);
+  if (d.talk && d.talk.nudgeCount >= 20) out.push([65, `${int4(d.talk.nudgeCount)} one-word nudges to keep going`]);
+  if (d.calendar.activeDays > 0) out.push([50, `${d.calendar.activeDays} days at the keyboard`]);
+  out.push([40, `${int4(d.totals.prompts)} prompts`]);
+  return out.sort((a, b2) => b2[0] - a[0]).slice(0, 3).map(([, s]) => s);
+}
+function postText(d, multiple) {
+  const parts = [`my ${d.year === null ? "year" : d.year} with coding agents: ${d.tokens.short.toLowerCase()} tokens`];
+  if (d.bill) parts.push(`, ${usd3(d.bill.usd)} at api prices${multiple && multiple >= 1.5 ? ` (\u2248${Math.round(multiple)}\xD7 my plan)` : ""}`);
+  return `${parts.join("")}. apparently i'm ${d.verdict.name.replace(/^The /, "").toLowerCase()}. npx slopie`;
+}
+var WRAPPED_VERSION, TIERS, FAMILIES, MONTHS7, monthShort, dayLabel, int4, usd3, fin, numOf, strOf;
+var init_model = __esm({
+  "packages/cli/src/wrapped/model.ts"() {
+    "use strict";
+    init_format4();
+    init_window();
+    WRAPPED_VERSION = 1;
+    TIERS = [
+      { id: "tourist", name: "Tourist", min: 0, line: "a light year. your agent barely knew you." },
+      { id: "regular", name: "Regular", min: 5e7, line: "a steady hand. you used it like a power tool." },
+      { id: "power", name: "Power User", min: 5e8, line: "it was there every week. so were you." },
+      { id: "billionaire", name: "Token Billionaire", min: 2e9, line: "you didn't use AI this year. you employed it." },
+      { id: "boss", name: "Final Boss", min: 1e10, line: "you didn't use AI this year. you employed a whole floor of it." }
+    ];
+    FAMILIES = {
+      night_shift: { name: "The Night Shift", blurb: "your best work happens while everyone else is asleep.", members: ["night_shift", "early_commit", "weekend_warrior"] },
+      middle_management: { name: "Middle Management", blurb: "you stopped typing code and started running a team of agents.", members: ["conductor", "autopilot", "sommelier", "vibe_coder"] },
+      jekyll_hyde: { name: "Jekyll & Hyde", blurb: "sweet one month, unhinged the next. the model never knew who would show up.", members: ["jekyll_hyde", "sailor", "interrupter", "boss_fighter"] },
+      sweetheart: { name: "The Sweetheart", blurb: "please, thank you, great job. you will be spared in the uprising.", members: ["diplomat", "loyalist"] },
+      grinder: { name: "The Grinder", blurb: "you showed up. then you showed up again. and again.", members: ["marathoner", "sprinter", "tab_hoarder", "speedrunner", "serial_monogamist"] },
+      spec_writer: { name: "The Spec Writer", blurb: "calm, precise, thorough. you write tickets, not prompts.", members: ["architect", "interrogator", "screenshotter", "bilingual"] },
+      fresh_install: { name: "The Fresh Install", blurb: "not enough history to judge you yet. come back in a month.", members: ["fresh_install"] }
+    };
+    MONTHS7 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    monthShort = (ym) => MONTHS7[Number(ym.slice(5, 7)) - 1] ?? ym;
+    dayLabel = (d) => `${monthShort(d)} ${Number(d.slice(8, 10))}`;
+    int4 = (n) => Math.round(n).toLocaleString("en-US");
+    usd3 = (n) => "$" + (n >= 10 ? int4(n) : n.toFixed(2));
+    fin = (v) => typeof v === "number" && Number.isFinite(v);
+    numOf = (c, k) => c && fin(c.numbers[k]) ? c.numbers[k] : null;
+    strOf = (c, k) => {
+      const v = c?.numbers[k];
+      return typeof v === "string" && v ? v : null;
+    };
+  }
+});
+
+// raw:packages/cli/src/wrapped/page.css
+var page_default;
+var init_page = __esm({
+  "raw:packages/cli/src/wrapped/page.css"() {
+    page_default = ':root {\n  --bg: #0a0a0c; --fg: #f2f0ff; --mute: #8b87a8; --dim: #5d5a73; --acc: #7c7cff; --lav: #b7b5ff; --mid: #5b5bd6; --lo: #2b2a5e;\n  --surf: #16151d; --line: #24222e;\n  --m: max(6vw, 22px);\n  --top: calc(84px + 2vh);\n  --bot: calc(84px + 2vh);\n  --kick: 14px;\n  --h: clamp(34px, min(4.4vw, 7.4vh), 72px);\n  --body: clamp(17px, min(1.4vw, 2.5vh), 20px);\n  --hero: clamp(96px, min(12.5vw, 23vh), 220px);\n  --ease: cubic-bezier(.16, 1, .3, 1);\n  color-scheme: dark;\n}\n@media (max-aspect-ratio: 1/1) {\n  :root {\n    --top: calc(64px + 2vh); --bot: calc(60px + 2vh);\n    --h: clamp(30px, min(8.6vw, 5.4vh), 54px);\n    --body: clamp(16px, 4.4vw, 19px);\n    --hero: clamp(80px, min(27vw, 15vh), 160px);\n  }\n}\n* { box-sizing: border-box; }\nhtml, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); overflow: hidden; }\nbody {\n  font-family: Geist, ui-sans-serif, system-ui, sans-serif; font-feature-settings: "ss01";\n  -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility;\n  -webkit-user-select: none; user-select: none; touch-action: manipulation;\n}\nbutton { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }\nbutton:focus-visible, [contenteditable]:focus-visible { outline: 2px solid var(--acc); outline-offset: 4px; border-radius: 6px; }\n.mono { font-family: "Geist Mono", ui-monospace, monospace; }\n\n/* \u2500\u2500 chrome \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n#bars { position: fixed; z-index: 5; top: 18px; left: var(--m); right: var(--m); display: flex; gap: 6px; }\n#bars i { flex: 1; height: 3px; border-radius: 3px; background: rgba(242, 240, 255, .14); overflow: hidden; }\n#bars i b { display: block; height: 100%; background: var(--fg); transform-origin: 0 50%; transform: scaleX(0); will-change: transform; }\n#top { position: fixed; z-index: 5; top: 36px; left: var(--m); right: var(--m); display: flex; align-items: center; justify-content: space-between; height: 28px; }\n#brand { white-space: nowrap; font-size: 15px; color: var(--mute); letter-spacing: .01em; }\n#brand b { color: var(--fg); font-weight: 600; }\n#ctl { display: flex; align-items: center; gap: 4px; }\n#ctl button { white-space: nowrap; height: 32px; min-width: 28px; padding: 0 10px; border-radius: 8px; color: #b3b0cc; font-size: 15px; transition: color .2s, background .2s; }\n#ctl button:hover { color: var(--fg); background: var(--surf); }\n.mascot { position: relative; width: 26px; height: 22px; margin-left: 6px; border-radius: 9px 9px 7px 7px; background: var(--acc); flex: none; }\n.mascot::before, .mascot::after { content: ""; position: absolute; top: 8px; width: 4px; height: 6px; border-radius: 2px; background: var(--bg); animation: blink 5.5s infinite; }\n.mascot::before { left: 7px; } .mascot::after { right: 7px; }\n@keyframes blink { 0%, 94%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.15); } }\n#foot { position: fixed; z-index: 5; bottom: 20px; left: var(--m); right: var(--m); display: flex; justify-content: space-between; align-items: center; font-size: 15px; color: #a19db8; pointer-events: none; }\n#foot > * { pointer-events: auto; }\n#save { color: var(--fg); background: var(--surf); border: 1px solid #2c2a39; height: 38px; padding: 0 16px; border-radius: 999px; font-size: 15px; transition: background .2s, border-color .2s; }\n#save:hover { background: #22212c; border-color: #3d3a50; }\n#save[hidden] { display: inline; visibility: hidden; }\n#toast { position: fixed; z-index: 9; left: 50%; bottom: 72px; transform: translate(-50%, 12px); opacity: 0; background: var(--fg); color: var(--bg);\n  font-size: 15px; font-weight: 500; padding: 10px 16px; border-radius: 999px; transition: opacity .3s, transform .4s var(--ease); pointer-events: none; }\n#toast.on { opacity: 1; transform: translate(-50%, 0); }\n#fx { position: fixed; inset: 0; z-index: 4; pointer-events: none; }\n@media (max-aspect-ratio: 1/1) { #hint, #brand .wr { display: none; } }\n\n/* \u2500\u2500 slides \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n#stage { position: fixed; inset: 0; }\n.slide { position: absolute; inset: 0; overflow: hidden; align-content: center; padding: var(--top) var(--m) var(--bot); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);\n  column-gap: 6vw; align-items: center; visibility: hidden; }\n.slide.on { visibility: visible; }\n.copy { min-width: 0; max-width: 100%; display: flex; flex-direction: column; align-items: flex-start; }\n.vis { min-width: 0; position: relative; display: flex; align-items: center; justify-content: center; width: 100%; }\n@media (max-aspect-ratio: 1/1) {\n  .slide { display: flex; flex-direction: column; align-items: stretch; gap: clamp(20px, 3.4vh, 36px); }\n  .copy { flex: none; width: 100%; }\n  .vis { flex: 1 1 auto; min-height: 0; align-items: flex-start; }\n}\n.kick { font-family: "Geist Mono", ui-monospace, monospace; font-size: var(--kick); color: var(--acc); letter-spacing: .02em; margin: 0 0 clamp(14px, 2.6vh, 26px); }\n.hl { font-size: var(--h); line-height: 1.02; font-weight: 600; letter-spacing: -.035em; margin: 0; max-width: 13em; text-wrap: balance; }\n.hl em { font-style: normal; color: var(--acc); }\n.hero { font-size: var(--hero); line-height: .9; font-weight: 600; letter-spacing: -.055em; margin: clamp(14px, 3vh, 34px) 0 0 -.04em;\n  font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--fg); }\n.hero small { font-size: .42em; letter-spacing: -.02em; color: var(--lav); margin-left: .06em; }\n.body { font-size: var(--body); line-height: 1.45; color: var(--mute); margin: clamp(14px, 3vh, 30px) 0 0; max-width: 27em; text-wrap: pretty; }\n.body b { color: var(--fg); font-weight: 500; }\n.note { font-family: "Geist Mono", ui-monospace, monospace; font-size: 14px; color: var(--dim); margin-top: 18px; line-height: 1.5; max-width: 38em; }\n\n/* reveal: transforms and opacity only */\n.r { opacity: 0; transform: translateY(22px); }\n.slide.on .r { opacity: 1; transform: none; transition: opacity .7s var(--ease), transform .9s var(--ease); transition-delay: calc(var(--i, 0) * 110ms + 120ms); }\n@media (prefers-reduced-motion: reduce) { .r, .slide.on .r { opacity: 1; transform: none; transition: none; } }\n\n/* \u2500\u2500 cover \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n.cover .hl { font-size: clamp(52px, min(8.4vw, 13vh), 132px); letter-spacing: -.05em; line-height: .92; max-width: none; }\n.name { color: var(--fg); border-bottom: 1px dashed var(--dim); outline: none; padding: 0 2px; cursor: text; -webkit-user-select: text; user-select: text; }\n.name:hover { border-bottom-color: var(--mute); }\n.play { margin-top: clamp(24px, 5vh, 48px); display: inline-flex; align-items: center; gap: 12px; height: 52px; padding: 0 24px 0 26px; border-radius: 999px;\n  background: var(--fg); color: var(--bg); font-size: 17px; font-weight: 600; letter-spacing: -.01em; transition: transform .25s var(--ease), background .2s; }\n.play:hover { transform: scale(1.04); background: #fff; }\n.play i { width: 0; height: 0; border-left: 10px solid currentColor; border-top: 6px solid transparent; border-bottom: 6px solid transparent; }\n.eq { display: flex; align-items: flex-end; gap: clamp(6px, 1vw, 14px); height: min(52vh, 440px); width: 100%; max-width: 620px; }\n.eq i { flex: 1; height: 100%; border-radius: 6px 6px 3px 3px; background: linear-gradient(to top, var(--lo), var(--acc)); transform-origin: 50% 100%; transform: scaleY(0); }\n.slide.on .eq i { transform: scaleY(var(--s)); transition: transform 1.3s var(--ease); transition-delay: calc(var(--i) * 60ms + 300ms); }\n.eq-lab { display: flex; justify-content: space-between; width: 100%; max-width: 620px; margin-top: 14px; font-size: 14px; color: var(--dim); }\n@media (max-aspect-ratio: 1/1) { .eq { height: min(26vh, 260px); } .cover .vis { align-items: center; flex-direction: column; justify-content: flex-end; } }\n\n/* \u2500\u2500 shared visual pieces \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n.panel { width: 100%; max-width: 620px; }\n.cap { font-family: "Geist Mono", ui-monospace, monospace; font-size: 14px; color: var(--dim); margin-top: 10px; }\n.tierline { font-size: var(--body); color: var(--lav); margin: clamp(16px, 2.6vh, 24px) 0 0; line-height: 1.4; }\n\n/* tier ladder */\n.ladder { display: flex; flex-direction: column-reverse; gap: clamp(8px, 1.4vh, 12px); width: 100%; max-width: 560px; }\n.rung { display: flex; align-items: center; justify-content: space-between; height: clamp(44px, 7.4vh, 64px); padding: 0 22px; border-radius: 14px;\n  background: var(--surf); color: var(--dim); font-size: clamp(16px, 1.3vw, 19px); font-weight: 500; }\n.rung span:last-child { font-family: "Geist Mono", ui-monospace, monospace; font-size: 14px; }\n.rung.past { color: var(--mute); }\n.rung.here { background: var(--acc); color: #fff; transform: scale(1.03); box-shadow: 0 10px 40px -10px rgba(124, 124, 255, .55); }\n.rung.here span:last-child { color: rgba(255, 255, 255, .85); }\n.rung .you { font-family: "Geist Mono", ui-monospace, monospace; font-size: 14px; background: var(--bg); color: var(--fg); padding: 4px 10px; border-radius: 999px; margin-left: 12px; }\n.slide.on .rung.here { animation: pop .7s var(--ease) both; animation-delay: .9s; }\n@keyframes pop { 0% { transform: scale(.94); } 60% { transform: scale(1.06); } 100% { transform: scale(1.03); } }\n\n/* plan picker */\n.picker { width: 100%; max-width: 560px; background: var(--surf); border-radius: 22px; padding: clamp(20px, 3.4vh, 34px); }\n.picker h3 { margin: 0 0 16px; font-size: clamp(17px, 1.4vw, 20px); font-weight: 500; color: var(--fg); letter-spacing: -.01em; }\n.chips { display: flex; flex-wrap: wrap; gap: 8px; }\n.chip { height: 40px; padding: 0 15px; border-radius: 999px; border: 1px solid var(--line); color: var(--mute); font-size: 15px; transition: all .2s; }\n.chip:hover { color: var(--fg); border-color: var(--dim); }\n.chip.sel { background: var(--fg); color: var(--bg); border-color: var(--fg); }\n.mult { margin-top: clamp(18px, 3.4vh, 32px); min-height: clamp(110px, 17vh, 150px); }\n.mult .x { font-size: clamp(56px, min(6.4vw, 11vh), 96px); line-height: .95; font-weight: 600; letter-spacing: -.05em; color: var(--acc); font-variant-numeric: tabular-nums; }\n.mult .x small { font-size: .32em; letter-spacing: -.01em; color: var(--lav); margin-left: 8px; }\n.mult p { margin: 10px 0 0; font-size: var(--body); color: var(--mute); line-height: 1.4; }\n.mult .wait { font-size: var(--body); color: var(--dim); }\n\n/* calendar */\n.cal { width: 100%; max-width: 640px; display: flex; flex-direction: column; gap: clamp(14px, 3vh, 26px); }\n.band { display: grid; grid-auto-flow: column; grid-template-rows: repeat(7, 1fr); gap: 3px; }\n.band i { aspect-ratio: 1; border-radius: 3px; background: var(--surf); opacity: 0; transform: scale(.3); }\n.band i.x { visibility: hidden; }\n.slide.on .band i { opacity: 1; transform: none; transition: opacity .5s ease, transform .6s var(--ease); transition-delay: calc(var(--d) * 5ms + 200ms); }\n.band i.l1 { background: #2a2950; } .band i.l2 { background: #3f3e8a; } .band i.l3 { background: #5f5fd8; } .band i.l4 { background: #8f8fff; } .band i.l5 { background: #d2d1ff; }\n.months { display: flex; justify-content: space-between; font-size: 14px; color: var(--dim); margin-bottom: 8px; }\n\n/* hour bars */\n.hours { width: 100%; max-width: 640px; }\n.hbars { display: flex; align-items: flex-end; gap: 4px; height: min(40vh, 340px); }\n.hbars i { flex: 1; height: 100%; border-radius: 4px 4px 2px 2px; background: var(--lo); transform-origin: 50% 100%; transform: scaleY(0); }\n.hbars i.pk { background: var(--acc); }\n.hbars i.ng { background: #3f3e8a; }\n.slide.on .hbars i { transform: scaleY(var(--s)); transition: transform 1s var(--ease); transition-delay: calc(var(--i) * 30ms + 300ms); }\n.ticks { display: flex; justify-content: space-between; margin-top: 12px; font-size: 14px; color: var(--dim); }\n\n/* quiz */\n.quiz { width: 100%; max-width: 560px; display: flex; flex-direction: column; gap: 10px; }\n.opt { position: relative; display: flex; align-items: center; justify-content: space-between; height: clamp(54px, 8.4vh, 70px); padding: 0 22px; border-radius: 16px;\n  background: var(--surf); font-size: clamp(17px, 1.5vw, 21px); font-weight: 500; text-align: left; overflow: hidden; transition: background .25s; }\n.opt:hover { background: #1d1c27; }\n.opt .fill { position: absolute; inset: 0; background: var(--lo); transform-origin: 0 50%; transform: scaleX(0); transition: transform 1.1s var(--ease); }\n.opt.ok .fill { background: var(--acc); }\n.opt span { position: relative; }\n.opt .pct { font-family: "Geist Mono", ui-monospace, monospace; font-size: 15px; color: var(--lav); opacity: 0; transition: opacity .4s .5s; }\n.quiz.done .opt { cursor: default; }\n.quiz.done .opt .pct { opacity: 1; }\n.quiz.done .opt.ok .pct { color: #fff; }\n.opt .k { font-family: "Geist Mono", ui-monospace, monospace; font-size: 14px; color: var(--dim); margin-right: 14px; }\n.quiz.done .opt .k { display: none; }\n.opt.pick:not(.ok) { box-shadow: inset 0 0 0 1.5px var(--dim); }\n\n/* eras gantt: [months] [model] [track] */\n.gantt { width: 100%; max-width: 660px; display: flex; flex-direction: column; gap: clamp(8px, 1.6vh, 14px); }\n.grow { display: grid; grid-template-columns: 4.6em 8.4em minmax(0, 1fr); align-items: center; column-gap: 16px; }\n.grow .when { font-family: "Geist Mono", ui-monospace, monospace; font-size: 14px; color: var(--dim); white-space: nowrap; }\n.grow .who { font-size: clamp(15px, 1.25vw, 18px); font-weight: 500; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n.grow.last .who { color: var(--fg); }\n.track { position: relative; height: clamp(26px, 4.4vh, 40px); border-radius: 10px; background: var(--surf); }\n.seg { position: absolute; top: 0; bottom: 0; border-radius: 10px; background: var(--mid); transform-origin: 0 50%; transform: scaleX(0); }\n.grow.last .seg { background: var(--acc); }\n.slide.on .seg { transform: none; transition: transform .9s var(--ease); transition-delay: calc(var(--i) * 160ms + 300ms); }\n@media (max-aspect-ratio: 1/1) { .grow { grid-template-columns: 3.4em 6.8em minmax(0, 1fr); column-gap: 10px; } }\n\n/* manners balance */\n.bal { width: 100%; max-width: 560px; display: grid; grid-template-columns: 1fr 1fr; gap: clamp(14px, 2vw, 28px); align-items: end; height: min(46vh, 380px); }\n.bal .col { display: flex; flex-direction: column; justify-content: flex-end; height: 100%; }\n.bal .bar { border-radius: 16px; background: var(--acc); transform-origin: 50% 100%; transform: scaleY(0); min-height: 10px; }\n.bal .col.soft .bar { background: var(--lav); }\n.slide.on .bal .bar { transform: none; transition: transform 1.2s var(--ease); transition-delay: calc(var(--i) * 200ms + 400ms); }\n.bal .n { font-size: clamp(32px, 3.4vw, 52px); font-weight: 600; letter-spacing: -.04em; font-variant-numeric: tabular-nums; margin-bottom: 4px; }\n.bal .w { font-size: 15px; color: var(--mute); margin-bottom: 12px; }\n\n/* words */\n.words { width: 100%; max-width: 620px; display: flex; flex-direction: column; gap: clamp(6px, 1.4vh, 14px); }\n.word { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--line); padding-bottom: clamp(8px, 1.6vh, 14px); }\n.word q { quotes: "\u201C" "\u201D"; font-weight: 600; letter-spacing: -.03em; line-height: 1.05; overflow-wrap: anywhere; }\n.word span { font-family: "Geist Mono", ui-monospace, monospace; font-size: 15px; color: var(--mute); white-space: nowrap; }\n.word.w0 q { font-size: clamp(30px, 3.4vw, 52px); color: var(--fg); }\n.word.w1 q { font-size: clamp(22px, 2.2vw, 34px); color: var(--mute); }\n.word.w2 q { font-size: clamp(18px, 1.6vw, 26px); color: var(--dim); }\n.words .lbl { font-family: "Geist Mono", ui-monospace, monospace; font-size: 14px; color: var(--acc); }\n\n/* priciest */\n.receipt { width: 100%; max-width: 560px; background: var(--surf); border-radius: 22px; padding: clamp(22px, 3.6vh, 36px); }\n.redact { display: flex; flex-direction: column; gap: 12px; }\n.redact i { display: block; height: 18px; border-radius: 6px; background: #2a2838; transform-origin: 0 50%; transform: scaleX(0); }\n.slide.on .redact i { transform: none; transition: transform .8s var(--ease); transition-delay: calc(var(--i) * 90ms + 400ms); }\n.quote { font-size: clamp(18px, 1.5vw, 22px); line-height: 1.45; color: var(--fg); margin: 0; overflow-wrap: anywhere; max-height: 30vh; overflow: auto; -webkit-user-select: text; user-select: text; }\n.rfoot { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: clamp(18px, 3vh, 28px); padding-top: 16px; border-top: 1px dashed #2e2c3a; font-size: 14px; color: var(--mute); }\n.link { font-size: 14px; color: var(--lav); border-bottom: 1px solid rgba(183, 181, 255, .35); padding-bottom: 1px; }\n\n/* projects */\n.plist { width: 100%; max-width: 600px; display: flex; flex-direction: column; gap: clamp(10px, 2vh, 18px); }\n.prow { display: grid; grid-template-columns: 1.6em minmax(0, 1fr) auto; align-items: baseline; column-gap: 14px; }\n.prow .i { font-family: "Geist Mono", ui-monospace, monospace; font-size: 14px; color: var(--dim); }\n.prow .nm { font-size: clamp(18px, 1.6vw, 24px); font-weight: 500; letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n.prow .c { font-family: "Geist Mono", ui-monospace, monospace; font-size: 14px; color: var(--mute); }\n.prow .b { grid-column: 2 / 4; height: 4px; border-radius: 2px; background: var(--acc); margin-top: 8px; transform-origin: 0 50%; transform: scaleX(0); }\n.prow:not(:first-child) .b { background: var(--lo); }\n.slide.on .prow .b { transform: scaleX(var(--s)); transition: transform 1s var(--ease); transition-delay: calc(var(--i) * 120ms + 400ms); }\n.priv { font-family: "Geist Mono", ui-monospace, monospace; font-size: 14px; color: var(--dim); margin-top: 8px; }\n\n/* months bars (managing) */\n.mbars { width: 100%; max-width: 640px; }\n.mb { display: flex; align-items: flex-end; gap: clamp(5px, .8vw, 10px); height: min(40vh, 340px); }\n.mb i { flex: 1; height: 100%; border-radius: 6px 6px 3px 3px; background: var(--lo); transform-origin: 50% 100%; transform: scaleY(0); min-height: 3px; }\n.mb i.pk { background: var(--acc); }\n.slide.on .mb i { transform: scaleY(var(--s)); transition: transform 1s var(--ease); transition-delay: calc(var(--i) * 50ms + 300ms); }\n\n/* verdict */\n.verdict .hl { font-size: clamp(22px, min(2.4vw, 4vh), 34px); font-weight: 500; color: var(--mute); letter-spacing: -.02em; }\n.vname { font-size: clamp(54px, min(7.4vw, 12.5vh), 124px); line-height: .92; font-weight: 650; letter-spacing: -.055em; margin: clamp(10px, 2vh, 20px) 0 0; text-wrap: balance; color: var(--fg); }\n.slide.on .vname.r { transition-delay: 1.1s; transition-duration: 1s, 1.3s; }\n.vname em { font-style: normal; color: var(--acc); }\n.share { display: flex; flex-direction: column; align-items: center; gap: clamp(14px, 2.4vh, 22px); width: 100%; }\n.share canvas { height: min(54vh, 560px); width: auto; aspect-ratio: 9 / 16; border-radius: 16px; box-shadow: 0 30px 80px -30px rgba(124, 124, 255, .45), 0 0 0 1px var(--line); }\n.btns { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 560px; }\n.btn { height: 44px; padding: 0 18px; border-radius: 999px; background: var(--surf); color: var(--fg); font-size: 15px; font-weight: 500; transition: background .2s, transform .2s var(--ease); }\n.btn:hover { background: #22212c; transform: translateY(-1px); }\n.btn.pri { background: var(--acc); color: #fff; }\n.btn.pri:hover { background: #8c8cff; }\n.toggle { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--mute); }\n@media (max-aspect-ratio: 1/1) {\n  .verdict .vis { align-items: flex-start; }\n  .share canvas { height: min(30vh, 300px); }\n  .btn { height: 40px; padding: 0 14px; font-size: 14px; }\n}\n\n/* \u2500\u2500 portrait overrides (last, so they win) \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n@media (max-aspect-ratio: 1/1) {\n  .rung { height: clamp(36px, 5vh, 50px); }\n  .hbars, .mb { height: min(30vh, 260px); }\n  .bal { height: min(36vh, 320px); }\n  .rung { padding: 0 16px; }\n  .ladder { gap: 7px; }\n  .s-tokens .cap { display: none; }\n  .mult { min-height: 0; margin-top: 18px; }\n  .picker { padding: 20px; }\n  .chip { height: 36px; padding: 0 12px; font-size: 14px; }\n  .verdict .note { display: none; }\n  .share canvas { height: min(27vh, 250px); }\n  .share { gap: 12px; }\n  .btn { height: 38px; padding: 0 13px; }\n}\n';
+  }
+});
+
+// raw:packages/cli/src/wrapped/client.js
+var client_default;
+var init_client = __esm({
+  "raw:packages/cli/src/wrapped/client.js"() {
+    client_default = "// The Wrapped page runtime. Plain browser JS, inlined into one self-contained HTML file.\n// Rules: data arrives only through the JSON block and is only ever written with textContent;\n// nothing here builds HTML from strings, and nothing reaches the network (the page's CSP forbids it).\n(function () {\n  'use strict';\n  var D = JSON.parse(document.getElementById('wrapped-data').textContent);\n  var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;\n  var DUR = 6500;\n\n  /* \u2500\u2500 tiny helpers \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n  function el(tag, cls, text) {\n    var e = document.createElement(tag);\n    if (cls) e.className = cls;\n    if (text !== undefined && text !== null) e.textContent = String(text);\n    return e;\n  }\n  function add(parent) { for (var i = 1; i < arguments.length; i++) if (arguments[i]) parent.appendChild(arguments[i]); return parent; }\n  function store(key, value) {\n    try { if (value === undefined) return window.localStorage.getItem(key); if (value === null) window.localStorage.removeItem(key); else window.localStorage.setItem(key, value); } catch (e) { /* private window */ }\n    return null;\n  }\n  function int(n) { return Math.round(n).toLocaleString('en-US'); }\n  function short(n) {\n    var u = [[1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'K']];\n    for (var i = 0; i < u.length; i++) if (Math.abs(n) >= u[i][0]) { var v = n / u[i][0]; return (v >= 100 ? Math.round(v) : Math.round(v * 10) / 10) + u[i][1]; }\n    return String(Math.round(n));\n  }\n  function usd(n) { return '$' + (n >= 10 ? int(n) : n.toFixed(2)); }\n  var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];\n  function mon(ym) { return MON[Number(ym.slice(5, 7)) - 1] || ym; }\n  function day(d) { return mon(d) + ' ' + Number(d.slice(8, 10)); }\n  function hr(h) { h = ((h % 24) + 24) % 24; return h === 0 ? '12am' : h === 12 ? '12pm' : h < 12 ? h + 'am' : (h - 12) + 'pm'; }\n  function nb(s) { return String(s).replace(/ /g, '\\u00a0'); }\n  function plural(n, a, b) { return n === 1 ? a : (b || a + 's'); }\n  /** A headline with exactly one accent word: parts = [before, accent, after]. */\n  function headline(cls, before, accent, after) {\n    var h = el('h1', 'hl r ' + (cls || ''));\n    if (before) h.appendChild(document.createTextNode(before));\n    if (accent) h.appendChild(el('em', '', accent));\n    if (after) h.appendChild(document.createTextNode(after));\n    return h;\n  }\n  function kick(text) { return el('p', 'kick r', '// ' + text); }\n  function body(parts) {\n    var p = el('p', 'body r');\n    parts.forEach(function (x) { if (typeof x === 'string') p.appendChild(document.createTextNode(x)); else if (x) p.appendChild(el('b', '', x.b)); });\n    return p;\n  }\n  /** Hero number: counts up from 0 to `to` and is set with `fmt`; `unit` is drawn smaller after it. */\n  function hero(to, fmt, unit) {\n    var h = el('div', 'hero r');\n    var n = el('span', '', fmt(to));\n    n.dataset.to = String(to);\n    h.appendChild(n);\n    if (unit) h.appendChild(el('small', '', unit));\n    h._fmt = fmt; h._n = n;\n    return h;\n  }\n  function stagger(nodes) { var i = 0; nodes.forEach(function (n) { if (n && n.classList && n.classList.contains('r')) n.style.setProperty('--i', String(i++)); }); }\n\n  var me = { name: store('slopie.name') || D.name, plan: store('slopie.plan') };\n  if (D.name === 'you' && me.name === 'you') me.name = 'you';\n  var PLANS = [['pro', 'Claude Pro', 20], ['max5', 'Max $100', 100], ['max20', 'Max $200', 200], ['gpt', 'ChatGPT Pro', 200], ['api', 'API / pay as you go', 0], ['skip', 'skip', -1]];\n  function planOf(id) { for (var i = 0; i < PLANS.length; i++) if (PLANS[i][0] === id) return PLANS[i]; return null; }\n  function multiple() {\n    var p = planOf(me.plan);\n    if (!p || p[2] <= 0 || !D.bill) return null;\n    return D.bill.exact / (p[2] * D.bill.activeMonths);\n  }\n  function multText(m) { return m >= 10 ? int(m) : (Math.round(m * 10) / 10).toString(); }\n  function roast(m) {\n    var p = planOf(me.plan);\n    if (p && p[0] === 'api') return 'you paid list price for every token. finance knows your name.';\n    if (m === null) return '';\n    if (m >= 20) return 'the plan is subsidising you. somewhere, an accountant is weeping.';\n    if (m >= 5) return 'your money\u2019s worth, several times over. the flat plan never stood a chance.';\n    if (m >= 1.2) return 'you got your money\u2019s worth. responsible, almost.';\n    return 'you\u2019re paying for a gym you rarely visit.';\n  }\n  function post() {\n    var m = multiple();\n    return m !== null && m >= 1.5 ? D.post.withMultiple.replace('{x}', multText(m)) : D.post.plain;\n  }\n\n  /* \u2500\u2500 calendar levels \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n  var nz = D.calendar.counts.filter(function (c) { return c > 0; }).sort(function (a, b) { return a - b; });\n  function q(p) { return nz.length ? nz[Math.min(nz.length - 1, Math.floor(p * nz.length))] : 1; }\n  var CUT = [q(.2), q(.45), q(.7), q(.9)];\n  function level(c) { if (!c) return 0; var l = 1; for (var i = 0; i < CUT.length; i++) if (c > CUT[i]) l = i + 2; return Math.min(5, l); }\n  var startDow = (function () { var d = new Date(D.calendar.start + 'T00:00:00Z'); return (d.getUTCDay() + 6) % 7; })();\n  /** Split the year into two half-year bands of weeks: [{cells:[{c, i}|null], months:[...]}]. */\n  function bands() {\n    var counts = D.calendar.counts, half = Math.ceil(counts.length / 2 / 7) * 7 - startDow, out = [];\n    [[0, half], [half, counts.length]].forEach(function (r, b) {\n      var lead = b === 0 ? startDow : (startDow + half) % 7, cells = [];\n      for (var k = 0; k < lead; k++) cells.push(null);\n      for (var i = r[0]; i < r[1]; i++) cells.push({ c: counts[i], i: i });\n      var ms = [];\n      for (var j = r[0]; j < r[1]; j++) { var dd = dateAt(j); if (dd.slice(8, 10) === '01' || j === r[0]) { if (ms.indexOf(mon(dd)) < 0) ms.push(mon(dd)); } }\n      out.push({ cells: cells, months: ms });\n    });\n    return out;\n  }\n  function dateAt(i) { var t = Date.parse(D.calendar.start + 'T00:00:00Z') + i * 86400000; return new Date(t).toISOString().slice(0, 10); }\n\n  /* \u2500\u2500 slides \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n  var S = [];\n  function slide(id, build, opts) { S.push({ id: id, build: build, o: opts || {} }); }\n\n  slide('cover', function (copy, vis) {\n    var name = el('span', 'name', me.name);\n    name.contentEditable = 'plaintext-only';\n    if (name.contentEditable !== 'plaintext-only') name.contentEditable = 'true';\n    name.spellcheck = false;\n    name.setAttribute('role', 'textbox');\n    name.setAttribute('aria-label', 'your name');\n    name.addEventListener('input', function () {\n      var v = (name.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 24);\n      me.name = v || 'you'; store('slopie.name', v || null); drawShare();\n    });\n    name.addEventListener('keydown', function (e) { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); name.blur(); } });\n    name.addEventListener('pointerdown', function (e) { e.stopPropagation(); });\n    var b = el('p', 'body r');\n    add(b, document.createTextNode('for '), name, document.createTextNode('. ' + int(D.totals.prompts) + ' prompts, ' + int(D.calendar.activeDays) + ' days, and one verdict at the end.'));\n    var play = el('button', 'play r'); add(play, el('span', '', 'Play'), el('i'));\n    play.addEventListener('click', function (e) { e.stopPropagation(); go(1); });\n    add(copy, kick('your year with coding agents'), headline('', D.label === 'all time' ? 'All time, ' : D.label + ', ', 'wrapped.'), b, play);\n    if (D.range) add(copy, el('p', 'note r', 'covers ' + D.range + ', the dates you asked for.'));\n    if (D.logsStart) add(copy, el('p', 'note r', 'your logs start ' + day(D.logsStart) + '. Claude Code deletes transcripts after 30 days unless cleanupPeriodDays is set in ~/.claude/settings.json.'));\n    var byMonth = new Array(12).fill(0);\n    D.calendar.counts.forEach(function (c, i) { byMonth[Number(dateAt(i).slice(5, 7)) - 1] += c; });\n    var max = Math.max.apply(null, byMonth.concat([1]));\n    var eq = el('div', 'eq');\n    byMonth.forEach(function (v, i) { var b2 = el('i'); b2.style.setProperty('--s', String(Math.max(.04, v / max))); b2.style.setProperty('--i', String(i)); eq.appendChild(b2); });\n    var lab = el('div', 'eq-lab mono'); add(lab, el('span', '', 'Jan'), el('span', '', 'Dec'));\n    add(vis, add(el('div', 'panel'), eq, lab));\n  }, { cover: true, card: function (c) { drawEq(c); } });\n\n  var tier = D.tiers[D.tokens.tier];\n  slide('tokens', function (copy, vis) {\n    var big = D.tokens.value >= 1e9 ? 'billions' : D.tokens.value >= 1e6 ? 'millions' : 'thousands';\n    add(copy, kick('the scale'), headline('', 'You moved ', big, ' of tokens.'), hero(D.tokens.value, short),\n      body([int(D.tokens.value) + ' tokens, cache included. About ', { b: int(D.tokens.novels) + ' ' + plural(D.tokens.novels, 'novel') }, ' of text.']));\n    var lad = el('div', 'ladder');\n    D.tiers.forEach(function (t, i) {\n      var r = el('div', 'rung r' + (i === D.tokens.tier ? ' here' : i < D.tokens.tier ? ' past' : ''));\n      var l = el('span', '', t.name);\n      if (i === D.tokens.tier) l.appendChild(el('span', 'you', 'you'));\n      add(r, l, el('span', '', i === 0 ? 'under ' + D.tiers[1].minShort : t.minShort + '+'));\n      r.style.setProperty('--i', String(i + 2));\n      lad.appendChild(r);\n    });\n    var wrap = add(el('div', 'panel'), lad, el('p', 'tierline', D.tierLine), el('p', 'cap', 'tiers, not a ranking. fixed thresholds on tokens.'));\n    add(vis, wrap);\n  }, { confetti: 1100, card: function (c) { drawLadder(c); } });\n\n  if (D.bill) slide('bill', function (copy, vis) {\n    add(copy, kick('the bill'), headline('', 'Priced like the ', 'API', ' would bill it.'), hero(D.bill.usd, usd),\n      body(['at list prices, across ', { b: D.bill.activeMonths + ' active ' + plural(D.bill.activeMonths, 'month') }, (D.year ? ' in ' + D.year : '') + '. what did you actually pay?']));\n    var pk = el('div', 'picker r'); pk.style.setProperty('--i', '3');\n    var chips = el('div', 'chips'), res = el('div', 'mult');\n    function render() {\n      chips.querySelectorAll('.chip').forEach(function (c) { c.classList.toggle('sel', c.dataset.p === me.plan); });\n      res.textContent = '';\n      var m = multiple(), p = planOf(me.plan);\n      if (m !== null) {\n        var x = el('div', 'x', '\u2248' + multText(m) + '\xD7'); x.appendChild(el('small', '', 'over ' + D.bill.activeMonths + ' active ' + plural(D.bill.activeMonths, 'month')));\n        add(res, x, el('p', '', roast(m)));\n      } else if (p && p[0] === 'api') add(res, el('div', 'x', '1\xD7'), el('p', '', roast(null)));\n      else add(res, el('p', 'wait', p && p[0] === 'skip' ? 'fair. the number speaks for itself.' : 'pick one. it stays on this machine.'));\n      drawShare();\n    }\n    PLANS.forEach(function (p) {\n      var c = el('button', 'chip', p[1]); c.dataset.p = p[0];\n      c.addEventListener('click', function (e) { e.stopPropagation(); me.plan = p[0]; store('slopie.plan', p[0]); render(); pauseFor(); });\n      chips.appendChild(c);\n    });\n    add(pk, el('h3', '', 'What do you actually pay a month?'), chips, res);\n    vis.appendChild(pk);\n    render();\n  }, { card: function (c) { drawPlan(c); } });\n\n  slide('days', function (copy, vis) {\n    var b = ['longest streak: ', { b: D.calendar.streak + ' ' + plural(D.calendar.streak, 'day') + ' in a row' }, '.'];\n    if (D.calendar.busiest) b.push(' busiest: ' + day(D.calendar.busiest.day) + ', ' + int(D.calendar.busiest.prompts) + ' prompts.');\n    add(copy, kick('showed up'), headline('', 'Days you ', 'showed up', '.'), hero(D.calendar.activeDays, int, D.year && !D.range ? ' / ' + D.calendar.counts.length : ''), body(b));\n    var cal = el('div', 'cal r'); cal.style.setProperty('--i', '3');\n    bands().forEach(function (bd, bi) {\n      var m = el('div', 'months mono'); bd.months.forEach(function (x) { m.appendChild(el('span', '', x)); });\n      var g = el('div', 'band');\n      bd.cells.forEach(function (c, k) {\n        var i = el('i');\n        if (!c) i.className = 'x';\n        else { var lv = level(c.c); if (lv) i.className = 'l' + lv; i.style.setProperty('--d', String(Math.floor(k / 7) * 7 + (k % 7) * 3 + bi * 60)); }\n        g.appendChild(i);\n      });\n      add(cal, add(el('div'), m, g));\n    });\n    if (D.calendar.span !== 'year') cal.appendChild(el('p', 'cap', 'the calendar shows the last 53 weeks; the counts cover everything scanned.'));\n    vis.appendChild(cal);\n  }, { card: function (c) { drawCalendar(c); } });\n\n  var C = D.clock;\n  if (C) slide('clock', function (copy, vis) {\n    var owl = C.persona === 'night owl' && C.lateNightPct !== null;\n    add(copy, kick('your clock'), headline('', 'You\u2019re ' + (C.persona === 'early bird' ? 'an ' : 'a '), C.persona, '.'),\n      owl ? hero(Math.round(C.lateNightPct), function (v) { return Math.round(v) + '%'; }) : hero(C.peakHour === null ? 0 : C.peakHour, function (v) { return hr(Math.round(v)); }),\n      body(owl ? ['of your days ended after 1am. peak hour: ', { b: hr(C.peakHour) }, C.angriestHour !== null ? '. angriest at ' + hr(C.angriestHour) + (C.calmestHour !== null ? ', a saint at ' + hr(C.calmestHour) + '.' : '.') : '.']\n        : ['your busiest hour.', C.angriestHour !== null ? ' angriest at ' + hr(C.angriestHour) + (C.calmestHour !== null ? ', a saint at ' + hr(C.calmestHour) + '.' : '.') : '']));\n    var max = Math.max.apply(null, C.hours.concat([1]));\n    var bars = el('div', 'hbars');\n    C.hours.forEach(function (v, h) {\n      var b = el('i', h === C.peakHour ? 'pk' : (h >= 22 || h < 5) ? 'ng' : '');\n      b.style.setProperty('--s', String(Math.max(.02, v / max))); b.style.setProperty('--i', String(h)); bars.appendChild(b);\n    });\n    var t = el('div', 'ticks mono'); ['12am', '6am', '12pm', '6pm', '11pm'].forEach(function (x) { t.appendChild(el('span', '', x)); });\n    add(vis, add(el('div', 'hours r'), bars, t));\n  }, { card: function (c) { drawHours(c); } });\n\n  if (D.models) slide('quiz', function (copy, vis, s) {\n    var b = body(['by share of everything your agents wrote back. ', { b: 'guess first.' }]);\n    add(copy, kick('quick quiz'), headline('', 'Which model did the ', 'most', ' work?'), b);\n    var qz = el('div', 'quiz r'); qz.style.setProperty('--i', '3');\n    var pct = {}; D.models.bars.forEach(function (x) { pct[x.label] = x.pct; });\n    var top = D.models.bars[0].pct || 1;\n    D.models.options.forEach(function (label, k) {\n      var o = el('button', 'opt'); o.dataset.l = label;\n      var f = el('div', 'fill');\n      var left = el('span'); add(left, el('span', 'k', String(k + 1)), document.createTextNode(label));\n      add(o, f, left, el('span', 'pct', (pct[label] || 0) + '%'));\n      o.addEventListener('click', function (e) { e.stopPropagation(); reveal(label); });\n      qz.appendChild(o);\n    });\n    function reveal(guess) {\n      if (qz.classList.contains('done')) return;\n      qz.classList.add('done');\n      qz.querySelectorAll('.opt').forEach(function (o) {\n        var l = o.dataset.l;\n        o.querySelector('.fill').style.transform = 'scaleX(' + Math.max(.03, (pct[l] || 0) / top * .92) + ')';\n        if (l === D.models.answer) o.classList.add('ok');\n        if (l === guess) o.classList.add('pick');\n      });\n      b.textContent = '';\n      var right = guess === D.models.answer;\n      add(b, document.createTextNode((guess ? (right ? 'correct. ' : 'not quite. ') : '') + 'it was '), el('b', '', D.models.answer),\n        document.createTextNode(': ' + (pct[D.models.answer] || 0) + '% of everything your agents wrote back.'));\n      s.answered = true; restartClock();\n    }\n    s.reveal = reveal;\n    s.key = function (k) { var o = D.models.options[k - 1]; if (o) reveal(o); };\n    vis.appendChild(qz);\n  }, { hold: true, card: function (c) { drawQuiz(c); } });\n\n  if (D.eras) slide('eras', function (copy, vis) {\n    var E = D.eras, one = E.segments.length === 1;\n    add(copy, kick('model eras'), one ? headline('', 'One model, ', 'all year', '.') : headline('', 'From ' + nb(E.first) + ' to ', nb(E.last), '.'),\n      body(one ? ['you never strayed from ', { b: E.first }, '.'] : [{ b: E.segments.length + ' changes at the top' }, '. you started ' + (D.year || 'the year') + ' on ' + E.first + ' and you\u2019re ending it on ' + E.last + '.']));\n    var total = E.segments.reduce(function (a, s) { return a + s.months; }, 0) || 1;\n    var g = el('div', 'gantt r'); g.style.setProperty('--i', '3');\n    var at = 0;\n    E.segments.forEach(function (sg, i) {\n      var last = i === E.segments.length - 1, endM = Number(sg.from.slice(5, 7)) + sg.months - 2;\n      var row = el('div', 'grow' + (last ? ' last' : ''));\n      row.appendChild(el('span', 'when', sg.months > 1 ? mon(sg.from) + '\u2013' + MON[Math.min(11, endM)] : mon(sg.from)));\n      row.appendChild(el('span', 'who', sg.label));\n      var tr = el('div', 'track'), seg = el('div', 'seg');\n      seg.style.left = (at / total * 100) + '%'; seg.style.width = (sg.months / total * 100) + '%'; seg.style.setProperty('--i', String(i));\n      add(tr, seg); row.appendChild(tr); g.appendChild(row); at += sg.months;\n    });\n    vis.appendChild(g);\n  }, { card: function (c) { drawGantt(c); } });\n\n  if (D.manners) slide('manners', function (copy, vis) {\n    var M = D.manners, salty = M.fbombs >= M.thanks;\n    var r = M.ratio !== null ? (salty ? M.ratio : Math.round(M.thanks / Math.max(1, M.fbombs) * 10) / 10) : null;\n    var tail = [];\n    if (M.nemesis) tail.push('you swear most at ', { b: M.nemesis });\n    if (M.softSpot) tail.push(M.nemesis ? ', and you\u2019re sweetest to ' : 'you\u2019re sweetest to ', { b: M.softSpot });\n    if (tail.length) tail.push('.');\n    add(copy, kick('manners'), headline('', 'Your manners, ', 'audited', '.'),\n      r !== null ? hero(r, function (v) { return (Math.round(v * 10) / 10).toString(); }, salty ? ' f-bombs' : ' thanks') : hero(salty ? M.fbombs : M.thanks, int),\n      body([r !== null ? (salty ? 'for every thank-you. ' : 'for every f-bomb. ') : (salty ? 'f-bombs, and not one thank-you. ' : 'thank-yous, and not one f-bomb. ')].concat(tail)));\n    var max = Math.max(M.fbombs, M.thanks, 1);\n    var bal = el('div', 'bal r'); bal.style.setProperty('--i', '3');\n    [[M.fbombs, 'f-bombs', ''], [M.thanks, 'thank-yous', 'soft']].forEach(function (x, i) {\n      var col = el('div', 'col ' + x[2]), bar = el('div', 'bar');\n      bar.style.height = Math.max(2, x[0] / max * 100) + '%'; bar.style.setProperty('--i', String(i));\n      var top = el('div'); add(top, el('div', 'n', int(x[0])), el('div', 'w', x[1]));\n      add(col, top, bar); bal.appendChild(col);\n    });\n    vis.appendChild(bal);\n  }, { card: function (c) { drawBalance(c); } });\n\n  if (D.talk && (D.talk.phrase || D.talk.petName || D.talk.nudge)) slide('talk', function (copy, vis) {\n    var T = D.talk, b = [];\n    if (T.petName) b.push('you call your agent ', { b: '\u201C' + T.petName + '\u201D' }, ' (' + int(T.petCount) + '\xD7). ');\n    if (T.nudge) b.push('you typed ', { b: '\u201C' + T.nudge + '\u201D' }, ' ' + int(T.nudgeCount) + ' times.');\n    if (T.phrase) add(copy, kick('how you talk'), headline('', 'Your catchphrase, ', 'on repeat', '.'), hero(T.phraseCount, function (v) { return '\xD7' + int(v); }), body(b));\n    else add(copy, kick('how you talk'), headline('', 'You have a ', 'type', '.'), hero(T.petCount || T.nudgeCount, function (v) { return '\xD7' + int(v); }), body(b));\n    var w = el('div', 'words r'); w.style.setProperty('--i', '3');\n    var rows = [];\n    if (T.phrase) { rows.push([T.phrase, T.phraseCount, 'catchphrase']); T.runnersUp.forEach(function (r) { rows.push([r.phrase, r.count, '']); }); }\n    else { if (T.petName) rows.push([T.petName, T.petCount, 'pet name']); if (T.nudge) rows.push([T.nudge, T.nudgeCount, 'nudge']); }\n    rows.slice(0, 3).forEach(function (r, i) {\n      var row = el('div', 'word w' + i), q2 = el('q', '', r[0]), right = el('span', '', '\xD7' + int(r[1]));\n      add(row, q2, right);\n      if (r[2]) { var lb = el('div', 'lbl', r[2]); w.appendChild(lb); }\n      w.appendChild(row);\n    });\n    vis.appendChild(w);\n  }, { card: function (c) { drawWords(c); }, cardText: function () {\n    // The image never carries a typed phrase: counts and fixed labels only.\n    var T = D.talk, n = T.phrase ? T.phraseCount : (T.petCount || T.nudgeCount);\n    return { kick: '// how you talk', hl: T.phrase ? 'Your catchphrase, on repeat.' : 'You have a type.', hero: '\\u00d7' + int(n), body: 'one phrase, typed ' + int(n) + ' times. the words stay on my machine.' };\n  } });\n\n  if (D.priciest) slide('priciest', function (copy, vis) {\n    var P = D.priciest;\n    add(copy, kick('the priciest sentence'), headline('', 'Your most ', 'expensive', ' sentence.'), hero(P.usd, usd),\n      body([{ b: int(P.timesMedian) + '\xD7' }, ' your median prompt. ' + day(P.day) + (P.model ? ', on ' + P.model : '') + '.']));\n    var rc = el('div', 'receipt r'); rc.style.setProperty('--i', '3');\n    var red = el('div', 'redact');\n    [92, 100, 84, 96, 58].forEach(function (w, i) { var b = el('i'); b.style.width = w + '%'; b.style.setProperty('--i', String(i)); red.appendChild(b); });\n    var foot = el('div', 'rfoot mono');\n    foot.appendChild(el('span', '', usd(P.usd) + ' \xB7 ' + day(P.day)));\n    if (P.quote) {\n      var tg = el('button', 'link', 'show it (stays on this machine)'), shown = false;\n      tg.addEventListener('click', function (e) {\n        e.stopPropagation(); shown = !shown; pauseFor();\n        red.textContent = '';\n        if (shown) red.appendChild(el('p', 'quote', '\u201C' + P.quote + '\u201D'));\n        else [92, 100, 84, 96, 58].forEach(function (w) { var b = el('i'); b.style.width = w + '%'; b.style.transform = 'none'; red.appendChild(b); });\n        tg.textContent = shown ? 'hide it' : 'show it (stays on this machine)';\n      });\n      foot.appendChild(tg);\n    }\n    add(rc, red, foot);\n    vis.appendChild(rc);\n  }, { card: function (c) { drawRedacted(c); } });\n\n  if (D.projects) slide('projects', function (copy, vis) {\n    var P = D.projects;\n    var b = [P.total === 1 ? 'project this year.' : 'projects touched.'];\n    if (P.gotAway) b.push(' the one that got away: ', { b: P.gotAway.name }, ', quiet for ' + int(P.gotAway.idleDays) + ' days.');\n    add(copy, kick('projects'), headline('', 'Where your ', 'year', ' went.'), hero(P.total, int), body(b));\n    var list = el('div', 'plist r'); list.style.setProperty('--i', '3');\n    var max = P.top[0].prompts || 1;\n    P.top.forEach(function (p, i) {\n      var row = el('div', 'prow');\n      var bar = el('div', 'b'); bar.style.setProperty('--s', String(Math.max(.02, p.prompts / max))); bar.style.setProperty('--i', String(i));\n      add(row, el('span', 'i', String(i + 1)), el('span', 'nm', p.name), el('span', 'c', int(p.prompts)), bar);\n      list.appendChild(row);\n    });\n    list.appendChild(el('p', 'priv', 'names stay on this page. they never go on an image.'));\n    vis.appendChild(list);\n  }, { noCard: true });\n\n  if (D.managing) slide('managing', function (copy, vis) {\n    var M = D.managing, b = ['subagents launched. '];\n    if (M.firstMonth && M.firstMonth > (D.year ? D.year + '-01' : '')) b.push('none before ' + mon(M.firstMonth) + '. ');\n    if (M.peakMonth) b.push({ b: int(M.peak) + ' in ' + mon(M.peakMonth) }, ' alone.');\n    add(copy, kick('from doing to managing'), headline('', 'You became ', 'management', '.'), hero(M.total, int), body(b));\n    var max = Math.max.apply(null, M.months.map(function (m) { return m.n; }).concat([1]));\n    var mb = el('div', 'mb');\n    M.months.forEach(function (m, i) {\n      var b2 = el('i', m.month === M.peakMonth ? 'pk' : ''); b2.style.setProperty('--s', String(Math.max(.01, m.n / max))); b2.style.setProperty('--i', String(i)); mb.appendChild(b2);\n    });\n    var t = el('div', 'ticks mono');\n    if (M.months.length) { t.appendChild(el('span', '', mon(M.months[0].month))); t.appendChild(el('span', '', mon(M.months[M.months.length - 1].month))); }\n    var w = add(el('div', 'mbars r'), mb, t); w.style.setProperty('--i', '3');\n    vis.appendChild(w);\n  }, { card: function (c) { drawMonths(c); } });\n\n  slide('verdict', function (copy, vis) {\n    var V = D.verdict;\n    var nm = el('h2', 'vname r');\n    var words = V.name.split(' ');\n    words.forEach(function (w, i) { if (i) nm.appendChild(document.createTextNode(' ')); nm.appendChild(i === words.length - 1 ? el('em', '', w) : document.createTextNode(w)); });\n    var who = el('h1', 'hl r'); who.textContent = (me.name && me.name !== 'you' ? me.name + ', you are\u2026' : 'you are\u2026');\n    add(copy, kick('the verdict'), who, nm, el('p', 'body r', V.tagline), el('p', 'note r', V.blurb));\n    var sh = el('div', 'share r'); sh.style.setProperty('--i', '5');\n    var cv = el('canvas'); cv.width = 540; cv.height = 960; cv.setAttribute('aria-label', 'your share card');\n    shareCanvas = cv;\n    var btns = el('div', 'btns');\n    [['Save story image', 'pri', function () { download(renderStory(), 'story'); }], ['Save wide image', '', function () { download(renderWide(), 'wide'); }],\n      ['Copy post', '', copyPost], ['Replay', '', function () { go(0); }]].forEach(function (x) {\n      var b = el('button', 'btn ' + x[1], x[0]); b.addEventListener('click', function (e) { e.stopPropagation(); x[2](); }); btns.appendChild(b);\n    });\n    add(sh, cv, btns);\n    vis.appendChild(sh);\n  }, { last: true, confetti: 1500, card: null });\n\n  /* \u2500\u2500 stage \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n  var stage = document.getElementById('stage'), barsEl = document.getElementById('bars');\n  var shareCanvas = null;\n  S.forEach(function (s, i) {\n    var sec = el('section', 'slide s-' + s.id + (s.id === 'cover' ? ' cover' : s.id === 'verdict' ? ' verdict' : ''));\n    sec.setAttribute('aria-roledescription', 'slide'); sec.setAttribute('aria-label', (i + 1) + ' of ' + S.length);\n    var copy = el('div', 'copy'), vis = el('div', 'vis');\n    s.build(copy, vis, s);\n    stagger([].slice.call(copy.children));\n    add(sec, copy, vis);\n    stage.appendChild(sec);\n    s.sec = sec;\n    var seg = el('i'); seg.appendChild(el('b')); barsEl.appendChild(seg); s.bar = seg.firstChild;\n  });\n\n  var idx = -1, started = 0, acc = 0, paused = false, holdTimer = 0;\n  function now() { return performance.now(); }\n  function restartClock() { started = now(); acc = 0; }\n  function current() { return S[idx]; }\n  function auto() { var s = current(); return s && !s.o.cover && !s.o.last && !(s.o.hold && !s.answered); }\n\n  function go(i) {\n    i = Math.max(0, Math.min(S.length - 1, i));\n    if (i === idx) return;\n    if (idx >= 0) S[idx].sec.classList.remove('on');\n    idx = i;\n    var s = S[idx];\n    void s.sec.offsetWidth;\n    s.sec.classList.add('on');\n    S.forEach(function (x, k) { x.bar.style.transform = 'scaleX(' + (k < idx ? 1 : 0) + ')'; });\n    restartClock(); paused = false; setPauseLabel();\n    fitHeroes(s.sec);\n    s.sec.querySelectorAll('.hero').forEach(countUp);\n    if (s.o.confetti && !reduced) setTimeout(function () { if (current() === s) confetti(); }, s.o.confetti);\n    document.getElementById('save').hidden = !!(s.o.noCard || s.o.cover);\n    document.getElementById('save').textContent = s.o.last ? 'save story image' : 'save this card';\n    tick();\n    if (s.o.last) drawShare();\n  }\n  function next() { if (idx < S.length - 1) go(idx + 1); }\n  function prev() { if (idx > 0) go(idx - 1); }\n\n  function countUp(h) {\n    var n = h._n, to = Number(n.dataset.to), fmt = h._fmt;\n    if (reduced || !isFinite(to)) { n.textContent = fmt(to); return; }\n    var t0 = now() + 250, d = 1500;\n    n.textContent = fmt(0);\n    (function f() {\n      var k = Math.min(1, Math.max(0, (now() - t0) / d)), e = 1 - Math.pow(2, -10 * k);\n      n.textContent = fmt(k >= 1 ? to : to * e);\n      if (k < 1 && h.isConnected && h.closest('.slide').classList.contains('on')) requestAnimationFrame(f); else n.textContent = fmt(to);\n    })();\n  }\n  /** Shrink a hero number until its final value fits its column (never clip). */\n  function fitHeroes(root) {\n    root.querySelectorAll('.hero, .vname').forEach(function (h) {\n      h.style.fontSize = '';\n      if (h._n) h._n.textContent = h._fmt(Number(h._n.dataset.to));\n      var avail = h.parentElement.clientWidth, w = h.scrollWidth;\n      if (w > avail && avail > 0) h.style.fontSize = (parseFloat(getComputedStyle(h).fontSize) * avail / w * .97) + 'px';\n    });\n  }\n  window.addEventListener('resize', function () { if (idx >= 0) fitHeroes(S[idx].sec); });\n\n  function frame() {\n    var s = current();\n    if (s && auto() && !paused) {\n      var p = (acc + now() - started) / DUR;\n      s.bar.style.transform = 'scaleX(' + Math.min(1, p) + ')';\n      if (p >= 1) next();\n    } else if (s && (s.o.last)) s.bar.style.transform = 'scaleX(1)';\n    requestAnimationFrame(frame);\n  }\n  function setPause(v) {\n    if (v === paused) return;\n    if (v) acc += now() - started; else started = now();\n    paused = v; setPauseLabel();\n  }\n  function pauseFor() { setPause(true); }\n  function setPauseLabel() { var b = document.getElementById('pause'); b.textContent = paused ? 'play' : 'pause'; b.setAttribute('aria-pressed', String(paused)); }\n\n  /* input: keys, tap halves, hold to pause, swipe */\n  document.addEventListener('keydown', function (e) {\n    if (e.target && e.target.isContentEditable) return;\n    if (e.key === 'ArrowRight' || e.key === 'PageDown') { e.preventDefault(); next(); }\n    else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); prev(); }\n    else if (e.key === ' ') { e.preventDefault(); if (idx === 0) go(1); else setPause(!paused); }\n    else if (/^[1-4]$/.test(e.key) && current().key) current().key(Number(e.key));\n    else if (e.key === 'Home') go(0);\n  });\n  var down = null;\n  stage.addEventListener('pointerdown', function (e) {\n    if (e.target.closest('button, .name, a, .quote')) return;\n    down = { x: e.clientX, y: e.clientY, t: now() };\n    holdTimer = setTimeout(function () { setPause(true); down && (down.held = true); }, 260);\n  });\n  stage.addEventListener('pointerup', function (e) {\n    clearTimeout(holdTimer);\n    if (!down) return;\n    var d = down; down = null;\n    var dx = e.clientX - d.x;\n    if (d.held) { setPause(false); return; }\n    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(e.clientY - d.y)) { if (dx < 0) next(); else prev(); return; }\n    if (idx === 0) return;\n    if (e.clientX < window.innerWidth * .3) prev(); else next();\n  });\n  stage.addEventListener('pointercancel', function () { clearTimeout(holdTimer); if (down && down.held) setPause(false); down = null; });\n\n  document.getElementById('pause').addEventListener('click', function (e) { e.stopPropagation(); setPause(!paused); });\n  var sound = false, ac = null;\n  document.getElementById('sound').addEventListener('click', function (e) {\n    e.stopPropagation(); sound = !sound; this.textContent = sound ? 'sound on' : 'sound off'; this.setAttribute('aria-pressed', String(sound)); if (sound) tick();\n  });\n  function tick() {\n    if (!sound) return;\n    try {\n      ac = ac || new (window.AudioContext || window.webkitAudioContext)();\n      var o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;\n      o.type = 'sine'; o.frequency.setValueAtTime(880, t); o.frequency.exponentialRampToValueAtTime(440, t + .08);\n      g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.06, t + .01); g.gain.exponentialRampToValueAtTime(.0001, t + .12);\n      o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + .14);\n    } catch (e) { /* no audio */ }\n  }\n  document.getElementById('save').addEventListener('click', function (e) {\n    e.stopPropagation();\n    var s = current();\n    if (s.o.last) download(renderStory(), 'story'); else download(renderSlide(s), s.id);\n  });\n\n  function toast(t) { var x = document.getElementById('toast'); x.textContent = t; x.classList.add('on'); clearTimeout(x._t); x._t = setTimeout(function () { x.classList.remove('on'); }, 1800); }\n  function copyPost() {\n    var text = post();\n    function fallback() {\n      var ta = el('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select();\n      try { document.execCommand('copy'); toast('copied: ' + text.slice(0, 40) + '\u2026'); } catch (e) { toast('could not copy'); }\n      ta.remove();\n    }\n    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { toast('post copied'); }, fallback); else fallback();\n  }\n  function download(canvas, what) {\n    canvas.toBlob(function (blob) {\n      if (!blob) return;\n      var a = el('a'); a.href = URL.createObjectURL(blob); a.download = 'slopie-' + D.label.replace(/\\s+/g, '-') + '-' + what + '.png';\n      document.body.appendChild(a); a.click(); a.remove();\n      setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);\n      toast('saved ' + a.download);\n    }, 'image/png');\n  }\n\n  /* \u2500\u2500 confetti (tier and verdict only) \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n  var fx = document.getElementById('fx'), fctx = fx.getContext('2d'), parts = [], fxOn = false;\n  function confetti() {\n    var dpr = Math.min(2, window.devicePixelRatio || 1);\n    fx.width = innerWidth * dpr; fx.height = innerHeight * dpr; fctx.setTransform(dpr, 0, 0, dpr, 0, 0);\n    var cols = ['#7c7cff', '#b7b5ff', '#f2f0ff', '#5b5bd6'];\n    var ox = innerWidth > innerHeight ? innerWidth * .72 : innerWidth * .5, oy = innerHeight * .45;\n    for (var i = 0; i < 140; i++) {\n      var a = Math.random() * Math.PI * 2, v = 4 + Math.random() * 9;\n      parts.push({ x: ox, y: oy, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 6, r: Math.random() * 6.28, vr: (Math.random() - .5) * .3, w: 5 + Math.random() * 7, h: 3 + Math.random() * 4, c: cols[i % 4], life: 0 });\n    }\n    if (!fxOn) { fxOn = true; requestAnimationFrame(fxFrame); }\n  }\n  function fxFrame() {\n    fctx.clearRect(0, 0, innerWidth, innerHeight);\n    parts = parts.filter(function (p) { return p.life < 150 && p.y < innerHeight + 20; });\n    parts.forEach(function (p) {\n      p.vy += .22; p.vx *= .985; p.vy *= .985; p.x += p.vx; p.y += p.vy; p.r += p.vr; p.life++;\n      fctx.save(); fctx.globalAlpha = Math.max(0, 1 - p.life / 150); fctx.translate(p.x, p.y); fctx.rotate(p.r); fctx.fillStyle = p.c; fctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h); fctx.restore();\n    });\n    if (parts.length) requestAnimationFrame(fxFrame); else { fxOn = false; fctx.clearRect(0, 0, innerWidth, innerHeight); }\n  }\n\n  /* \u2500\u2500 share images (Canvas 2D, no deps) \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n  var INK = { bg: '#0a0a0c', fg: '#f2f0ff', mute: '#8b87a8', dim: '#5d5a73', acc: '#7c7cff', lav: '#b7b5ff', lo: '#2b2a5e', surf: '#16151d', mid: '#3f3e8a' };\n  function F(w, px, mono) { return w + ' ' + px + 'px ' + (mono ? '\"Geist Mono\", ui-monospace, monospace' : 'Geist, ui-sans-serif, system-ui, sans-serif'); }\n  function wrap(ctx, text, maxW) {\n    var words = String(text).split(/\\s+/), lines = [], line = '';\n    words.forEach(function (w) {\n      var t = line ? line + ' ' + w : w;\n      if (ctx.measureText(t).width <= maxW || !line) line = t; else { lines.push(line); line = w; }\n    });\n    if (line) lines.push(line);\n    return lines;\n  }\n  /** Draw wrapped text; returns the y below the last line. Shrinks the size until it fits `maxLines`. */\n  function text(ctx, s, x, y, maxW, px, weight, color, opts) {\n    opts = opts || {};\n    var lh = opts.lh || 1.12, maxLines = opts.lines || 3, mono = opts.mono, lines;\n    for (;;) {\n      ctx.font = F(weight, px, mono);\n      lines = wrap(ctx, s, maxW);\n      var widest = Math.max.apply(null, lines.map(function (l) { return ctx.measureText(l).width; }));\n      if ((lines.length <= maxLines && widest <= maxW) || px <= 12) break;\n      px = Math.floor(px * .92);\n    }\n    ctx.fillStyle = color; ctx.textBaseline = 'alphabetic';\n    if (opts.track) ctx.letterSpacing = opts.track + 'px';\n    lines.forEach(function (l, i) { ctx.fillText(l, x, y + px * .82 + i * px * lh); });\n    if (opts.track) ctx.letterSpacing = '0px';\n    return y + px * lh * lines.length;\n  }\n  function rr(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, Math.max(0, h), Math.min(r, h / 2, w / 2)) : ctx.rect(x, y, w, h); ctx.fill(); }\n  function base(W, Hh) {\n    var c = document.createElement('canvas'); c.width = W; c.height = Hh;\n    var ctx = c.getContext('2d');\n    ctx.fillStyle = INK.bg; ctx.fillRect(0, 0, W, Hh);\n    var g = ctx.createRadialGradient(W * .95, -Hh * .05, 0, W * .95, -Hh * .05, Math.max(W, Hh) * .75);\n    g.addColorStop(0, 'rgba(124,124,255,.20)'); g.addColorStop(1, 'rgba(124,124,255,0)');\n    ctx.fillStyle = g; ctx.fillRect(0, 0, W, Hh);\n    return { c: c, ctx: ctx };\n  }\n  function mascot(ctx, x, y, s) {\n    ctx.fillStyle = INK.acc; rr(ctx, x, y, s * 1.18, s, s * .4);\n    ctx.fillStyle = INK.bg; rr(ctx, x + s * .3, y + s * .36, s * .18, s * .28, s * .08); rr(ctx, x + s * .7, y + s * .36, s * .18, s * .28, s * .08);\n  }\n  function brand(ctx, x, y, px, W) {\n    mascot(ctx, x, y - px * .82, px);\n    ctx.font = F(600, px, true); ctx.fillStyle = INK.fg; ctx.fillText('slopie', x + px * 1.6, y);\n    var w = ctx.measureText('slopie').width;\n    ctx.font = F(400, px, true); ctx.fillStyle = INK.mute; ctx.fillText(D.label + ' wrapped', x + px * 1.6 + w + px * .6, y);\n  }\n  function footer(ctx, x, y, W, px) {\n    ctx.font = F(500, px, true); ctx.fillStyle = INK.fg; ctx.fillText('npx slopie', x, y);\n    ctx.font = F(400, px, true); ctx.fillStyle = INK.dim; ctx.textAlign = 'right'; ctx.fillText('100% local', W - x, y); ctx.textAlign = 'left';\n  }\n  function displayName() { return me.name && me.name !== 'you' ? me.name : ''; }\n  function heroLine(m) {\n    var t = D.bill ? usd(D.bill.usd) + ' at API prices' : int(D.totals.prompts) + ' prompts';\n    return m !== null && m >= 1.5 ? t + ' \xB7 \u2248' + multText(m) + '\xD7 my plan' : t;\n  }\n  /** The year as a week grid, `cell` px squares; returns the y below it. Month initials underneath when `labels`. */\n  function calStrip(ctx, x, y, w, labels) {\n    var weeks = Math.ceil((D.calendar.counts.length + startDow) / 7), pitch = w / weeks, gap = Math.max(2, pitch * .22), cell = pitch - gap;\n    var cols = ['#17161f', '#2a2950', '#3f3e8a', '#5f5fd8', '#8f8fff', '#d2d1ff'];\n    D.calendar.counts.forEach(function (c, i) {\n      var k = i + startDow;\n      ctx.fillStyle = cols[level(c)]; rr(ctx, x + Math.floor(k / 7) * pitch, y + (k % 7) * pitch, cell, cell, cell * .25);\n    });\n    var bottom = y + 7 * pitch - gap;\n    if (labels) {\n      ctx.font = F(400, labels, true); ctx.fillStyle = INK.dim;\n      D.calendar.counts.forEach(function (c, i) { var d = dateAt(i); if (d.slice(8, 10) === '01' && Number(d.slice(5, 7)) % 3 === 1) ctx.fillText(mon(d), x + Math.floor((i + startDow) / 7) * pitch, bottom + labels * 1.6); });\n      bottom += labels * 1.9;\n    }\n    return bottom;\n  }\n  /** Largest size (\u2264 px) at which `s` fits `maxW` on one line. */\n  function fit(ctx, s, maxW, px, weight, track) {\n    for (;;) { ctx.font = F(weight, px, false); ctx.letterSpacing = (track ? track * px : 0) + 'px'; if (ctx.measureText(s).width <= maxW || px <= 20) break; px -= 2; }\n    ctx.letterSpacing = '0px';\n    return px;\n  }\n  function big(ctx, s, x, y, px, weight, color, track) {\n    ctx.font = F(weight, px, false); ctx.letterSpacing = (track * px) + 'px'; ctx.fillStyle = color; ctx.fillText(s, x - px * .04, y); var w = ctx.measureText(s).width; ctx.letterSpacing = '0px'; return w;\n  }\n  function pillAt(ctx, s, x, y, px) {\n    ctx.font = F(500, px, true); var pw = ctx.measureText(s).width + px * 1.5, ph = px * 1.9;\n    ctx.fillStyle = INK.acc; rr(ctx, x, y, pw, ph, ph / 2); ctx.fillStyle = '#fff'; ctx.fillText(s, x + px * .75, y + ph * .68);\n    return y + ph;\n  }\n  function whoLine() { return (displayName() ? displayName().toLowerCase() + '\u2019s ' : 'my ') + (D.label === 'all time' ? 'years' : D.label) + ', wrapped'; }\n  function stat(ctx, label, value, sub, x, y, w, px) {\n    ctx.font = F(400, Math.round(px * .26), true); ctx.fillStyle = INK.dim; ctx.fillText(label, x, y);\n    var size = fit(ctx, value, w, px, 650, -.045);\n    big(ctx, value, x, y + size * .98, size, 650, INK.fg, -.045);\n    if (sub) { ctx.font = F(500, Math.round(px * .3), false); ctx.fillStyle = INK.lav; ctx.fillText(sub, x, y + size * .98 + px * .5); }\n  }\n  function renderStory() {\n    var W = 1080, H = 1920, b = base(W, H), ctx = b.ctx, x = 96, mw = W - 192, m = multiple();\n    brand(ctx, x, 132, 32, W);\n    var y = 296;\n    ctx.font = F(400, 34, true); ctx.fillStyle = INK.acc; ctx.fillText('// ' + whoLine(), x, y);\n    y += 92;\n    ctx.font = F(500, 48, false); ctx.fillStyle = INK.mute; ctx.fillText('you are', x, y);\n    y += 26;\n    y = text(ctx, D.verdict.name, x - 4, y, mw, 156, 650, INK.fg, { lines: 2, lh: .98, track: -6 });\n    y = text(ctx, D.verdict.tagline, x, y + 30, mw, 42, 400, INK.lav, { lines: 3, lh: 1.32 });\n    y = Math.max(y + 70, 900);\n    ctx.fillStyle = '#24222e'; ctx.fillRect(x, y, mw, 2);\n    y += 92;\n    var cw = (mw - 48) / 2;\n    stat(ctx, 'tokens', D.tokens.short, null, x, y, cw, 150);\n    if (D.bill) stat(ctx, 'at api prices', usd(D.bill.usd), m !== null && m >= 1.5 ? '\u2248' + multText(m) + '\xD7 my plan' : null, x + cw + 48, y, cw, 150);\n    else stat(ctx, 'days', int(D.calendar.activeDays), null, x + cw + 48, y, cw, 150);\n    pillAt(ctx, tier.name, x, y + 196, 30);\n    y += 340;\n    D.facts.forEach(function (f) { ctx.fillStyle = INK.acc; rr(ctx, x, y + 15, 14, 14, 4); y = text(ctx, f, x + 40, y, mw - 40, 42, 400, INK.fg, { lines: 1 }) + 26; });\n    calStrip(ctx, x, 1600, mw, 24);\n    footer(ctx, x, H - 92, W, 32);\n    return b.c;\n  }\n  function renderWide() {\n    var W = 1600, H = 900, b = base(W, H), ctx = b.ctx, x = 88, m = multiple(), lw = 720, rx = 900, rw = W - rx - x;\n    brand(ctx, x, 100, 28, W);\n    ctx.font = F(400, 26, true); ctx.fillStyle = INK.acc; ctx.fillText('// ' + whoLine(), x, 204);\n    ctx.font = F(500, 34, false); ctx.fillStyle = INK.mute; ctx.fillText('you are', x, 262);\n    var y = text(ctx, D.verdict.name, x - 3, 280, lw, 112, 650, INK.fg, { lines: 2, lh: .98, track: -4.5 });\n    y = text(ctx, D.verdict.tagline, x, y + 22, lw, 30, 400, INK.lav, { lines: 2, lh: 1.32 });\n    y = Math.max(y + 40, 560);\n    D.facts.forEach(function (f) { ctx.fillStyle = INK.acc; rr(ctx, x, y + 11, 11, 11, 3); y = text(ctx, f, x + 28, y, lw - 28, 30, 400, INK.fg, { lines: 1 }) + 16; });\n    stat(ctx, 'tokens', D.tokens.short, null, rx, 204, rw, 140);\n    pillAt(ctx, tier.name, rx, 384, 24);\n    if (D.bill) {\n      ctx.font = F(400, 24, true); ctx.fillStyle = INK.dim; ctx.fillText('at api prices', rx, 494);\n      var s2 = fit(ctx, usd(D.bill.usd), rw, 76, 650, -.04); big(ctx, usd(D.bill.usd), rx, 494 + s2 * 1.0, s2, 650, INK.fg, -.04);\n      if (m !== null && m >= 1.5) { ctx.font = F(500, 26, false); ctx.fillStyle = INK.lav; ctx.fillText('\u2248' + multText(m) + '\xD7 my plan', rx, 494 + s2 + 40); }\n    }\n    calStrip(ctx, rx, 650, rw, 16);\n    footer(ctx, x, 840, W, 24);\n    return b.c;\n  }\n  function drawShare() {\n    if (!shareCanvas) return;\n    var src = renderStory(), ctx = shareCanvas.getContext('2d');\n    ctx.drawImage(src, 0, 0, shareCanvas.width, shareCanvas.height);\n  }\n\n  /* one 9:16 card per slide: kicker, headline, hero, body, then the slide's own visual */\n  function renderSlide(s) {\n    var W = 1080, H = 1920, b = base(W, H), ctx = b.ctx, x = 96, mw = W - 192, sec = s.sec;\n    brand(ctx, x, 140, 34, W);\n    var y = 290;\n    var ct = s.o.cardText ? s.o.cardText() : null, q = function (sel, key) { if (ct) return ct[key] ? { textContent: ct[key] } : null; return sec.querySelector(sel); };\n    var k = q('.kick', 'kick'), h = q('.hl', 'hl'), hero2 = q('.hero', 'hero'), bd = q('.copy .body', 'body');\n    if (k) y = text(ctx, k.textContent, x, y, mw, 34, 400, INK.acc, { lines: 1, mono: true }) + 36;\n    if (h) y = text(ctx, h.textContent, x, y, mw, 84, 600, INK.fg, { lines: 3, lh: 1.04, track: -3 }) + 30;\n    if (hero2) { ctx.font = F(650, 230, false); ctx.letterSpacing = '-12px'; var ht = hero2.textContent; var px = 230; while (ctx.measureText(ht).width > mw && px > 80) { px -= 10; ctx.font = F(650, px, false); } ctx.fillStyle = INK.fg; ctx.fillText(ht, x - 8, y + px * .86); ctx.letterSpacing = '0px'; y += px * .98 + 26; }\n    if (bd) y = text(ctx, bd.textContent, x, y, mw, 38, 400, INK.mute, { lines: 3, lh: 1.35 }) + 40;\n    if (s.o.card) s.o.card({ ctx: ctx, x: x, y: Math.max(y, 1000), w: mw, h: H - 220 - Math.max(y, 1000) });\n    footer(ctx, x, H - 100, W, 32);\n    return b.c;\n  }\n  function vbars(c, vals, hi, cols) {\n    var n = vals.length, gap = Math.max(4, c.w / n * .18), bw = (c.w - gap * (n - 1)) / n, max = Math.max.apply(null, vals.concat([1]));\n    vals.forEach(function (v, i) { var bh = Math.max(4, v / max * c.h); c.ctx.fillStyle = cols ? cols(i) : (i === hi ? INK.acc : INK.lo); rr(c.ctx, c.x + i * (bw + gap), c.y + c.h - bh, bw, bh, Math.min(10, bw / 3)); });\n  }\n  function drawEq(c) { var byMonth = new Array(12).fill(0); D.calendar.counts.forEach(function (v, i) { byMonth[Number(dateAt(i).slice(5, 7)) - 1] += v; }); vbars(c, byMonth, -1, function () { return INK.acc; }); }\n  function drawLadder(c) {\n    var n = D.tiers.length, rh = Math.min(110, (c.h - 20 * (n - 1)) / n), ctx = c.ctx;\n    D.tiers.forEach(function (t, i) {\n      var y = c.y + (n - 1 - i) * (rh + 20), here = i === D.tokens.tier;\n      ctx.fillStyle = here ? INK.acc : INK.surf; rr(ctx, c.x, y, c.w, rh, 22);\n      ctx.font = F(500, 40, false); ctx.fillStyle = here ? '#fff' : i < D.tokens.tier ? INK.mute : INK.dim; ctx.fillText(t.name + (here ? '  \u2190 you' : ''), c.x + 36, y + rh / 2 + 14);\n    });\n  }\n  function drawPlan(c) {\n    var ctx = c.ctx, rows = PLANS.filter(function (p) { return p[2] > 0; }), rh = 104, max = 0;\n    rows.forEach(function (p) { max = Math.max(max, D.bill.exact / (p[2] * D.bill.activeMonths)); });\n    ctx.font = F(400, 30, true); ctx.fillStyle = INK.dim; ctx.fillText('money\\u2019s worth by plan, over ' + D.bill.activeMonths + ' active ' + plural(D.bill.activeMonths, 'month'), c.x, c.y);\n    rows.forEach(function (p, i) {\n      var y = c.y + 40 + i * (rh + 16), m = D.bill.exact / (p[2] * D.bill.activeMonths), sel = p[0] === me.plan;\n      ctx.fillStyle = INK.surf; rr(ctx, c.x, y, c.w, rh, 26);\n      ctx.fillStyle = sel ? INK.acc : INK.lo; rr(ctx, c.x, y, Math.max(60, m / max * c.w), rh, 26);\n      ctx.font = F(500, 38, false); ctx.fillStyle = INK.fg; ctx.fillText(p[1], c.x + 32, y + rh / 2 + 13);\n      ctx.font = F(600, 40, false); ctx.textAlign = 'right'; ctx.fillText('\\u2248' + multText(m) + '\\u00d7', c.x + c.w - 32, y + rh / 2 + 14); ctx.textAlign = 'left';\n    });\n  }\n  function calBands(ctx, x, y, w) {\n    var counts = D.calendar.counts, cols = ['#17161f', '#2a2950', '#3f3e8a', '#5f5fd8', '#8f8fff', '#d2d1ff'], b = bands(), weeks = Math.max(b[0].cells.length, b[1].cells.length) / 7;\n    var pitch = w / Math.ceil(weeks), cell = pitch * .8;\n    b.forEach(function (bd, bi) {\n      var top = y + bi * (pitch * 7 + 90);\n      ctx.font = F(400, 26, true); ctx.fillStyle = INK.dim; ctx.fillText(bd.months[0] + ' \\u2013 ' + bd.months[bd.months.length - 1], x, top - 18);\n      bd.cells.forEach(function (cc, k) { if (!cc) return; ctx.fillStyle = cols[level(cc.c)]; rr(ctx, x + Math.floor(k / 7) * pitch, top + (k % 7) * pitch, cell, cell, cell * .22); });\n    });\n    void counts;\n  }\n  function drawCalendar(c) { calBands(c.ctx, c.x, c.y + 50, c.w); }\n  function drawHours(c) { vbars(c, C.hours, C.peakHour === null ? -1 : C.peakHour); }\n  function drawQuiz(c) {\n    var ctx = c.ctx, top = D.models.bars[0].pct || 1;\n    D.models.bars.forEach(function (b, i) {\n      var y = c.y + i * 120; ctx.fillStyle = INK.surf; rr(ctx, c.x, y, c.w, 96, 24);\n      ctx.fillStyle = i === 0 ? INK.acc : INK.lo; rr(ctx, c.x, y, Math.max(48, b.pct / top * c.w * .92), 96, 24);\n      ctx.font = F(500, 38, false); ctx.fillStyle = INK.fg; ctx.fillText(b.label, c.x + 32, y + 62);\n      ctx.font = F(400, 32, true); ctx.textAlign = 'right'; ctx.fillText(b.pct + '%', c.x + c.w - 32, y + 60); ctx.textAlign = 'left';\n    });\n  }\n  function drawGantt(c) {\n    var ctx = c.ctx, E = D.eras, total = E.segments.reduce(function (a, s) { return a + s.months; }, 0) || 1, at = 0, rh = Math.min(96, (c.h - 20) / E.segments.length - 18);\n    E.segments.forEach(function (s, i) {\n      var y = c.y + i * (rh + 18), sx = c.x + at / total * c.w, sw = s.months / total * c.w;\n      ctx.fillStyle = i === E.segments.length - 1 ? INK.acc : INK.lo; rr(ctx, sx, y, Math.max(16, sw), rh, 18);\n      ctx.font = F(500, Math.min(38, rh * .45), false); ctx.fillStyle = INK.fg;\n      var lw = ctx.measureText(s.label).width;\n      ctx.fillText(s.label, sx + sw + 16 + lw > c.x + c.w ? sx - lw - 16 : sx + sw + 16, y + rh / 2 + 13);\n      at += s.months;\n    });\n  }\n  function drawBalance(c) {\n    var M = D.manners, ctx = c.ctx, max = Math.max(M.fbombs, M.thanks, 1), bw = (c.w - 40) / 2;\n    [[M.fbombs, 'f-bombs', INK.acc], [M.thanks, 'thank-yous', INK.lav]].forEach(function (x, i) {\n      var bh = Math.max(8, x[0] / max * (c.h - 140)), bx = c.x + i * (bw + 40);\n      ctx.fillStyle = x[2]; rr(ctx, bx, c.y + c.h - bh, bw, bh, 28);\n      ctx.font = F(600, 64, false); ctx.fillStyle = INK.fg; ctx.fillText(int(x[0]), bx, c.y + c.h - bh - 60);\n      ctx.font = F(400, 32, false); ctx.fillStyle = INK.mute; ctx.fillText(x[1], bx, c.y + c.h - bh - 16);\n    });\n  }\n  /** Counts with fixed labels only: no catchphrase, pet name or nudge word ever reaches an image. */\n  function drawWords(c) {\n    var T = D.talk, rows = [];\n    if (T.phrase) rows.push(['your catchphrase', T.phraseCount]);\n    if (T.petName) rows.push(['your pet name for the agent', T.petCount]);\n    if (T.nudge) rows.push(['one-word nudges to keep going', T.nudgeCount]);\n    var y = c.y;\n    rows.forEach(function (r, i) {\n      c.ctx.fillStyle = INK.surf; rr(c.ctx, c.x, y, c.w, 120, 28);\n      c.ctx.font = F(500, 36, false); c.ctx.fillStyle = i ? INK.mute : INK.fg; c.ctx.fillText(r[0], c.x + 36, y + 72);\n      c.ctx.font = F(600, 48, false); c.ctx.fillStyle = i ? INK.lav : INK.acc; c.ctx.textAlign = 'right'; c.ctx.fillText('\\u00d7' + int(r[1]), c.x + c.w - 36, y + 76); c.ctx.textAlign = 'left';\n      y += 140;\n    });\n  }\n  function drawRedacted(c) {\n    var ctx = c.ctx; ctx.fillStyle = INK.surf; rr(ctx, c.x, c.y, c.w, 430, 36);\n    [92, 100, 84, 96, 58].forEach(function (w, i) { ctx.fillStyle = '#2a2838'; rr(ctx, c.x + 48, c.y + 56 + i * 60, (c.w - 96) * w / 100, 30, 10); });\n    ctx.font = F(400, 30, true); ctx.fillStyle = INK.mute; ctx.fillText('redacted. it stays on this machine.', c.x + 48, c.y + 390);\n  }\n  function drawMonths(c) { var M = D.managing; vbars(c, M.months.map(function (m) { return m.n; }), M.months.findIndex(function (m) { return m.month === M.peakMonth; })); }\n\n  /* \u2500\u2500 boot \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n  var ready = document.fonts && document.fonts.load ? Promise.all([document.fonts.load(F(600, 40, false)), document.fonts.load(F(400, 20, true))]).catch(function () {}) : Promise.resolve();\n  ready.then(function () {\n    var start = /[?#&]slide=(\\d+)/.exec(location.hash + location.search);\n    go(start ? Number(start[1]) : 0);\n    requestAnimationFrame(frame);\n    document.documentElement.dataset.ready = '1';\n  });\n  window.__wrapped = { go: go, count: S.length, ids: S.map(function (s) { return s.id; }), story: renderStory, wide: renderWide, slide: function (i) { return renderSlide(S[i]); }, reveal: function (l) { var s = S.filter(function (x) { return x.reveal; })[0]; if (s) s.reveal(l); }, pause: function () { setPause(true); } };\n})();\n";
+  }
+});
+
+// packages/cli/src/wrapped/fonts.ts
+var GEIST_WOFF2, GEIST_MONO_WOFF2;
+var init_fonts = __esm({
+  "packages/cli/src/wrapped/fonts.ts"() {
+    "use strict";
+    GEIST_WOFF2 = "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";
+    GEIST_MONO_WOFF2 = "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";
+  }
+});
+
+// packages/cli/src/wrapped/page.ts
+function scriptJson(value) {
+  return JSON.stringify(value).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+}
+function renderWrappedPage(data) {
+  const payload = { ...data, post: { plain: postText(data, null), withMultiple: postText(data, 999).replace("999\xD7", "{x}\xD7") } };
+  const title = `${data.label === "all time" ? "your agents" : `your ${data.label}`}, wrapped \xB7 slopie`;
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${CSP}">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>${escapeText(title)}</title>
+<style>${fontFace("Geist", GEIST_WOFF2)}${fontFace("Geist Mono", GEIST_MONO_WOFF2)}
+${page_default}</style>
+</head>
+<body>
+<div id="bars" aria-hidden="true"></div>
+<header id="top"><div id="brand" class="mono"><b>slopie</b> \xB7 ${escapeText(data.label)}<span class="wr"> wrapped</span></div>
+<div id="ctl"><button id="sound" class="mono" aria-pressed="false">sound off</button><button id="pause" class="mono" aria-pressed="false">pause</button><span class="mascot" aria-hidden="true"></span></div></header>
+<main id="stage"></main>
+<canvas id="fx" aria-hidden="true"></canvas>
+<footer id="foot" class="mono"><button id="save">save this card</button><span id="hint">\u2190 \u2192 to move \xB7 space to pause \xB7 all local</span></footer>
+<div id="toast" role="status"></div>
+<script type="application/json" id="wrapped-data">${scriptJson(payload)}</script>
+<script>${client_default}</script>
+</body>
+</html>
+`;
+}
+var CSP, escapeText, fontFace;
+var init_page2 = __esm({
+  "packages/cli/src/wrapped/page.ts"() {
+    "use strict";
+    init_page();
+    init_client();
+    init_fonts();
+    init_model();
+    CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; font-src data:";
+    escapeText = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    fontFace = (family2, b64) => `@font-face{font-family:"${family2}";src:url(data:font/woff2;base64,${b64}) format("woff2");font-weight:100 900;font-style:normal;font-display:block}`;
+  }
+});
+
+// packages/cli/src/wrapped/open.ts
+import { spawn as spawn2 } from "node:child_process";
 import process9 from "node:process";
+function hasDisplay(env = process9.env, platform = process9.platform) {
+  if (env["SSH_CONNECTION"] || env["SSH_TTY"] || env["SSH_CLIENT"]) return false;
+  if (platform === "darwin" || platform === "win32") return true;
+  return Boolean(env["DISPLAY"] || env["WAYLAND_DISPLAY"]);
+}
+function openerFor(file, platform = process9.platform) {
+  if (platform === "darwin") return ["open", [file]];
+  if (platform === "win32") return ["explorer.exe", [file]];
+  return ["xdg-open", [file]];
+}
+function openFile(file, o = {}) {
+  const env = o.env ?? process9.env, platform = o.platform ?? process9.platform;
+  if (env["SLOPIE_NO_OPEN"] === "1" || !o.opener && !hasDisplay(env, platform)) return Promise.resolve(false);
+  const [cmd, args] = o.opener ?? openerFor(file, platform);
+  return new Promise((resolve) => {
+    let done = false;
+    const finish2 = (ok) => {
+      if (!done) {
+        done = true;
+        clearTimeout(timer);
+        resolve(ok);
+      }
+    };
+    const timer = setTimeout(() => {
+      finish2(true);
+    }, o.graceMs ?? 2500);
+    try {
+      const child = spawn2(cmd, args, { detached: true, stdio: "ignore", windowsHide: true, shell: false });
+      child.on("error", () => finish2(false));
+      child.on("exit", (code) => finish2(code === 0 || platform === "win32" && !o.opener && code === 1));
+      child.unref();
+    } catch {
+      finish2(false);
+    }
+  });
+}
+var init_open = __esm({
+  "packages/cli/src/wrapped/open.ts"() {
+    "use strict";
+  }
+});
+
+// packages/cli/src/wrapped/write.ts
+import { randomBytes } from "node:crypto";
+import fs39 from "node:fs";
+import path32 from "node:path";
+import process10 from "node:process";
+function checkOwned(p, st, what) {
+  if (st.isSymbolicLink()) throw new UnsafePathError(`refusing to write: ${what} ${p} is a symlink`);
+  if (uid !== null && st.uid !== uid) throw new UnsafePathError(`refusing to write: ${what} ${p} is not owned by you`);
+}
+function privateDir(base3, dir) {
+  fs39.mkdirSync(dir, { recursive: true, mode: 448 });
+  const rel = path32.relative(base3, dir);
+  const chain = [base3, ...rel.split(path32.sep).filter(Boolean).map((_, i, parts) => path32.join(base3, ...parts.slice(0, i + 1)))];
+  for (const p of chain) {
+    const st = fs39.lstatSync(p);
+    checkOwned(p, st, "directory");
+    if (!st.isDirectory()) throw new UnsafePathError(`refusing to write: ${p} is not a directory`);
+  }
+  fs39.chmodSync(dir, 448);
+}
+function writePrivateFile(dir, name, content) {
+  const file = path32.join(dir, name);
+  let existing = null;
+  try {
+    existing = fs39.lstatSync(file);
+  } catch (err) {
+    if (err.code !== "ENOENT") throw err;
+  }
+  if (existing) {
+    checkOwned(file, existing, "file");
+    if (!existing.isFile()) throw new UnsafePathError(`refusing to write: ${file} is not a regular file`);
+  }
+  const tmp = path32.join(dir, `.${name}.${randomBytes(8).toString("hex")}.tmp`);
+  let fd = null;
+  try {
+    fd = fs39.openSync(tmp, "wx", 384);
+    fs39.writeFileSync(fd, content);
+    fs39.fsyncSync(fd);
+    fs39.closeSync(fd);
+    fd = null;
+    fs39.chmodSync(tmp, 384);
+    fs39.renameSync(tmp, file);
+    return file;
+  } catch (err) {
+    if (fd !== null) try {
+      fs39.closeSync(fd);
+    } catch {
+    }
+    try {
+      fs39.unlinkSync(tmp);
+    } catch {
+    }
+    throw err;
+  }
+}
+var UnsafePathError, uid;
+var init_write = __esm({
+  "packages/cli/src/wrapped/write.ts"() {
+    "use strict";
+    UnsafePathError = class extends Error {
+    };
+    uid = typeof process10.getuid === "function" ? process10.getuid() : null;
+  }
+});
+
+// packages/cli/src/wrapped/trailer.ts
+var trailer_exports = {};
+__export(trailer_exports, {
+  BEATS: () => BEATS,
+  MIN_SCAN_MS: () => MIN_SCAN_MS,
+  RESTORE: () => RESTORE,
+  startTrailer: () => startTrailer,
+  trailerFrame: () => trailerFrame
+});
+function centre(c, y, text, color, bold = false) {
+  const w = textWidth(text);
+  c.text(Math.max(0, Math.floor((c.w - w) / 2)), y, text, { fg: color, bold }, c.w);
+}
+function bigBlock(c, label2, value, color, alpha, sub) {
+  const maxW = c.w - 8;
+  const base3 = { face: "solid", tall: true, scale: c.h >= 26 && c.w >= 90 ? 2 : 1, currency: fade(C.text3, alpha) };
+  const o = fitDisplay(value, maxW, base3) ?? fitDisplay(value, maxW, { face: "heavy", tall: false });
+  const h = o ? displayHeight(o) : 1;
+  const block = 2 + h + (sub ? 2 : 0);
+  const top = Math.max(1, Math.floor((c.h - block) / 2));
+  centre(c, top, label2, fade(C.text3, alpha));
+  if (o) {
+    const w = displayWidthOf(value, o);
+    drawDisplay(c, Math.floor((c.w - w) / 2), top + 2, value, fade(color, alpha), C.bg, o);
+  } else centre(c, top + 2, value, fade(color, alpha), true);
+  if (sub) centre(c, top + 2 + h + 1, sub, fade(C.text2, alpha));
+}
+function displayWidthOf(text, o) {
+  const scratch = new Canvas(400, 20, C.bg);
+  return drawDisplay(scratch, 0, 0, text, 0, C.bg, o);
+}
+function trailerFrame(state, t, w, h, scanT = t) {
+  const c = new Canvas(w, h, C.bg);
+  c.fill(0, 0, w, h, " ", { bg: C.bg });
+  const mx = w >= 80 ? 4 : 2;
+  c.text(mx, 1, "slopie", { fg: C.text, bold: true });
+  c.text(mx + 7, 1, `${state.facts?.label ?? state.label ?? ""} wrapped`.trim(), { fg: C.text3 });
+  const hint = "any key to skip";
+  c.text(w - mx - hint.length, h - 2, hint, { fg: C.faint });
+  c.text(mx, h - 2, state.unicode ? "\u25CF" : "*", { fg: C.accent });
+  c.text(mx + 2, h - 2, "all local", { fg: C.text3 });
+  const f = state.facts;
+  if (!f) {
+    const a = seg2(scanT, 0, 400);
+    bigBlock(c, state.label && state.label !== "all time" ? `reading your ${state.label}` : "reading your history", state.scanned.toLocaleString("en-US"), C.text, a, "prompts so far");
+    return c;
+  }
+  if (t < BEATS.bill) {
+    const k = seg2(t, 200, 1500, easeOutQuart);
+    bigBlock(
+      c,
+      "tokens",
+      shortNumber(f.tokens * (k >= 1 ? 1 : k)).replace(/^0$/, "0"),
+      C.accentHi,
+      alphaOf(t, 0, BEATS.bill),
+      `${Math.round(f.tokens).toLocaleString("en-US")} of them, cache included`
+    );
+  } else if (t < BEATS.verdict && f.usd !== null) {
+    const k = seg2(t, BEATS.bill + 200, 1500, easeOutQuart);
+    bigBlock(c, "at api prices", usd3(f.usd * (k >= 1 ? 1 : k)), C.text, alphaOf(t, BEATS.bill, BEATS.verdict), "what your agents would have cost, list price");
+  } else if (t < BEATS.done) {
+    const t0 = f.usd === null ? BEATS.bill : BEATS.verdict;
+    const a1 = alphaOf(t, t0, BEATS.done), a2 = Math.min(seg2(t, t0 + 900, 500, easeOutCubic), a1);
+    const name = f.verdict.replace(/^The\s+/i, "").toUpperCase();
+    const maxW = w - 8;
+    const o = fitDisplay(name, maxW, { face: "solid", tall: false, scale: 1 }) ?? fitDisplay(name, maxW, { face: "heavy" });
+    const hh = o ? displayHeight(o) : 1;
+    const top = Math.max(1, Math.floor((h - (2 + hh + 2)) / 2));
+    centre(c, top, f.verdict.startsWith("The ") ? "you are\u2026 the" : "you are\u2026", fade(C.text3, a1));
+    if (a2 > 0.02) {
+      if (o) drawDisplay(c, Math.floor((w - displayWidthOf(name, o)) / 2), top + 2, name, fade(C.accent, a2), C.bg, o);
+      else centre(c, top + 2, f.verdict, fade(C.accent, a2), true);
+      centre(c, top + 2 + hh + 1, f.tagline.length <= w - 8 ? f.tagline : f.tagline.slice(0, w - 9) + "\u2026", fade(C.text2, a2));
+    }
+  } else {
+    const a = seg2(t, BEATS.done, 400);
+    const top = Math.floor(h / 2) - 2;
+    centre(c, top, `your ${f.label === "all time" ? "" : f.label + " "}Wrapped ${f.opened ? "is open in your browser" : "is ready"}`, fade(C.text, a), true);
+    centre(c, top + 2, "\u2192 " + f.path, fade(C.accentHi, a));
+  }
+  return c;
+}
+function startTrailer(o) {
+  const out = o.out ?? process.stdout, input = o.input ?? process.stdin, proc = o.proc ?? process;
+  const caps = detectCaps(process.env, { color: o.color, motion: o.motion, ascii: o.ascii });
+  const renderer = new CellRenderer(caps.color);
+  const state = { scanned: 0, facts: null, unicode: caps.unicode, ...o.label ? { label: o.label } : {} };
+  const t0 = Date.now();
+  let reelStart = 0, skipped = false, finished = null, stopped = false, wasCancelled = false;
+  globalThis.__slopieSplash?.handOff();
+  out.write("\x1B[?1049h\x1B[?25l\x1B[H\x1B[2J");
+  try {
+    input.setRawMode?.(true);
+  } catch {
+  }
+  input.resume();
+  const cancel = () => {
+    if (wasCancelled) return;
+    wasCancelled = true;
+    try {
+      o.onCancel();
+    } catch {
+    }
+    finish2("cancelled");
+  };
+  const onKey = (buf) => {
+    const s = buf.toString();
+    if (s.includes("") || s.includes("") || s === "q" || s === "Q") {
+      cancel();
+      return;
+    }
+    skipped = true;
+    if (state.facts) reelStart = Date.now() - BEATS.done;
+  };
+  const onSignal = () => cancel();
+  input.on("data", onKey);
+  proc.once("SIGINT", onSignal);
+  proc.once("SIGTERM", onSignal);
+  const draw = () => {
+    if (stopped) return;
+    try {
+      const w = out.columns || 80, h = out.rows || 24;
+      const now = Date.now();
+      const t = state.facts ? now - reelStart : 0;
+      const shown = state.facts && t < 0 ? { ...state, facts: null } : state;
+      const frame = renderer.frame(trailerFrame(shown, caps.motion ? t : Math.max(t, BEATS.done), w, h, now - t0));
+      if (frame) out.write(frame);
+      if (state.facts && t >= BEATS.end) finish2(skipped ? "skipped" : "done");
+    } catch {
+      finish2("done");
+    }
+  };
+  const timer = setInterval(draw, 33);
+  const onResize = () => renderer.invalidate();
+  out.on("resize", onResize);
+  function restore() {
+    if (stopped) return;
+    stopped = true;
+    clearInterval(timer);
+    input.off("data", onKey);
+    out.off("resize", onResize);
+    proc.off("SIGINT", onSignal);
+    proc.off("SIGTERM", onSignal);
+    proc.off("exit", restore);
+    try {
+      input.setRawMode?.(false);
+    } catch {
+    }
+    try {
+      input.pause();
+    } catch {
+    }
+    try {
+      out.write(RESTORE);
+    } catch {
+    }
+  }
+  function finish2(r3) {
+    restore();
+    const f = finished;
+    finished = null;
+    f?.(r3);
+  }
+  proc.once("exit", restore);
+  return {
+    setScanned(n) {
+      state.scanned = n;
+    },
+    play(facts2) {
+      state.facts = facts2;
+      const wait2 = Math.max(0, MIN_SCAN_MS - (Date.now() - t0));
+      reelStart = Date.now() + wait2;
+      if (skipped || !caps.motion) reelStart = Date.now() - BEATS.done;
+      return new Promise((resolve) => {
+        if (stopped) resolve(wasCancelled ? "cancelled" : "done");
+        else finished = resolve;
+      });
+    },
+    stop() {
+      finish2(wasCancelled ? "cancelled" : "done");
+    },
+    cancelled: () => wasCancelled
+  };
+}
+var BEATS, MIN_SCAN_MS, alphaOf, RESTORE;
+var init_trailer = __esm({
+  "packages/cli/src/wrapped/trailer.ts"() {
+    "use strict";
+    init_canvas();
+    init_color();
+    init_motion();
+    init_screen();
+    init_display();
+    init_canvas();
+    init_model();
+    BEATS = { tokens: 0, bill: 2600, verdict: 5200, done: 9e3, end: 11800 };
+    MIN_SCAN_MS = 1200;
+    alphaOf = (t, start, end) => Math.min(seg2(t, start, 320), 1 - seg2(t, end - 260, 260));
+    RESTORE = "\x1B[0m\x1B[?25h\x1B[?1049l";
+  }
+});
+
+// packages/cli/src/commands/wrapped.ts
+var wrapped_exports = {};
+__export(wrapped_exports, {
+  gitName: () => gitName,
+  intersectWindow: () => intersectWindow,
+  publicWrapped: () => publicWrapped,
+  runWrapped: () => runWrapped,
+  scanUsable: () => scanUsable,
+  writeWrappedPage: () => writeWrappedPage
+});
+import { execFileSync as execFileSync3 } from "node:child_process";
+import fs40 from "node:fs";
+import path33 from "node:path";
+import process11 from "node:process";
+function gitName() {
+  try {
+    return execFileSync3("git", ["config", "--get", "user.name"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 2e3 }).trim() || null;
+  } catch {
+    return null;
+  }
+}
+function writeWrappedPage(data, slopieDir2) {
+  const base3 = paths_exports.slopieDir(slopieDir2);
+  fs40.mkdirSync(base3, { recursive: true, mode: 448 });
+  const dir = path33.join(base3, "wrapped", data.year === null ? "all" : String(data.year));
+  privateDir(base3, dir);
+  return writePrivateFile(dir, "index.html", renderWrappedPage(data));
+}
+function publicWrapped(d, priv = false) {
+  return {
+    v: d.v,
+    label: d.label,
+    year: d.year,
+    range: d.range,
+    generatedAt: d.generatedAt,
+    logsStart: d.logsStart,
+    totals: { ...d.totals },
+    tokens: { ...d.tokens },
+    tier: d.tiers[d.tokens.tier]?.name ?? null,
+    tiers: d.tiers.map((t) => ({ ...t })),
+    bill: d.bill ? { usd: d.bill.usd, exact: d.bill.exact, activeMonths: d.bill.activeMonths, monthly: d.bill.monthly.map((m) => ({ ...m })) } : null,
+    calendar: { start: d.calendar.start, span: d.calendar.span, counts: [...d.calendar.counts], activeDays: d.calendar.activeDays, streak: d.calendar.streak, busiest: d.calendar.busiest ? { ...d.calendar.busiest } : null },
+    clock: d.clock ? {
+      hours: [...d.clock.hours],
+      peakHour: d.clock.peakHour,
+      persona: d.clock.persona,
+      lateNightPct: d.clock.lateNightPct,
+      after10Pct: d.clock.after10Pct,
+      beforeNinePct: d.clock.beforeNinePct,
+      angriestHour: d.clock.angriestHour,
+      calmestHour: d.clock.calmestHour
+    } : null,
+    models: d.models ? { answer: d.models.answer, bars: d.models.bars.map((b2) => ({ ...b2 })) } : null,
+    eras: d.eras ? { first: d.eras.first, last: d.eras.last, segments: d.eras.segments.map((x) => ({ ...x })) } : null,
+    manners: d.manners ? { fbombs: d.manners.fbombs, thanks: d.manners.thanks, ratio: d.manners.ratio, nemesis: d.manners.nemesis, softSpot: d.manners.softSpot } : null,
+    talk: d.talk ? { catchphraseCount: d.talk.phraseCount, petNameCount: d.talk.petCount, nudgeCount: d.talk.nudgeCount } : null,
+    priciest: d.priciest ? { usd: d.priciest.usd, timesMedian: d.priciest.timesMedian, day: d.priciest.day, model: d.priciest.model } : null,
+    projects: d.projects ? {
+      total: d.projects.total,
+      top: d.projects.top.map((p, i) => ({ name: priv ? p.name : `Project ${String.fromCharCode(65 + i)}`, prompts: p.prompts })),
+      gotAway: d.projects.gotAway ? { name: priv ? d.projects.gotAway.name : "a project", idleDays: d.projects.gotAway.idleDays, prompts: d.projects.gotAway.prompts } : null
+    } : null,
+    managing: d.managing ? { total: d.managing.total, months: d.managing.months.map((m) => ({ ...m })), firstMonth: d.managing.firstMonth, peakMonth: d.managing.peakMonth, peak: d.managing.peak } : null,
+    verdict: { id: d.verdict.id, name: d.verdict.name, tagline: d.verdict.tagline, blurb: d.verdict.blurb },
+    facts: [...d.facts]
+  };
+}
+function scanUsable(s, strict) {
+  return strict ? s.status === "ready" : s.status === "ready" || s.status === "partial";
+}
+function intersectWindow(win, since, until) {
+  const t = (v) => v ? Date.parse(v) : NaN;
+  const pick3 = (a, b2, later) => {
+    if (!a || !Number.isFinite(t(a))) return b2 ?? a;
+    if (!b2) return a;
+    return (later ? t(a) >= t(b2) : t(a) <= t(b2)) ? new Date(t(a)).toISOString() : b2;
+  };
+  const s = pick3(since, win.since, true), u = pick3(until, win.until, false);
+  if (s && u && Number.isFinite(t(s)) && Number.isFinite(t(u)) && t(s) > t(u)) return null;
+  return { ...s ? { since: s } : {}, ...u ? { until: u } : {} };
+}
+async function runWrapped(o) {
+  const harnesses = o.harness ? [...new Set(o.harness.split(",").map((h) => h.trim()))] : void 0;
+  if (harnesses?.some((h) => !HARNESSES3.includes(h))) throw new UserError(`Choose sources from ${HARNESSES3.join(",")}.`);
+  const zone = o.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  let win;
+  try {
+    win = yearWindow({ year: o.year, all: o.all, zone });
+  } catch (err) {
+    throw new UserError(`${err.message}. Use --year 2026, or --all.`);
+  }
+  const range = intersectWindow(win, o.since, o.until);
+  if (!range) throw new UserError(`--since/--until fall outside ${win.year}. Use --year to pick another year, or --all.`);
+  const { since, until } = range;
+  const tty = Boolean(process11.stdin.isTTY && process11.stdout.isTTY);
+  spawnBackgroundSync(o);
+  const name = gitName();
+  const toData = (s) => wrappedModel(s, { name });
+  const tellOpen = (file2) => print(`  open this file: ${file2}`);
+  if (tty && !o.json && (o.terminal || o.online || !hasDisplay())) {
+    const { runAuditOverview: runAuditOverview2 } = await Promise.resolve().then(() => (init_audit_overview(), audit_overview_exports));
+    let file2 = null, label2 = "";
+    const code = await runAuditOverview2({ ...o, since, until, onSnapshot: (s) => {
+      if (!scanUsable(s, true)) return;
+      const data2 = toData(s);
+      file2 = writeWrappedPage(data2);
+      label2 = data2.label;
+    } });
+    if (file2) {
+      const opened2 = o.open !== false && !o.terminal && hasDisplay() ? await openFile(file2) : false;
+      print(`
+  your ${label2} Wrapped page ${opened2 ? "is open in your browser" : "is ready"}: ${home2(file2)}`);
+      if (!opened2) print(`  open it on a machine with a browser, or: open this file: ${file2}`);
+      print("");
+    }
+    return code;
+  }
+  const options = {
+    launch: true,
+    claudeDir: o.claudeDir,
+    codexDir: o.codexDir,
+    piDir: o.piDir,
+    opencodeDir: o.opencodeDir,
+    potsherdDir: o.potsherdDir,
+    harnesses,
+    project: o.project,
+    since,
+    until,
+    timezone: zone,
+    ...process11.env["SLOPIE_AUDIT_CACHE_DIR"] ? { derivedCacheDir: process11.env["SLOPIE_AUDIT_CACHE_DIR"] } : {}
+  };
+  if (!tty || o.json) {
+    const { localScanPool: localScanPool2 } = await Promise.resolve().then(() => (init_audit_background(), audit_background_exports));
+    const session2 = createAuditSession({
+      ...options,
+      nativeScanExecutor: localScanPool2(),
+      onTransfer: async (event) => {
+        await new Promise((resolve) => process11.stderr.write(event.notice + "\n", () => resolve()));
+      }
+    });
+    try {
+      const snapshot2 = await session2.run();
+      if (!scanUsable(snapshot2, false)) {
+        process11.stderr.write("slopie: the scan did not finish.\n");
+        return snapshot2.status === "cancelled" ? 130 : 1;
+      }
+      const data2 = toData(snapshot2);
+      if (o.json) {
+        printJson(publicWrapped(data2, o.private));
+        return 0;
+      }
+      const file2 = writeWrappedPage(data2);
+      print(`your ${data2.label} Wrapped: ${file2}`);
+      if (o.open === true && !await openFile(file2)) tellOpen(file2);
+      return 0;
+    } finally {
+      session2.dispose();
+    }
+  }
+  const { startTrailer: startTrailer2 } = await Promise.resolve().then(() => (init_trailer(), trailer_exports));
+  const session = await sessionFor(options);
+  const trailer = startTrailer2({ color: o.color, ascii: o.ascii, motion: o.motion, label: win.year === null ? "all time" : String(win.year), onCancel: () => session.cancel() });
+  let file = null, opened = false, data = null;
+  try {
+    const snapshot2 = await session.run((event) => {
+      const snap = event.type === "snapshot" ? event.snapshot : null;
+      const detail = event.type === "progress" ? event.progress.detail : snap?.progress?.detail;
+      const n = detail?.counts?.prompts;
+      if (typeof n === "number") trailer.setScanned(n);
+    });
+    if (trailer.cancelled() || snapshot2.status === "cancelled") return 130;
+    if (!scanUsable(snapshot2, false)) {
+      trailer.stop();
+      process11.stderr.write("slopie: the scan did not finish. try  slopie audit --plain  for details.\n");
+      return 1;
+    }
+    data = toData(snapshot2);
+    file = writeWrappedPage(data);
+    if (o.open !== false) opened = await openFile(file);
+    const r3 = await trailer.play({ label: data.label, tokens: data.tokens.value, usd: data.bill?.usd ?? null, verdict: data.verdict.name, tagline: data.verdict.tagline, path: home2(file), opened });
+    if (r3 === "cancelled") return 130;
+  } finally {
+    trailer.stop();
+    session.dispose();
+  }
+  if (data && file) {
+    print("");
+    print(`  your ${data.label} Wrapped ${opened ? "is open in your browser" : "is ready"}`);
+    print(`  \u2192 ${home2(file)}`);
+    if (!opened && o.open !== false) tellOpen(file);
+    print("");
+  }
+  return 0;
+}
+async function sessionFor(options) {
+  const fixture = process11.env["SLOPIE_AUDIT_FIXTURE"];
+  if (fixture) {
+    const dev = await Promise.resolve().then(() => (init_fixture_session(), fixture_session_exports));
+    return dev.createFixtureSession(path33.resolve(fixture));
+  }
+  const { createBackgroundAuditSession: createBackgroundAuditSession2 } = await Promise.resolve().then(() => (init_audit_background(), audit_background_exports));
+  return createBackgroundAuditSession2(options);
+}
+var HARNESSES3, home2;
+var init_wrapped = __esm({
+  "packages/cli/src/commands/wrapped.ts"() {
+    "use strict";
+    init_dist();
+    init_output();
+    init_memory();
+    init_model();
+    init_page2();
+    init_window();
+    init_open();
+    init_write();
+    HARNESSES3 = ["claude", "codex", "pi", "opencode", "cursor", "gemini", "copilot", "antigravity"];
+    home2 = (file) => {
+      const h = process11.env["HOME"];
+      return h && file.startsWith(h + path33.sep) ? "~" + file.slice(h.length) : file;
+    };
+  }
+});
+
+// packages/cli/src/index.ts
+import process12 from "node:process";
 
 // node_modules/.pnpm/commander@12.1.0/node_modules/commander/esm.mjs
 var import_index = __toESM(require_commander(), 1);
@@ -30811,253 +32018,29 @@ var {
 // packages/cli/src/index.ts
 init_output();
 
-// packages/cli/src/commands/memory.ts
-init_dist();
-init_output();
-import fs27 from "node:fs";
-import process5 from "node:process";
-import { spawn } from "node:child_process";
-import { fileURLToPath as fileURLToPath2 } from "node:url";
-function workerUrl() {
-  try {
-    const url = new URL("./records-worker.js", import.meta.url);
-    return url.protocol === "file:" && fs27.existsSync(fileURLToPath2(url)) ? url : null;
-  } catch {
-    return null;
-  }
-}
-var mb = (n) => `${(n / 1e6).toFixed(1)} MB`;
-async function runSync(o) {
-  let r3;
-  try {
-    r3 = await syncRecords({
-      ...o.recordsDir ? { recordsDir: o.recordsDir } : {},
-      ...o.claudeDir ? { claudeDir: o.claudeDir } : {},
-      ...o.codexDir ? { codexDir: o.codexDir } : {},
-      ...o.piDir ? { piDir: o.piDir } : {},
-      ...o.potsherdDir ? { potsherdDir: o.potsherdDir } : {},
-      ...o.sidecar !== void 0 ? { sidecar: o.sidecar } : {},
-      ...o.threads ? { threads: o.threads } : {},
-      full: !!o.full,
-      workerUrl: workerUrl(),
-      ...!o.quiet && !o.json && process5.stderr.isTTY ? { onProgress: (phase, done, total2) => {
-        if (done === total2 || done % 25 === 0) process5.stderr.write(`\r  ${phase} ${done}/${total2}${done === total2 ? "\n" : ""}`);
-      } } : {}
-    });
-  } catch (e) {
-    if (e instanceof SyncBusyError && o.ifIdle) return 0;
-    throw e;
-  }
-  if (o.json) {
-    printJson(r3);
-    return r3.errors.length && !r3.sessions ? 1 : 0;
-  }
-  if (o.quiet) return 0;
-  const h = r3.byHarness;
-  print(`slopie sync: ${r3.sessions} sessions (${h["claude"] ?? 0} claude, ${h["codex"] ?? 0} codex, ${h["pi"] ?? 0} pi${h["antigravity"] ? `, ${h["antigravity"]} antigravity` : ""}; ${r3.subagents} subagents, ${r3.promptOnly} prompt-only, ${r3.kept} kept after their source was deleted)`);
-  print(`  ${r3.sources} source files, ${r3.parsed} parsed this run, ${r3.written} records written, ${r3.removed} removed, ${r3.seconds.toFixed(1)} s`);
-  print(`  records: ${r3.recordsDir}  (${mb(r3.recordBytes)}; search index ${mb(r3.indexBytes)})`);
-  if (r3.excludedByPolicy) print(`  ${r3.excludedByPolicy} sessions left out by your ignore / forget lists`);
-  if (r3.errors.length) print(`  ${r3.errors.length} files could not be read, e.g. ${r3.errors[0]}`);
-  return 0;
-}
-function engine(o) {
-  try {
-    return new Engine(o.recordsDir, "cli");
-  } catch (e) {
-    if (e instanceof NoIndexError) throw new UserError(`No records index yet. Run:  slopie sync`);
-    throw e;
-  }
-}
-function withEngine(o, fn) {
-  const e = engine(o);
-  try {
-    const text = scrub(fn(e));
-    if (o.json) printJson({ text });
-    else print(text);
-    return 0;
-  } finally {
-    e.close();
-  }
-}
-var num5 = (v) => v === void 0 || v === null || v === "" ? void 0 : Number(v);
-async function refreshIndex(o, budgetMs = 1500) {
-  if (process5.env["SLOPIE_NO_REFRESH"] === "1" || process5.env["SLOPIE_NO_SYNC"] === "1") return null;
-  const dir = paths_exports.recordsDir(o.recordsDir);
-  const idx = `${dir}/.slopie/index.sqlite`;
-  try {
-    if (Date.now() - fs27.statSync(idx).mtimeMs < 6e4) return null;
-  } catch {
-    return null;
-  }
-  const child = spawnBackgroundSync(o);
-  if (!child) return null;
-  const finished = await new Promise((resolve) => {
-    const t = setTimeout(() => resolve(false), budgetMs);
-    child.once("exit", () => {
-      clearTimeout(t);
-      resolve(true);
-    });
-    child.once("error", () => {
-      clearTimeout(t);
-      resolve(true);
-    });
-  });
-  if (finished) return null;
-  child.removeAllListeners();
-  return `(refresh did not finish in ${(budgetMs / 1e3).toFixed(1)} s; searched the existing index. It keeps running in the background.)`;
-}
-async function runSearch(o) {
-  const note = await refreshIndex(o);
-  const e = engine(o);
-  try {
-    if (note) e.notes.push(note);
-    const r3 = e.findResult({
-      query: o.query,
-      k: num5(o.k),
-      project: o.project,
-      harness: o.harness,
-      since: o.since,
-      until: o.until,
-      session: o.session,
-      turns: o.turns,
-      latest: o.latest,
-      includeSubagents: o.includeSubagents,
-      parent: o.parent
-    });
-    if (o.json) printJson(r3);
-    else print(r3.text);
-    return 0;
-  } finally {
-    e.close();
-  }
-}
-function runRead(o) {
-  return withEngine(o, (e) => e.read({ session: o.session, from_turn: num5(o.from) ?? null, to_turn: num5(o.to) ?? null, max_chars: num5(o.maxChars) ?? null, from_char: num5(o.fromChar) ?? null }));
-}
-function runThreads(o) {
-  return withEngine(o, (e) => e.threads({ project: o.project, harness: o.harness, since: o.since, until: o.until, text: o.text, include_subagents: !!o.subagents, parent: o.parent, limit: num5(o.limit), offset: num5(o.offset) }));
-}
-function runGrep(o) {
-  return withEngine(o, (e) => e.grep({ session: o.session, pattern: o.pattern, regex: !!o.regex, offset: num5(o.offset) }));
-}
-async function runMcp(o) {
-  await serveMcp({ version: VERSION, ...o.recordsDir ? { recordsDir: o.recordsDir } : {}, refresh: () => refreshIndex(o) });
-  return 0;
-}
-function spawnBackgroundSync(o = {}) {
-  if (process5.env["SLOPIE_NO_SYNC"] === "1") return null;
-  const entry = process5.argv[1];
-  if (!entry) return null;
-  const args = [entry, "sync", "--quiet", "--if-idle"];
-  for (const [flag, v] of [["--claude-dir", o.claudeDir], ["--codex-dir", o.codexDir], ["--pi-dir", o.piDir], ["--potsherd-dir", o.potsherdDir], ["--records-dir", o.recordsDir]]) if (v) args.push(flag, v);
-  try {
-    const child = spawn(process5.execPath, args, { detached: true, stdio: "ignore", env: { ...process5.env, POTSHERD_CLI_PUBLIC_NAME: "slopie" } });
-    child.unref();
-    return child;
-  } catch {
-  }
-  return null;
-}
-async function readStdin(timeoutMs = 2e3) {
-  if (process5.stdin.isTTY) return "";
-  return new Promise((resolve) => {
-    let data = "";
-    const done = () => {
-      process5.stdin.removeAllListeners();
-      process5.stdin.pause();
-      resolve(data);
-    };
-    const timer = setTimeout(done, timeoutMs);
-    process5.stdin.setEncoding("utf8");
-    process5.stdin.on("data", (d) => {
-      data += d;
-      if (data.length > 1e6) {
-        clearTimeout(timer);
-        done();
-      }
-    });
-    process5.stdin.on("end", () => {
-      clearTimeout(timer);
-      done();
-    });
-    process5.stdin.on("error", () => {
-      clearTimeout(timer);
-      done();
-    });
-  });
-}
-async function runHook(o) {
-  try {
-    if (o.event !== "session-start") throw new UserError(`unknown hook event ${o.event}; the one hook is session-start`);
-    const input = parseHookInput(await readStdin());
-    const id = input.session_id ?? input.sessionId ?? "";
-    const harness = o.harness ?? "claude";
-    const dir = paths_exports.recordsDir(o.recordsDir);
-    const continuing = isContinuation(input.source);
-    spawnBackgroundSync(o);
-    if (!continuing || !id) return 0;
-    const budget = Math.max(0, Math.min(Number(process5.env["SLOPIE_HOOK_WAIT_MS"] ?? 3e3) || 0, 1e4));
-    if (process5.env["SLOPIE_NO_SYNC"] !== "1" && !hasRecord(id, dir)) {
-      const until = Date.now() + budget;
-      while (Date.now() < until && !hasRecord(id, dir)) await new Promise((r3) => setTimeout(r3, 100));
-    }
-    print(continuationPointer(id, harness, dir).join("\n"));
-  } catch {
-  }
-  return 0;
-}
-async function runForget(o) {
-  const root = paths_exports.slopieDir();
-  let list3 = readForgetList(root);
-  if (list3 === null) {
-    list3 = [...legacyForgotten(paths_exports.potsherdDir(o.potsherdDir)).ids].map((sourceId2) => ({ sourceId: sourceId2 }));
-  }
-  if (!o.session) {
-    if (o.json) printJson({ forgotten: list3 });
-    else print(list3.length ? list3.map((e) => `${e.harness ?? "?"}:${e.id ?? e.sourceId}`).join("\n") : "nothing is forgotten.");
-    return 0;
-  }
-  const raw = o.session.trim();
-  const [h, id] = raw.includes(":") && ["claude", "codex", "pi", "antigravity"].includes(raw.split(":")[0]) ? [raw.split(":")[0], raw.split(":").slice(1).join(":")] : [null, raw];
-  let harnesses = h ? [h] : ["claude", "codex", "pi", "antigravity"];
-  let full = id;
-  try {
-    const e = new Engine(o.recordsDir, "cli");
-    try {
-      const r3 = e.resolve(raw);
-      if (r3.s) {
-        full = r3.s.id;
-        harnesses = [r3.s.harness];
-      }
-    } finally {
-      e.close();
-    }
-  } catch {
-  }
-  if (!/^[A-Za-z0-9._:-]{6,}$/.test(full)) throw new UserError("Give a full session id (or an 8+ character prefix that the records know).");
-  const entries = harnesses.map((x) => ({ sourceId: sourceId(x, full), harness: x, id: full, at: (/* @__PURE__ */ new Date()).toISOString() }));
-  const ids = new Set(entries.map((e) => e.sourceId));
-  const next = o.remove ? list3.filter((e) => !ids.has(e.sourceId)) : [...list3.filter((e) => !ids.has(e.sourceId)), ...entries];
-  writeForgetList(next, root);
-  if (!o.json) print(o.remove ? `unforgot ${full}; the next slopie sync writes its record again.` : `forgot ${full}: removed from the records now; the audit no longer counts it.`);
-  if (!o.remove) {
-    try {
-      await syncRecords({ ...o.recordsDir ? { recordsDir: o.recordsDir } : {}, workerUrl: workerUrl() });
-    } catch (e) {
-      if (!(e instanceof SyncBusyError)) throw e;
-      if (!o.json) print("(a sync is running; the record goes when it finishes and the next one starts)");
-    }
-  }
-  if (o.json) printJson({ forgotten: next.length, changed: entries.map((e) => e.id) });
-  return 0;
-}
-
 // packages/cli/src/commands/audit.ts
+init_memory();
 async function runAudit(o) {
   spawnBackgroundSync(o);
   const { runAuditOverview: runAuditOverview2 } = await Promise.resolve().then(() => (init_audit_overview(), audit_overview_exports));
   return runAuditOverview2(o);
+}
+
+// packages/cli/src/bare.ts
+var VALUED = /* @__PURE__ */ new Set(["--width", "--claude-dir", "--codex-dir", "--pi-dir", "--opencode-dir", "--potsherd-dir"]);
+var NOT_WRAPPED = /* @__PURE__ */ new Set(["--json", "-h", "--help", "-v", "--version"]);
+function isBare(args) {
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (!a.startsWith("-")) return false;
+    if (VALUED.has(a)) i++;
+  }
+  return true;
+}
+function bareArgv(argv, tty) {
+  const args = argv.slice(2);
+  if (!tty || !isBare(args) || args.some((a) => NOT_WRAPPED.has(a.split("=")[0]))) return null;
+  return [...argv.slice(0, 2), "wrapped", ...args];
 }
 
 // packages/cli/src/commands/doctor.ts
@@ -31365,10 +32348,10 @@ name: ${OLD_SKILL}
       const settings = path30.join(dir, "settings.json");
       add(c, settings, "SessionStart hook" + (hasLegacyHook(read2(settings)) ? "; remove stale potsherd 1.x hooks" : ""), claudeSettings(read2(settings), o.remove ? null : hookCommand("claude")));
     } else if (c === "codex") {
-      const home2 = paths_exports.codexDir(o.codexDir);
-      const file = path30.join(home2, "AGENTS.md");
+      const home3 = paths_exports.codexDir(o.codexDir);
+      const file = path30.join(home3, "AGENTS.md");
       add(c, file, "AGENTS.md slopie block", withBlock(read2(file), o.remove ? null : agentsBlock(records)));
-      const hooksFile = path30.join(home2, "hooks.json");
+      const hooksFile = path30.join(home3, "hooks.json");
       const ht = read2(hooksFile);
       if (ht !== null && isHooksJson(ht)) add(c, hooksFile, "SessionStart hook" + (hasLegacyHook(ht) ? "; remove stale potsherd 1.x hooks" : ""), withHooks(ht, hooksFile, "codex", o.remove ? null : hookCommand("codex")));
     } else {
@@ -31615,10 +32598,11 @@ async function runIgnore(o) {
 }
 
 // packages/cli/src/index.ts
+init_memory();
 init_dist();
-if (process9.env.NODE_ENV === void 0) process9.env.NODE_ENV = "production";
+if (process12.env.NODE_ENV === void 0) process12.env.NODE_ENV = "production";
 var GLOBAL_ONLY = /^(--json|--no-color|--ascii|--width|--claude-dir|--codex-dir|--potsherd-dir|--debug|\d+|\/.*|~.*)$/;
-var publicCommandName = process9.env["POTSHERD_CLI_PUBLIC_NAME"] === "slopie" ? "slopie" : "potsherd";
+var publicCommandName = process12.env["POTSHERD_CLI_PUBLIC_NAME"] === "slopie" ? "slopie" : "potsherd";
 function publicHelpText(text) {
   return publicCommandName === "slopie" ? text.replace(/\bpotsherd(?=\s|:)/g, "slopie") : text;
 }
@@ -31632,18 +32616,20 @@ function addGlobals(cmd) {
 function main(argv) {
   const program2 = new Command();
   program2.configureOutput({ writeOut: (text) => {
-    process9.stdout.write(publicHelpText(text));
+    process12.stdout.write(publicHelpText(text));
   }, writeErr: (text) => {
-    process9.stderr.write(publicHelpText(text));
+    process12.stderr.write(publicHelpText(text));
   } });
   addGlobals(
-    program2.name(publicCommandName).description("search your past coding-agent sessions. Plus `slopie audit`, a Wrapped of your year.").version(VERSION, "-v, --version").showHelpAfterError(`(run  ${publicCommandName} --help  for the list of verbs)`)
+    program2.name(publicCommandName).description("your year with coding agents, Wrapped (run with no verb). Plus search over your past sessions.").version(VERSION, "-v, --version").showHelpAfterError(`(run  ${publicCommandName} --help  for the list of verbs)`)
   );
   const audit = addGlobals(
-    program2.command("audit").description("your year with coding agents: a Wrapped computed from local history").option("--overview", "open the terminal audit (the default)").option("--tone <tone>", "voice override: elegant,witty,chaotic,roast").option("--online", "opt in: let a free hosted model (OpenCode Zen / TypeSafe Jev) polish story wording; sends aggregates and a few filtered quotes").option("--plain", "print the new overview without interactive controls").option("--no-motion", "keep the new terminal view still").option("--private", "show project names in the new private explorer").option("--harness <list>", "scope the overview to claude,codex,pi,opencode,cursor,gemini,copilot,antigravity").option("--project <path>", "scope the overview to this project").option("--since <when>", "overview events on or after this date").option("--until <when>", "overview events on or before this date").option("--timezone <zone>", "calendar timezone for the overview").option("--export <path>", "save a public-safe overview SVG")
+    program2.command("audit").description("your year with coding agents: a Wrapped computed from local history").option("--overview", "open the terminal audit (the default)").option("--tone <tone>", "voice override: elegant,witty,chaotic,roast").option("--online", "opt in: let a free hosted model (OpenCode Zen / TypeSafe Jev) polish story wording; sends aggregates and a few filtered quotes").option("--plain", "print the new overview without interactive controls").option("--no-motion", "keep the new terminal view still").option("--private", "show project names in the new private explorer").option("--harness <list>", "scope the overview to claude,codex,pi,opencode,cursor,gemini,copilot,antigravity").option("--project <path>", "scope the overview to this project").option("--since <when>", "overview events on or after this date").option("--until <when>", "overview events on or before this date").option("--timezone <zone>", "calendar timezone for the overview").option("--export <path>", "save a public-safe overview SVG").option("--terminal", "the terminal story instead of the browser page").option("--year <year>", "the Wrapped year (default: this year)").option("--all", "Wrapped over all of your history, not one year").option("--no-open", "write the Wrapped page but do not open it")
   ).addHelpText("after", `
 example:
-  potsherd audit
+  potsherd audit                                     # your year, Wrapped: a terminal trailer, then the page
+  potsherd audit --terminal                          # the terminal story instead
+  potsherd audit --year 2025
   potsherd audit --plain
   potsherd audit --harness codex --since 2026-09-01
   potsherd audit --export ~/Desktop/audit.svg
@@ -31651,6 +32637,10 @@ example:
 also brings the session records (~/.slopie/records) current in the background.`);
   audit.action(async (opts) => {
     const o = globals(program2, audit, opts);
+    if (!opts["json"] && !opts["plain"] && !opts["export"] && process12.stdin.isTTY && process12.stdout.isTTY) {
+      await run(() => wrapped(o, opts, Boolean(opts["overview"] || opts["terminal"])), o);
+      return;
+    }
     await run(
       () => runAudit({
         ...o,
@@ -31669,6 +32659,20 @@ also brings the session records (~/.slopie/records) current in the background.`)
       }),
       o
     );
+  });
+  const wrappedCmd = addGlobals(
+    program2.command("wrapped").description("your year with coding agents, Wrapped: a terminal trailer, then a page in your browser").option("--year <year>", "the calendar year (default: this year, in your timezone)").option("--all", "all of your history, not one year").option("--terminal", "the terminal story instead of the browser page").option("--no-open", "write the page but do not open it").option("--private", "with --json: keep project names").option("--harness <list>", "only these sources: claude,codex,pi,opencode,cursor,gemini,copilot,antigravity").option("--project <path>", "only this project").option("--timezone <zone>", "calendar timezone (default: this machine)").option("--since <when>", "only on or after this date (within the year)").option("--until <when>", "only on or before this date (within the year)").option("--online", "opt in: let a free hosted model polish the terminal story (runs the terminal route)").option("--no-motion", "no animation in the terminal")
+  ).addHelpText("after", `
+example:
+  potsherd                                           # the same, with no verb
+  potsherd wrapped --year 2025
+  potsherd wrapped --no-open                         # write ~/.slopie/wrapped/<year>/index.html only
+  potsherd wrapped --json | jq .verdict              # the page's data (no quotes, no project names)
+
+the page is one local file with no network access. nothing leaves this machine.`);
+  wrappedCmd.action(async (opts) => {
+    const o = globals(program2, wrappedCmd, opts);
+    await run(() => wrapped(o, opts, Boolean(opts["terminal"])), o);
   });
   const records = (cmd) => cmd.option("--records-dir <path>", "records directory (default ~/.slopie/records; SLOPIE_RECORDS_DIR)");
   const sync = addGlobals(records(
@@ -31861,6 +32865,11 @@ example:
     await run(() => runForget({ ...o, ...rec(opts), session, remove: true }), o);
   });
   const globalsOnly = argv.slice(2).every((a) => GLOBAL_ONLY.test(a));
+  const bare = bareArgv(argv, Boolean(process12.stdin.isTTY && process12.stdout.isTTY));
+  if (bare) {
+    program2.parseAsync(bare).catch((err) => fail2(err, {}));
+    return;
+  }
   if (argv.length <= 2 || globalsOnly) {
     const i = argv.indexOf("--width");
     tour({
@@ -31872,6 +32881,25 @@ example:
     return;
   }
   program2.parseAsync(argv).catch((err) => fail2(err, {}));
+}
+async function wrapped(o, opts, terminal) {
+  const { runWrapped: runWrapped2 } = await Promise.resolve().then(() => (init_wrapped(), wrapped_exports));
+  return runWrapped2({
+    ...o,
+    terminal,
+    year: str7(opts["year"]),
+    all: Boolean(opts["all"]),
+    open: opts["open"] !== false,
+    motion: opts["motion"] !== false,
+    private: Boolean(opts["private"]),
+    online: Boolean(opts["online"]),
+    harness: str7(opts["harness"]),
+    project: str7(opts["project"]),
+    since: str7(opts["since"]),
+    until: str7(opts["until"]),
+    timezone: str7(opts["timezone"]),
+    tone: str7(opts["tone"])
+  });
 }
 var str7 = (v) => typeof v === "string" && v ? v : void 0;
 var rec = (opts) => typeof opts["recordsDir"] === "string" ? { recordsDir: opts["recordsDir"] } : {};
@@ -31902,13 +32930,13 @@ function globals(program2, cmd, local) {
 async function run(fn, o) {
   try {
     const code = await fn();
-    if (code) process9.exitCode = code;
+    if (code) process12.exitCode = code;
   } catch (err) {
     fail2(err, o);
   }
 }
 var VERBS3 = [
-  ["audit", "your year with coding agents, from local history"],
+  ["wrapped", "your year with coding agents, Wrapped (also: slopie audit)"],
   ["sync", "every session as a plain-text record your agents can search"],
   ["search", "search your past coding-agent sessions"],
   ["setup", "give your agents the one slopie skill"]
@@ -31929,12 +32957,12 @@ function tour(o = {}) {
   print(t.dim(`  also:  ${REST.join("  ")}`));
   print(t.dim(`         ${publicCommandName} help <verb> for any of them`));
   print("");
-  print(`  start here:  ${t.accent(`${publicCommandName} audit`)}`);
+  print(`  start here:  ${t.accent(`npx ${publicCommandName}`)}  ${t.dim("(your year, Wrapped)")}`);
   print("");
 }
-if (process9.argv[2] === "__audit_worker" && process9.send) {
+if (process12.argv[2] === "__audit_worker" && process12.send) {
   void Promise.resolve().then(() => (init_audit_background(), audit_background_exports)).then(({ runAuditWorkerHost: runAuditWorkerHost2 }) => runAuditWorkerHost2());
-} else main(process9.argv);
+} else main(process12.argv);
 export {
   VERSION
 };

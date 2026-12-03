@@ -1,3 +1,4 @@
+import type {AuditSnapshot} from '@potsherd/core';
 import type {GlobalOptions} from '../output.js';
 import {spawnBackgroundSync} from './memory.js';
 
@@ -14,6 +15,8 @@ export interface AuditOptions extends GlobalOptions {
   export?: string;
   tone?: string;
   online?: boolean;
+  /** Called with the terminal story's final snapshot (the Wrapped fallback writes its page from it). */
+  onSnapshot?: (snapshot: AuditSnapshot) => void;
 }
 
 /**

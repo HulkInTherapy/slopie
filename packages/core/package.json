@@ -1,6 +1,6 @@
 {
   "name": "@potsherd/core",
-  "version": "1.9.4",
+  "version": "1.9.9",
   "private": true,
   "type": "module",
   "main": "./dist/index.js",

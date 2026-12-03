@@ -1,4 +1,4 @@
-// Instant first frame for `slopie audit`.
+// Instant first frame for `slopie audit --terminal` (the terminal story).
 //
 // Loading the CLI bundle takes ~300 ms. For the interactive audit we paint the
 // loading screen's first frame (the header, the section label, the first
@@ -59,7 +59,8 @@ export function splashRuns(w, h, unicode = true) {
 
 export function auditSplash(argv = process.argv.slice(2)) {
   const { stdin, stdout, stderr } = process;
-  if (argv[0] !== 'audit' || argv.some(arg => PLAIN_FLAGS.has(arg.split('=')[0]))) return;
+  // Only the terminal story paints this splash; the default audit is the Wrapped trailer, which draws its own first frame.
+  if (argv[0] !== 'audit' || !argv.some(arg => arg === '--terminal' || arg === '--overview') || argv.some(arg => PLAIN_FLAGS.has(arg.split('=')[0]))) return;
   if (!stdin.isTTY || !stdout.isTTY || process.env.SLOPIE_NO_SPLASH === '1') return;
   const w = stdout.columns || 80;
   const h = stdout.rows || 24;
