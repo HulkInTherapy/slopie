@@ -87,6 +87,8 @@ export interface AuditOverviewOptions {
   maxStoreBytes?: number;
   /** Consumer terminal pipeline; legacy pilot/classify remains separately consent bound. */
   launch?:boolean;
+  /** Include provisional, date-scoped token and cost counters for the Wrapped trailer. */
+  wrappedProgress?: boolean;
   /** Developer preparation only: no network/corpus dispatch. */
   launchPrepareOnly?:boolean;
   derivedCacheDir?:string;
