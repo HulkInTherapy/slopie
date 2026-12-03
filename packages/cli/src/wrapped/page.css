@@ -2,8 +2,8 @@
   --bg: #0a0a0c; --fg: #f2f0ff; --mute: #8b87a8; --dim: #5d5a73; --acc: #7c7cff; --lav: #b7b5ff; --mid: #5b5bd6; --lo: #2b2a5e;
   --surf: #16151d; --line: #24222e;
   --m: max(6vw, 22px);
-  --top: calc(72px + 3vh);
-  --bot: calc(64px + 3vh);
+  --top: calc(84px + 2vh);
+  --bot: calc(84px + 2vh);
   --kick: 14px;
   --h: clamp(34px, min(4.4vw, 7.4vh), 72px);
   --body: clamp(17px, min(1.4vw, 2.5vh), 20px);
@@ -35,19 +35,19 @@ button:focus-visible, [contenteditable]:focus-visible { outline: 2px solid var(-
 #bars i { flex: 1; height: 3px; border-radius: 3px; background: rgba(242, 240, 255, .14); overflow: hidden; }
 #bars i b { display: block; height: 100%; background: var(--fg); transform-origin: 0 50%; transform: scaleX(0); will-change: transform; }
 #top { position: fixed; z-index: 5; top: 36px; left: var(--m); right: var(--m); display: flex; align-items: center; justify-content: space-between; height: 28px; }
-#brand { white-space: nowrap; font-size: 14px; color: var(--mute); letter-spacing: .01em; }
+#brand { white-space: nowrap; font-size: 15px; color: var(--mute); letter-spacing: .01em; }
 #brand b { color: var(--fg); font-weight: 600; }
 #ctl { display: flex; align-items: center; gap: 4px; }
-#ctl button { white-space: nowrap; height: 28px; min-width: 28px; padding: 0 8px; border-radius: 8px; color: var(--mute); font-size: 14px; transition: color .2s, background .2s; }
+#ctl button { white-space: nowrap; height: 32px; min-width: 28px; padding: 0 10px; border-radius: 8px; color: #b3b0cc; font-size: 15px; transition: color .2s, background .2s; }
 #ctl button:hover { color: var(--fg); background: var(--surf); }
 .mascot { position: relative; width: 26px; height: 22px; margin-left: 6px; border-radius: 9px 9px 7px 7px; background: var(--acc); flex: none; }
 .mascot::before, .mascot::after { content: ""; position: absolute; top: 8px; width: 4px; height: 6px; border-radius: 2px; background: var(--bg); animation: blink 5.5s infinite; }
 .mascot::before { left: 7px; } .mascot::after { right: 7px; }
 @keyframes blink { 0%, 94%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.15); } }
-#foot { position: fixed; z-index: 5; bottom: 22px; left: var(--m); right: var(--m); display: flex; justify-content: space-between; align-items: center; font-size: 14px; color: var(--dim); pointer-events: none; }
+#foot { position: fixed; z-index: 5; bottom: 20px; left: var(--m); right: var(--m); display: flex; justify-content: space-between; align-items: center; font-size: 15px; color: #a19db8; pointer-events: none; }
 #foot > * { pointer-events: auto; }
-#save { color: var(--mute); padding: 6px 0; transition: color .2s, opacity .3s; }
-#save:hover { color: var(--fg); }
+#save { color: var(--fg); background: var(--surf); border: 1px solid #2c2a39; height: 38px; padding: 0 16px; border-radius: 999px; font-size: 15px; transition: background .2s, border-color .2s; }
+#save:hover { background: #22212c; border-color: #3d3a50; }
 #save[hidden] { display: inline; visibility: hidden; }
 #toast { position: fixed; z-index: 9; left: 50%; bottom: 72px; transform: translate(-50%, 12px); opacity: 0; background: var(--fg); color: var(--bg);
   font-size: 15px; font-weight: 500; padding: 10px 16px; border-radius: 999px; transition: opacity .3s, transform .4s var(--ease); pointer-events: none; }
@@ -57,7 +57,7 @@ button:focus-visible, [contenteditable]:focus-visible { outline: 2px solid var(-
 
 /* ── slides ─────────────────────────────────────────────────────────── */
 #stage { position: fixed; inset: 0; }
-.slide { position: absolute; inset: 0; overflow: hidden; padding: var(--top) var(--m) var(--bot); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+.slide { position: absolute; inset: 0; overflow: hidden; align-content: center; padding: var(--top) var(--m) var(--bot); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
   column-gap: 6vw; align-items: center; visibility: hidden; }
 .slide.on { visibility: visible; }
 .copy { min-width: 0; max-width: 100%; display: flex; flex-direction: column; align-items: flex-start; }

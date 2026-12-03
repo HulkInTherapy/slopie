@@ -65,7 +65,7 @@
   function multiple() {
     var p = planOf(me.plan);
     if (!p || p[2] <= 0 || !D.bill) return null;
-    return D.bill.usd / (p[2] * D.bill.activeMonths);
+    return D.bill.exact / (p[2] * D.bill.activeMonths);
   }
   function multText(m) { return m >= 10 ? int(m) : (Math.round(m * 10) / 10).toString(); }
   function roast(m) {
@@ -125,6 +125,7 @@
     var play = el('button', 'play r'); add(play, el('span', '', 'Play'), el('i'));
     play.addEventListener('click', function (e) { e.stopPropagation(); go(1); });
     add(copy, kick('your year with coding agents'), headline('', D.label === 'all time' ? 'All time, ' : D.label + ', ', 'wrapped.'), b, play);
+    if (D.range) add(copy, el('p', 'note r', 'covers ' + D.range + ', the dates you asked for.'));
     if (D.logsStart) add(copy, el('p', 'note r', 'your logs start ' + day(D.logsStart) + '. Claude Code deletes transcripts after 30 days unless cleanupPeriodDays is set in ~/.claude/settings.json.'));
     var byMonth = new Array(12).fill(0);
     D.calendar.counts.forEach(function (c, i) { byMonth[Number(dateAt(i).slice(5, 7)) - 1] += c; });
@@ -155,7 +156,7 @@
 
   if (D.bill) slide('bill', function (copy, vis) {
     add(copy, kick('the bill'), headline('', 'Priced like the ', 'API', ' would bill it.'), hero(D.bill.usd, usd),
-      body(['at list prices, across ', { b: D.bill.activeMonths + ' ' + plural(D.bill.activeMonths, 'month') }, ' of 2026. what did you actually pay?']));
+      body(['at list prices, across ', { b: D.bill.activeMonths + ' active ' + plural(D.bill.activeMonths, 'month') }, (D.year ? ' in ' + D.year : '') + '. what did you actually pay?']));
     var pk = el('div', 'picker r'); pk.style.setProperty('--i', '3');
     var chips = el('div', 'chips'), res = el('div', 'mult');
     function render() {
@@ -163,7 +164,7 @@
       res.textContent = '';
       var m = multiple(), p = planOf(me.plan);
       if (m !== null) {
-        var x = el('div', 'x', multText(m) + '×'); x.appendChild(el('small', '', 'your money’s worth'));
+        var x = el('div', 'x', '≈' + multText(m) + '×'); x.appendChild(el('small', '', 'over ' + D.bill.activeMonths + ' active ' + plural(D.bill.activeMonths, 'month')));
         add(res, x, el('p', '', roast(m)));
       } else if (p && p[0] === 'api') add(res, el('div', 'x', '1×'), el('p', '', roast(null)));
       else add(res, el('p', 'wait', p && p[0] === 'skip' ? 'fair. the number speaks for itself.' : 'pick one. it stays on this machine.'));
@@ -182,7 +183,7 @@
   slide('days', function (copy, vis) {
     var b = ['longest streak: ', { b: D.calendar.streak + ' ' + plural(D.calendar.streak, 'day') + ' in a row' }, '.'];
     if (D.calendar.busiest) b.push(' busiest: ' + day(D.calendar.busiest.day) + ', ' + int(D.calendar.busiest.prompts) + ' prompts.');
-    add(copy, kick('showed up'), headline('', 'Days you ', 'showed up', '.'), hero(D.calendar.activeDays, int, D.year ? ' / ' + D.calendar.counts.length : ''), body(b));
+    add(copy, kick('showed up'), headline('', 'Days you ', 'showed up', '.'), hero(D.calendar.activeDays, int, D.year && !D.range ? ' / ' + D.calendar.counts.length : ''), body(b));
     var cal = el('div', 'cal r'); cal.style.setProperty('--i', '3');
     bands().forEach(function (bd, bi) {
       var m = el('div', 'months mono'); bd.months.forEach(function (x) { m.appendChild(el('span', '', x)); });
@@ -195,11 +196,12 @@
       });
       add(cal, add(el('div'), m, g));
     });
+    if (D.calendar.span !== 'year') cal.appendChild(el('p', 'cap', 'the calendar shows the last 53 weeks; the counts cover everything scanned.'));
     vis.appendChild(cal);
   }, { card: function (c) { drawCalendar(c); } });
 
   var C = D.clock;
-  slide('clock', function (copy, vis) {
+  if (C) slide('clock', function (copy, vis) {
     var owl = C.persona === 'night owl' && C.lateNightPct !== null;
     add(copy, kick('your clock'), headline('', 'You’re ' + (C.persona === 'early bird' ? 'an ' : 'a '), C.persona, '.'),
       owl ? hero(Math.round(C.lateNightPct), function (v) { return Math.round(v) + '%'; }) : hero(C.peakHour === null ? 0 : C.peakHour, function (v) { return hr(Math.round(v)); }),
@@ -306,7 +308,11 @@
       w.appendChild(row);
     });
     vis.appendChild(w);
-  }, { card: function (c) { drawWords(c); } });
+  }, { card: function (c) { drawWords(c); }, cardText: function () {
+    // The image never carries a typed phrase: counts and fixed labels only.
+    var T = D.talk, n = T.phrase ? T.phraseCount : (T.petCount || T.nudgeCount);
+    return { kick: '// how you talk', hl: T.phrase ? 'Your catchphrase, on repeat.' : 'You have a type.', hero: '\u00d7' + int(n), body: 'one phrase, typed ' + int(n) + ' times. the words stay on my machine.' };
+  } });
 
   if (D.priciest) slide('priciest', function (copy, vis) {
     var P = D.priciest;
@@ -612,7 +618,7 @@
   function displayName() { return me.name && me.name !== 'you' ? me.name : ''; }
   function heroLine(m) {
     var t = D.bill ? usd(D.bill.usd) + ' at API prices' : int(D.totals.prompts) + ' prompts';
-    return m !== null && m >= 1.5 ? t + ' · ' + multText(m) + '× my plan' : t;
+    return m !== null && m >= 1.5 ? t + ' · ≈' + multText(m) + '× my plan' : t;
   }
   /** The year as a week grid, `cell` px squares; returns the y below it. Month initials underneath when `labels`. */
   function calStrip(ctx, x, y, w, labels) {
@@ -666,7 +672,7 @@
     y += 92;
     var cw = (mw - 48) / 2;
     stat(ctx, 'tokens', D.tokens.short, null, x, y, cw, 150);
-    if (D.bill) stat(ctx, 'at api prices', usd(D.bill.usd), m !== null && m >= 1.5 ? multText(m) + '× my plan' : null, x + cw + 48, y, cw, 150);
+    if (D.bill) stat(ctx, 'at api prices', usd(D.bill.usd), m !== null && m >= 1.5 ? '≈' + multText(m) + '× my plan' : null, x + cw + 48, y, cw, 150);
     else stat(ctx, 'days', int(D.calendar.activeDays), null, x + cw + 48, y, cw, 150);
     pillAt(ctx, tier.name, x, y + 196, 30);
     y += 340;
@@ -689,7 +695,7 @@
     if (D.bill) {
       ctx.font = F(400, 24, true); ctx.fillStyle = INK.dim; ctx.fillText('at api prices', rx, 494);
       var s2 = fit(ctx, usd(D.bill.usd), rw, 76, 650, -.04); big(ctx, usd(D.bill.usd), rx, 494 + s2 * 1.0, s2, 650, INK.fg, -.04);
-      if (m !== null && m >= 1.5) { ctx.font = F(500, 26, false); ctx.fillStyle = INK.lav; ctx.fillText(multText(m) + '× my plan', rx, 494 + s2 + 40); }
+      if (m !== null && m >= 1.5) { ctx.font = F(500, 26, false); ctx.fillStyle = INK.lav; ctx.fillText('≈' + multText(m) + '× my plan', rx, 494 + s2 + 40); }
     }
     calStrip(ctx, rx, 650, rw, 16);
     footer(ctx, x, 840, W, 24);
@@ -706,7 +712,8 @@
     var W = 1080, H = 1920, b = base(W, H), ctx = b.ctx, x = 96, mw = W - 192, sec = s.sec;
     brand(ctx, x, 140, 34, W);
     var y = 290;
-    var k = sec.querySelector('.kick'), h = sec.querySelector('.hl'), hero2 = sec.querySelector('.hero'), bd = sec.querySelector('.copy .body');
+    var ct = s.o.cardText ? s.o.cardText() : null, q = function (sel, key) { if (ct) return ct[key] ? { textContent: ct[key] } : null; return sec.querySelector(sel); };
+    var k = q('.kick', 'kick'), h = q('.hl', 'hl'), hero2 = q('.hero', 'hero'), bd = q('.copy .body', 'body');
     if (k) y = text(ctx, k.textContent, x, y, mw, 34, 400, INK.acc, { lines: 1, mono: true }) + 36;
     if (h) y = text(ctx, h.textContent, x, y, mw, 84, 600, INK.fg, { lines: 3, lh: 1.04, track: -3 }) + 30;
     if (hero2) { ctx.font = F(650, 230, false); ctx.letterSpacing = '-12px'; var ht = hero2.textContent; var px = 230; while (ctx.measureText(ht).width > mw && px > 80) { px -= 10; ctx.font = F(650, px, false); } ctx.fillStyle = INK.fg; ctx.fillText(ht, x - 8, y + px * .86); ctx.letterSpacing = '0px'; y += px * .98 + 26; }
@@ -730,14 +737,14 @@
   }
   function drawPlan(c) {
     var ctx = c.ctx, rows = PLANS.filter(function (p) { return p[2] > 0; }), rh = 104, max = 0;
-    rows.forEach(function (p) { max = Math.max(max, D.bill.usd / (p[2] * D.bill.activeMonths)); });
-    ctx.font = F(400, 30, true); ctx.fillStyle = INK.dim; ctx.fillText('your money\u2019s worth, by plan', c.x, c.y);
+    rows.forEach(function (p) { max = Math.max(max, D.bill.exact / (p[2] * D.bill.activeMonths)); });
+    ctx.font = F(400, 30, true); ctx.fillStyle = INK.dim; ctx.fillText('money\u2019s worth by plan, over ' + D.bill.activeMonths + ' active ' + plural(D.bill.activeMonths, 'month'), c.x, c.y);
     rows.forEach(function (p, i) {
-      var y = c.y + 40 + i * (rh + 16), m = D.bill.usd / (p[2] * D.bill.activeMonths), sel = p[0] === me.plan;
+      var y = c.y + 40 + i * (rh + 16), m = D.bill.exact / (p[2] * D.bill.activeMonths), sel = p[0] === me.plan;
       ctx.fillStyle = INK.surf; rr(ctx, c.x, y, c.w, rh, 26);
       ctx.fillStyle = sel ? INK.acc : INK.lo; rr(ctx, c.x, y, Math.max(60, m / max * c.w), rh, 26);
       ctx.font = F(500, 38, false); ctx.fillStyle = INK.fg; ctx.fillText(p[1], c.x + 32, y + rh / 2 + 13);
-      ctx.font = F(600, 40, false); ctx.textAlign = 'right'; ctx.fillText(multText(m) + '\u00d7', c.x + c.w - 32, y + rh / 2 + 14); ctx.textAlign = 'left';
+      ctx.font = F(600, 40, false); ctx.textAlign = 'right'; ctx.fillText('\u2248' + multText(m) + '\u00d7', c.x + c.w - 32, y + rh / 2 + 14); ctx.textAlign = 'left';
     });
   }
   function calBands(ctx, x, y, w) {
@@ -781,14 +788,18 @@
       ctx.font = F(400, 32, false); ctx.fillStyle = INK.mute; ctx.fillText(x[1], bx, c.y + c.h - bh - 16);
     });
   }
+  /** Counts with fixed labels only: no catchphrase, pet name or nudge word ever reaches an image. */
   function drawWords(c) {
-    var T = D.talk, rows = T.phrase ? [[T.phrase, T.phraseCount]].concat(T.runnersUp.map(function (r) { return [r.phrase, r.count]; })) : [[T.petName || T.nudge, T.petCount || T.nudgeCount]];
+    var T = D.talk, rows = [];
+    if (T.phrase) rows.push(['your catchphrase', T.phraseCount]);
+    if (T.petName) rows.push(['your pet name for the agent', T.petCount]);
+    if (T.nudge) rows.push(['one-word nudges to keep going', T.nudgeCount]);
     var y = c.y;
-    rows.slice(0, 3).forEach(function (r, i) {
-      var px = [88, 60, 46][i];
-      var yy = text(c.ctx, '“' + r[0] + '”', c.x, y, c.w - 180, px, 600, [INK.fg, INK.mute, INK.dim][i], { lines: 1 });
-      c.ctx.font = F(400, 34, true); c.ctx.fillStyle = INK.mute; c.ctx.textAlign = 'right'; c.ctx.fillText('×' + int(r[1]), c.x + c.w, yy - px * .3); c.ctx.textAlign = 'left';
-      y = yy + 40;
+    rows.forEach(function (r, i) {
+      c.ctx.fillStyle = INK.surf; rr(c.ctx, c.x, y, c.w, 120, 28);
+      c.ctx.font = F(500, 36, false); c.ctx.fillStyle = i ? INK.mute : INK.fg; c.ctx.fillText(r[0], c.x + 36, y + 72);
+      c.ctx.font = F(600, 48, false); c.ctx.fillStyle = i ? INK.lav : INK.acc; c.ctx.textAlign = 'right'; c.ctx.fillText('\u00d7' + int(r[1]), c.x + c.w - 36, y + 76); c.ctx.textAlign = 'left';
+      y += 140;
     });
   }
   function drawRedacted(c) {

@@ -2,6 +2,7 @@ import process from 'node:process';
 import { Command, Option } from 'commander';
 import { fail, print, printJson, themeFrom, type GlobalOptions } from './output.js';
 import { runAudit } from './commands/audit.js';
+import { bareArgv } from './bare.js';
 import { runDoctor } from './commands/doctor.js';
 import { runIgnore } from './commands/ignore.js';
 import { runSetup, SETUP_CLIENTS } from './commands/setup.js';
@@ -131,6 +132,9 @@ also brings the session records (~/.slopie/records) current in the background.`)
       .option('--harness <list>', 'only these sources: claude,codex,pi,opencode,cursor,gemini,copilot,antigravity')
       .option('--project <path>', 'only this project')
       .option('--timezone <zone>', 'calendar timezone (default: this machine)')
+      .option('--since <when>', 'only on or after this date (within the year)')
+      .option('--until <when>', 'only on or before this date (within the year)')
+      .option('--online', 'opt in: let a free hosted model polish the terminal story (runs the terminal route)')
       .option('--no-motion', 'no animation in the terminal'),
   ).addHelpText('after', `
 example:
@@ -393,11 +397,10 @@ example:
   });
 
   const globalsOnly = argv.slice(2).every((a) => GLOBAL_ONLY.test(a));
-  if ((argv.length <= 2 || globalsOnly) && !argv.includes('--json') && process.stdin.isTTY && process.stdout.isTTY) {
-    // `npx slopie`: the Wrapped.
-    const opts: Record<string, unknown> = {color: !argv.includes('--no-color'), ascii: argv.includes('--ascii')};
-    const o = globals(program, program, opts);
-    void run(() => wrapped(o, opts, false), o);
+  // `npx slopie` on a terminal: the Wrapped, with every flag parsed by the `wrapped` command.
+  const bare = bareArgv(argv, Boolean(process.stdin.isTTY && process.stdout.isTTY));
+  if (bare) {
+    program.parseAsync(bare).catch((err: unknown) => fail(err, {}));
     return;
   }
   if (argv.length <= 2 || globalsOnly) {

@@ -41,7 +41,7 @@ Keys: `←`/`→` move, `space` pauses (or hold), `1`–`4` answer the quiz. On 
 | `slopie wrapped --no-open` | write the page without opening a browser |
 | `slopie audit --terminal` | the terminal story instead (also the fallback over SSH or with no display) |
 | `slopie audit --plain` · `--json` | text and the raw numbers, unchanged, for scripts |
-| `slopie wrapped --json` | the page's data (no quotes, no project names) |
+| `slopie wrapped --json` | the page's data: counts and labels only (project names with `--private`) |
 
 The year is the calendar year in your timezone. If your logs start later than January 1 (Claude Code deletes transcripts after 30 days unless `cleanupPeriodDays` is set), the page says when they start. It takes about 20 seconds the first time on a large history, then a few seconds.
 

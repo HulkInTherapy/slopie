@@ -113,40 +113,66 @@ export function trailerFrame(state: TrailerState, t: number, w: number, h: numbe
 }
 
 export interface TrailerRun {
-  /** Called once the scan is done; returns the reel's facts (and writes the page). */
+  /** The scan counter. */
   setScanned(n: number): void;
+  /** Play the reel once the scan is done. */
   play(facts: TrailerFacts): Promise<'done' | 'skipped' | 'cancelled'>;
+  /** Restore the terminal (idempotent). */
   stop(): void;
+  /** True once Ctrl-C, q, SIGINT or SIGTERM cancelled the run. */
+  cancelled(): boolean;
 }
 
-/** Interactive runtime: alternate screen, 30 fps, any key skips, Ctrl-C cancels. */
-export function startTrailer(o: {color?: boolean; ascii?: boolean; motion?: boolean; label?: string; onCancel: () => void}): TrailerRun {
-  const out = process.stdout, input = process.stdin;
+type Out = Pick<NodeJS.WriteStream, 'write' | 'on' | 'off'> & {columns?: number; rows?: number};
+type In = Pick<NodeJS.ReadStream, 'on' | 'off' | 'resume' | 'pause'> & {setRawMode?: (mode: boolean) => unknown; isTTY?: boolean};
+
+export const RESTORE = '\x1b[0m\x1b[?25h\x1b[?1049l';
+
+/**
+ * Interactive runtime: alternate screen, 30 fps, any key skips; Ctrl-C (anywhere in an input chunk), q,
+ * SIGINT and SIGTERM cancel. One cleanup path for every exit — cancel, error, signal, normal end and
+ * process exit — shows the cursor, leaves the alternate screen and turns raw mode off.
+ */
+export function startTrailer(o: {color?: boolean; ascii?: boolean; motion?: boolean; label?: string; onCancel: () => void; out?: Out; input?: In; proc?: Pick<NodeJS.Process, 'once' | 'off'>}): TrailerRun {
+  const out: Out = o.out ?? process.stdout, input: In = o.input ?? process.stdin, proc = o.proc ?? process;
   const caps = detectCaps(process.env, {color: o.color, motion: o.motion, ascii: o.ascii});
   const renderer = new CellRenderer(caps.color);
   const state: TrailerState = {scanned: 0, facts: null, unicode: caps.unicode, ...(o.label ? {label: o.label} : {})};
   const t0 = Date.now();
-  let reelStart = 0, skipped = false, finished: ((r: 'done' | 'skipped' | 'cancelled') => void) | null = null, stopped = false;
+  let reelStart = 0, skipped = false, finished: ((r: 'done' | 'skipped' | 'cancelled') => void) | null = null, stopped = false, wasCancelled = false;
   (globalThis as {__slopieSplash?: {handOff(): void}}).__slopieSplash?.handOff();
   out.write('\x1b[?1049h\x1b[?25l\x1b[H\x1b[2J');
   try { input.setRawMode?.(true); } catch { /* not a tty */ }
   input.resume();
-  const onKey = (buf: Buffer) => {
+  const cancel = () => {
+    if (wasCancelled) return;
+    wasCancelled = true;
+    try { o.onCancel(); } catch { /* the session may already be gone */ }
+    finish('cancelled');
+  };
+  const onKey = (buf: Buffer | string) => {
     const s = buf.toString();
-    if (s === '\x03' || s === 'q') { o.onCancel(); finish('cancelled'); return; }
+    if (s.includes('\x03') || s.includes('\x04') || s === 'q' || s === 'Q') { cancel(); return; }
     skipped = true;
     if (state.facts) reelStart = Date.now() - BEATS.done;
   };
+  const onSignal = () => cancel();
   input.on('data', onKey);
+  proc.once('SIGINT', onSignal);
+  proc.once('SIGTERM', onSignal);
   const draw = () => {
     if (stopped) return;
-    const w = out.columns || 80, h = out.rows || 24;
-    const now = Date.now();
-    const t = state.facts ? now - reelStart : 0;
-    const shown = state.facts && t < 0 ? {...state, facts: null} : state;
-    const frame = renderer.frame(trailerFrame(shown, caps.motion ? t : Math.max(t, BEATS.done), w, h, now - t0));
-    if (frame) out.write(frame);
-    if (state.facts && t >= BEATS.end) finish(skipped ? 'skipped' : 'done');
+    try {
+      const w = out.columns || 80, h = out.rows || 24;
+      const now = Date.now();
+      const t = state.facts ? now - reelStart : 0;
+      const shown = state.facts && t < 0 ? {...state, facts: null} : state;
+      const frame = renderer.frame(trailerFrame(shown, caps.motion ? t : Math.max(t, BEATS.done), w, h, now - t0));
+      if (frame) out.write(frame);
+      if (state.facts && t >= BEATS.end) finish(skipped ? 'skipped' : 'done');
+    } catch {
+      finish('done'); // a drawing error never leaves the terminal in raw mode
+    }
   };
   const timer = setInterval(draw, 33);
   const onResize = () => renderer.invalidate();
@@ -157,16 +183,19 @@ export function startTrailer(o: {color?: boolean; ascii?: boolean; motion?: bool
     clearInterval(timer);
     input.off('data', onKey);
     out.off('resize', onResize);
+    proc.off('SIGINT', onSignal);
+    proc.off('SIGTERM', onSignal);
+    proc.off('exit', restore);
     try { input.setRawMode?.(false); } catch { /* ignore */ }
-    input.pause();
-    out.write('\x1b[0m\x1b[?25h\x1b[?1049l');
+    try { input.pause(); } catch { /* ignore */ }
+    try { out.write(RESTORE); } catch { /* closed */ }
   }
   function finish(r: 'done' | 'skipped' | 'cancelled'): void {
     restore();
     const f = finished; finished = null;
     f?.(r);
   }
-  process.once('exit', restore);
+  proc.once('exit', restore);
   return {
     setScanned(n) { state.scanned = n; },
     play(facts) {
@@ -174,8 +203,9 @@ export function startTrailer(o: {color?: boolean; ascii?: boolean; motion?: bool
       const wait = Math.max(0, MIN_SCAN_MS - (Date.now() - t0));
       reelStart = Date.now() + wait;
       if (skipped || !caps.motion) reelStart = Date.now() - BEATS.done;
-      return new Promise(resolve => { if (stopped) resolve('cancelled'); else finished = resolve; });
+      return new Promise(resolve => { if (stopped) resolve(wasCancelled ? 'cancelled' : 'done'); else finished = resolve; });
     },
-    stop() { finish('cancelled'); },
+    stop() { finish(wasCancelled ? 'cancelled' : 'done'); },
+    cancelled: () => wasCancelled,
   };
 }

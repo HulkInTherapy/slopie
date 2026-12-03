@@ -49,7 +49,7 @@ describe('Wrapped view-model', () => {
     const pub = [...d.facts, postText(d, 31), postText(d, null)].join(' ');
     for (const p of d.projects?.top ?? []) expect(pub).not.toContain(p.name);
     if (d.priciest?.quote) expect(pub).not.toContain(d.priciest.quote);
-    expect(postText(d, 31)).toMatch(/^my 2026 with coding agents: [\d.]+[kmb]? tokens, \$[\d,]+ at api prices \(31× my plan\)\. apparently i'm .+\. npx slopie$/);
+    expect(postText(d, 31)).toMatch(/^my 2026 with coding agents: [\d.]+[kmb]? tokens, \$[\d,]+ at api prices \(≈31× my plan\)\. apparently i'm .+\. npx slopie$/);
     expect(postText(d, 1.1)).not.toContain('my plan');
   });
 

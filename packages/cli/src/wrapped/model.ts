@@ -8,6 +8,7 @@
 import type {AuditSnapshot} from '../../../core/src/analytics/contracts.js';
 import type {AuditStory, StoryCard} from '../../../core/src/analytics/story-contracts.js';
 import {modelName} from '../audit-ui/format.js';
+import {zonedYearStart} from './window.js';
 
 export const WRAPPED_VERSION = 1;
 
@@ -52,6 +53,8 @@ export interface WrappedData {
   /** "2026", or "all time" for --all. */
   label: string;
   year: number | null;
+  /** The scanned dates when they are not the whole calendar year (e.g. "Mar 3 – Jun 30"), else null. */
+  range: string | null;
   name: string;
   generatedAt: string;
   /** Set when the window opens before the first log line (the year started before the logs did). */
@@ -60,10 +63,13 @@ export interface WrappedData {
   tokens: {value: number; short: string; novels: number; tier: number};
   tiers: readonly {name: string; min: number; minShort: string}[];
   tierLine: string;
-  bill: {usd: number; activeMonths: number; monthly: {month: string; usd: number}[]} | null;
-  calendar: {start: string; counts: number[]; activeDays: number; streak: number; busiest: {day: string; prompts: number} | null};
+  /** `usd` is rounded for display; `exact` keeps the cents for the plan multiple. */
+  bill: {usd: number; exact: number; activeMonths: number; monthly: {month: string; usd: number}[]} | null;
+  /** `counts` is the drawn calendar: the year, or the last 53 weeks for a wider window (`span`). Active days, streak and busiest day cover every scanned date. */
+  calendar: {start: string; counts: number[]; span: 'year' | 'last 53 weeks'; activeDays: number; streak: number; busiest: {day: string; prompts: number} | null};
+  /** null when no prompt carries a time of day. */
   clock: {hours: number[]; peakHour: number | null; persona: 'night owl' | 'early bird' | 'day shift'; lateNightPct: number | null;
-    after10Pct: number; beforeNinePct: number; angriestHour: number | null; calmestHour: number | null};
+    after10Pct: number; beforeNinePct: number; angriestHour: number | null; calmestHour: number | null} | null;
   models: {options: string[]; answer: string; bars: {label: string; pct: number}[]} | null;
   eras: {first: string; last: string; segments: {label: string; months: number; from: string}[]} | null;
   manners: {fbombs: number; thanks: number; ratio: number | null; nemesis: string | null; softSpot: string | null} | null;
@@ -73,13 +79,13 @@ export interface WrappedData {
   projects: {top: {name: string; prompts: number}[]; total: number; gotAway: {name: string; idleDays: number; prompts: number} | null} | null;
   managing: {total: number; months: {month: string; n: number}[]; firstMonth: string | null; peakMonth: string | null; peak: number} | null;
   verdict: {id: FamilyId; name: string; tagline: string; blurb: string};
-  /** The three most surprising facts, safe for a public image (no names, no quotes). */
+  /** The three most surprising facts, safe for a public image: counts and fixed labels only, never anything typed. */
   facts: string[];
 }
 
 export interface WrappedOptions {
-  /** Calendar year the snapshot was scoped to, or null for --all. */
-  year: number | null;
+  /** Override the year read from the snapshot's scope (tests); by default the label always matches what was scanned. */
+  year?: number | null;
   name?: string | null;
   now?: Date;
 }
@@ -122,38 +128,66 @@ function isoDays(year: number): string[] {
   return out;
 }
 
+function spanDays(first: string, last: string): string[] {
+  const out: string[] = [];
+  for (let t = Date.parse(first + 'T00:00:00Z'), end = Date.parse(last + 'T00:00:00Z'); t <= end; t += 86_400_000) out.push(new Date(t).toISOString().slice(0, 10));
+  return out;
+}
+
 function longestRun(counts: readonly number[]): number {
   let best = 0, run = 0;
   for (const c of counts) { run = c > 0 ? run + 1 : 0; best = Math.max(best, run); }
   return best;
 }
 
-export function wrappedModel(snapshot: AuditSnapshot, o: WrappedOptions): WrappedData {
+/** The year and label a snapshot's scope actually covers. */
+export function scopeOf(snapshot: AuditSnapshot): {year: number | null; label: string; range: string | null; from: string | null; to: string | null} {
+  const zone = snapshot.scope.timezone || 'UTC';
+  const from = snapshot.scope.eventFrom ? localDay(snapshot.scope.eventFrom, zone) : null;
+  const to = snapshot.scope.asOf ? localDay(snapshot.scope.asOf, zone) : null;
+  if (!from && !to) return {year: null, label: 'all time', range: null, from: null, to: null};
+  if (from && to && from.slice(0, 4) === to.slice(0, 4)) {
+    const year = Number(from.slice(0, 4));
+    const full = Date.parse(snapshot.scope.eventFrom!) <= zonedYearStart(year, zone) && Date.parse(snapshot.scope.asOf!) >= zonedYearStart(year + 1, zone) - 1;
+    return {year, label: String(year), range: full ? null : `${dayLabel(from)} – ${dayLabel(to)}`, from, to};
+  }
+  const longDay = (d: string) => `${dayLabel(d)}, ${d.slice(0, 4)}`;
+  return {year: null, label: from && to ? `${longDay(from)} – ${longDay(to)}` : from ? `since ${longDay(from)}` : `until ${longDay(to!)}`, range: null, from, to};
+}
+
+export function wrappedModel(snapshot: AuditSnapshot, o: WrappedOptions = {}): WrappedData {
   const story = storyOf(snapshot);
   const card = (id: string) => story?.cards.find(c => c.id === id) ?? null;
-  const inYear = (d: string) => o.year === null || d.startsWith(`${o.year}-`);
+  const sc = o.year !== undefined ? {year: o.year, label: o.year === null ? 'all time' : String(o.year), range: null, from: null, to: null} : scopeOf(snapshot);
+  const year = sc.year;
+  const inScope = (d: string) => (year !== null ? d.startsWith(`${year}-`) : (!sc.from || d >= sc.from.slice(0, d.length)) && (!sc.to || d <= sc.to.slice(0, d.length)));
+  const inYear = inScope;
   const t = story?.totals;
 
-  // ── calendar: one count per day of the year (or of the whole span for --all)
-  const act = (snapshot.activity ?? []).filter(a => a && typeof a.date === 'string' && inYear(a.date));
+  // ── days: every scanned date counts; the drawn calendar is the year, or the last 53 weeks of a wider window
+  const act = (snapshot.activity ?? []).filter(a => a && typeof a.date === 'string' && inScope(a.date.slice(0, 10)));
   const byDay = new Map(act.map(a => [a.date.slice(0, 10), a.count]));
-  if (!byDay.size && story) for (const d of story.spend.daily) if (inYear(d.day) && d.prompts > 0) byDay.set(d.day, d.prompts);
+  if (!byDay.size && story) for (const d of story.spend.daily) if (inScope(d.day) && d.prompts > 0) byDay.set(d.day, d.prompts);
+  const sortedDays = [...byDay.keys()].sort();
   let days: string[];
-  if (o.year !== null) days = isoDays(o.year);
+  if (year !== null) days = isoDays(year);
   else {
-    const sorted = [...byDay.keys()].sort();
-    const first = sorted[0] ?? (o.now ?? new Date()).toISOString().slice(0, 10);
-    const lastYear = Number((sorted.at(-1) ?? first).slice(0, 4));
+    const first = sortedDays[0] ?? (o.now ?? new Date()).toISOString().slice(0, 10);
+    const lastYear = Number((sortedDays.at(-1) ?? first).slice(0, 4));
     days = [];
     for (let y = Number(first.slice(0, 4)); y <= lastYear; y++) days.push(...isoDays(y));
-    days = days.slice(Math.max(0, days.length - 371));
+    const lastIdx = sortedDays.length ? days.indexOf(sortedDays.at(-1)!) : days.length - 1;
+    days = days.slice(Math.max(0, lastIdx + 1 - 371), lastIdx + 1);
   }
   const counts = days.map(d => byDay.get(d) ?? 0);
-  const busiestIdx = counts.reduce((b, c, i) => (c > (counts[b] ?? 0) ? i : b), 0);
-  const activeDays = counts.filter(c => c > 0).length;
+  const activeDays = [...byDay.values()].filter(c => c > 0).length;
+  let busiest: {day: string; prompts: number} | null = null;
+  for (const [d, c] of byDay) if (c > 0 && (!busiest || c > busiest.prompts)) busiest = {day: d, prompts: c};
+  const allDays = sortedDays.length ? spanDays(sortedDays[0]!, sortedDays.at(-1)!) : [];
+  const streakAll = longestRun(allDays.map(d => byDay.get(d) ?? 0));
 
-  const firstDay = t?.firstAt ? localDay(t.firstAt, story?.timezone ?? snapshot.scope.timezone) : ([...byDay.keys()].sort()[0] ?? null);
-  const logsStart = o.year !== null && firstDay && firstDay > `${o.year}-01-07` ? firstDay : null;
+  const firstDay = t?.firstAt ? localDay(t.firstAt, story?.timezone ?? snapshot.scope.timezone) : (sortedDays[0] ?? null);
+  const logsStart = year !== null && firstDay && firstDay > (sc.from ?? `${year}-01-01`) && firstDay > `${year}-01-07` ? firstDay : null;
 
   // ── tokens and tier
   const tokens = t?.tokens ?? 0;
@@ -163,12 +197,13 @@ export function wrappedModel(snapshot: AuditSnapshot, o: WrappedOptions): Wrappe
   const spend = story?.spend;
   const monthly = (spend?.monthly ?? []).filter(m => inYear(m.month)).map(m => ({month: m.month, usd: Math.round(m.measuredUsd)}));
   const monthsActive = new Set([...(spend?.monthly ?? []).filter(m => inYear(m.month) && m.prompts > 0).map(m => m.month),
-    ...days.filter((d, i) => counts[i]! > 0).map(d => d.slice(0, 7))]).size;
-  const bill = spend && spend.measuredUsd > 0.5 ? {usd: Math.round(spend.measuredUsd), activeMonths: Math.max(1, monthsActive), monthly} : null;
+    ...sortedDays.filter(d => (byDay.get(d) ?? 0) > 0).map(d => d.slice(0, 7))]).size;
+  const bill = spend && spend.measuredUsd > 0.5 ? {usd: Math.round(spend.measuredUsd), exact: Math.round(spend.measuredUsd * 100) / 100, activeMonths: Math.max(1, monthsActive), monthly} : null;
 
   // ── clock
   const hours = [...(story?.rhythm.hours ?? new Array<number>(24).fill(0))];
-  const totalH = hours.reduce((a, b) => a + b, 0) || 1;
+  const datedPrompts = hours.reduce((a, b) => a + b, 0);
+  const totalH = datedPrompts || 1;
   const share = (hs: number[]) => Math.round(hs.reduce((a, h) => a + (hours[h] ?? 0), 0) / totalH * 100);
   const after10Pct = share([22, 23, 0, 1, 2, 3, 4]);
   const beforeNinePct = share([5, 6, 7, 8]);
@@ -239,13 +274,14 @@ export function wrappedModel(snapshot: AuditSnapshot, o: WrappedOptions): Wrappe
     peakMonth: peakM && peakM.n > 0 ? peakM.month : null, peak: peakM?.n ?? 0} : null;
 
   // ── verdict
-  const streak = Math.max(longestRun(counts), o.year === null ? (t?.longestStreakDays ?? 0) : 0);
+  const streak = Math.max(longestRun(counts), streakAll);
   const verdict = verdictOf(story, {after10Pct, beforeNinePct, activeDays, streak, fbombs, thanks, subs: subsTotal});
 
   const data: WrappedData = {
     v: WRAPPED_VERSION,
-    label: o.year === null ? 'all time' : String(o.year),
-    year: o.year,
+    label: sc.label,
+    year,
+    range: sc.range,
     name: cleanName(o.name),
     generatedAt: (o.now ?? new Date()).toISOString(),
     logsStart,
@@ -254,8 +290,8 @@ export function wrappedModel(snapshot: AuditSnapshot, o: WrappedOptions): Wrappe
     tiers: TIERS.map(x => ({name: x.name, min: x.min, minShort: x.min ? shortNumber(x.min) : '0'})),
     tierLine: TIERS[tier]!.line,
     bill,
-    calendar: {start: days[0] ?? '', counts, activeDays, streak, busiest: counts[busiestIdx] ? {day: days[busiestIdx]!, prompts: counts[busiestIdx]!} : null},
-    clock: {hours, peakHour: story?.rhythm.peakHour ?? null, persona, lateNightPct: late, after10Pct, beforeNinePct,
+    calendar: {start: days[0] ?? '', counts, span: year !== null ? 'year' : 'last 53 weeks', activeDays, streak, busiest},
+    clock: datedPrompts === 0 ? null : {hours, peakHour: story?.rhythm.peakHour ?? null, persona, lateNightPct: late, after10Pct, beforeNinePct,
       angriestHour: numOf(owl, 'angriest_hour') ?? numOf(owl, 'angriestHour'), calmestHour: numOf(owl, 'calmest_hour') ?? numOf(owl, 'calmestHour')},
     models, eras, manners, talk, priciest, projects, managing, verdict,
     facts: [],
@@ -300,7 +336,7 @@ function verdictOf(story: AuditStory | null, n: VerdictNumbers): WrappedData['ve
   } else if (id === 'middle_management') {
     const cont = card('continue_count');
     tagline = n.subs >= 30 ? `${int(n.subs)} subagents launched. you don't code anymore, you delegate.`
-      : cont ? `'${String(cont.numbers['word'] ?? 'continue')}' ×${int(Number(cont.numbers['count'] ?? 0))}. management in one word.`
+      : cont ? `${int(Number(cont.numbers['count'] ?? 0))} one-word nudges to keep going. management in one word.`
       : `${int(n.subs)} subagents launched. you manage now.`;
   } else if (id === 'jekyll_hyde') {
     const ms = story!.swearTimeline.filter(m => m.prompts >= 40);
@@ -333,9 +369,9 @@ function factsOf(d: WrappedData): string[] {
   else if (d.manners && d.manners.thanks > d.manners.fbombs * 2 && d.manners.thanks >= 10) out.push([70, `${int(d.manners.thanks)} thank-yous, ${int(d.manners.fbombs)} f-bombs`]);
   if (d.priciest && d.priciest.usd >= 5) out.push([85, `one prompt cost ${usd(d.priciest.usd)}`]);
   if (d.managing && d.managing.total >= 50) out.push([80, `${int(d.managing.total)} subagents launched`]);
-  if (d.clock.lateNightPct !== null && d.clock.lateNightPct >= 25) out.push([75, `${Math.round(d.clock.lateNightPct)}% of days ended after 1am`]);
+  if (d.clock && d.clock.lateNightPct !== null && d.clock.lateNightPct >= 25) out.push([75, `${Math.round(d.clock.lateNightPct)}% of days ended after 1am`]);
   if (d.calendar.streak >= 10) out.push([70, `a ${d.calendar.streak}-day streak`]);
-  if (d.talk?.nudge && d.talk.nudgeCount >= 20) out.push([65, `typed '${d.talk.nudge}' ${int(d.talk.nudgeCount)} times`]);
+  if (d.talk && d.talk.nudgeCount >= 20) out.push([65, `${int(d.talk.nudgeCount)} one-word nudges to keep going`]);
   if (d.calendar.activeDays > 0) out.push([50, `${d.calendar.activeDays} days at the keyboard`]);
   out.push([40, `${int(d.totals.prompts)} prompts`]);
   return out.sort((a, b) => b[0] - a[0]).slice(0, 3).map(([, s]) => s);
@@ -343,7 +379,7 @@ function factsOf(d: WrappedData): string[] {
 
 /** The pre-written post (lowercase voice). `multiple` comes from the plan the user picks on the page. */
 export function postText(d: WrappedData, multiple: number | null): string {
-  const parts = [`my ${d.label === 'all time' ? 'year' : d.label} with coding agents: ${d.tokens.short.toLowerCase()} tokens`];
-  if (d.bill) parts.push(`, ${usd(d.bill.usd)} at api prices${multiple && multiple >= 1.5 ? ` (${Math.round(multiple)}× my plan)` : ''}`);
+  const parts = [`my ${d.year === null ? 'year' : d.year} with coding agents: ${d.tokens.short.toLowerCase()} tokens`];
+  if (d.bill) parts.push(`, ${usd(d.bill.usd)} at api prices${multiple && multiple >= 1.5 ? ` (≈${Math.round(multiple)}× my plan)` : ''}`);
   return `${parts.join('')}. apparently i'm ${d.verdict.name.replace(/^The /, '').toLowerCase()}. npx slopie`;
 }
