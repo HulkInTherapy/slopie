@@ -250,6 +250,17 @@ export function safeQuote(text: string, maxLength = 90): string | null {
   return (space > 0 ? cut.slice(0, space) : cut) + '…';
 }
 
+/** A first-line excerpt for the opening and closing prompt slots. */
+export function quoteExcerpt(text: string): string | null {
+  const cleaned = text.replace(PLACEHOLDER, '');
+  const line = cleaned.split(/\r\n?|[\n\u2028\u2029]/).find(part => part.trim());
+  if (!line || SENSITIVE.test(cleaned.replace(/\s+/g, ' ')) || SECRETISH.test(cleaned) || cleaned.includes('‹redacted:')) return null;
+  const excerpt = maskLine(line.replace(/\s+/g, ' ').trim());
+  if (excerpt.length <= 140) return excerpt;
+  const end = excerpt[139] === ' ' ? 139 : excerpt.lastIndexOf(' ', 138);
+  return (end >= 0 ? excerpt.slice(0, end) : '') + '…';
+}
+
 /** Masks swears in a short typed line for display (no other filtering). */
 export function maskLine(text: string): string {
   return text.replace(/[A-Za-z']+/g, w => { const l = w.toLowerCase(); return isSwearWord(l) || isSlur(l) ? mask(w) : w; });

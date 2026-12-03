@@ -9,7 +9,7 @@ import {profanityHits} from './profanity.js';
 import {languageLines, namedModels} from './language-feedback.js';
 import {focusLabels} from './project-focus.js';
 import {normalizedLine} from './findings.js';
-import {featurize, safeQuote, topicWords, vocabularyWords, type PromptFeatures} from './story-lexicon.js';
+import {featurize, quoteExcerpt, safeQuote, topicWords, vocabularyWords, type PromptFeatures} from './story-lexicon.js';
 
 /** Tools that start a subagent. */
 export const AGENT_TOOLS = new Set(['Task', 'Agent', 'spawn_agent', 'spawn_agents', 'TaskCreate']);
@@ -38,7 +38,7 @@ export interface StoryTextFacts {
 }
 
 interface PromptLike {key: string; at: number | null; text: string; kind: string; reason: string | null; project: string | null;
-  before: string | null; after: string | null; f?: PromptFeatures; lex?: AuditPromptLex; q?: string; t?: TurnStats; w?: string[]; tw?: string[]}
+  before: string | null; after: string | null; f?: PromptFeatures; lex?: AuditPromptLex; q?: string; excerpt?: string; t?: TurnStats; w?: string[]; tw?: string[]}
 
 export function promptLex(text: string, models: Iterable<string>): AuditPromptLex | undefined {
   const lex: {-readonly [K in keyof AuditPromptLex]: AuditPromptLex[K]} = {};
@@ -86,11 +86,12 @@ export function deriveStory(prompts: PromptLike[], events: TurnEvent[], interrup
   // Quote candidates only for the fixed slots: first prompt, last words per project,
   // the costliest turns (by a token-weight proxy) and the biggest subagent launches.
   const weight = new Map<PromptLike, number>();
-  const slots = new Set<PromptLike>();
-  if (human.length) slots.add(human[0]!);
+  const excerptSlots = new Set<PromptLike>([human[0]!]);
   const byProject = new Map<string, PromptLike[]>();
   for (const p of human) { const k = p.project ?? ''; const list = byProject.get(k) ?? []; list.push(p); byProject.set(k, list); }
-  for (const list of byProject.values()) for (const p of list.slice(-QUOTE_LAST_PER_PROJECT)) slots.add(p);
+  for (const list of byProject.values()) for (const p of list.slice(-QUOTE_LAST_PER_PROJECT)) excerptSlots.add(p);
+  for (const p of excerptSlots) { if (!p.text) continue; const excerpt = quoteExcerpt(p.text); if (excerpt) p.excerpt = excerpt; }
+  const slots = new Set(excerptSlots);
   turnWeights(human, events, weight);
   for (const p of [...human].sort((a, b) => (weight.get(b) ?? 0) - (weight.get(a) ?? 0)).slice(0, QUOTE_TOP)) slots.add(p);
   for (const p of human.filter(p => (p.t?.sa ?? 0) > 0).sort((a, b) => b.t!.sa - a.t!.sa).slice(0, QUOTE_SUBAGENT_TOP)) slots.add(p);

@@ -313,8 +313,7 @@ function gotAway(c: DetectorContext): Draft | null {
   const [p, rs] = cands.reduce((a, b) => (b[1].length > a[1].length ? b : a));
   const idle = (last - rs.at(-1)!.ts) / 86_400_000;
   const days = new Set(rs.map(r => r.day)).size;
-  let q: string | null = null;
-  for (let i = rs.length - 1; i >= 0 && !q; i--) q = shorten(rs[i]!.q, 70);
+  const q = rs.at(-1)!.excerpt ?? null;
   const support = `${rs.length} prompts over ${days} days, then nothing for ${idle.toFixed(0)} days.` + (q ? ` Your last words to it: “${q}”` : '');
   return {
     id: 'one_that_got_away', kind: 'project', section: 'projects', wow: 80,

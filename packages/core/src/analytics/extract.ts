@@ -20,16 +20,17 @@ import {hasExclusionMarker} from '../markers.js';
 import {clean} from './source.js';
 import type {AuditHarness, AuditPromptLex} from './contracts.js';
 import {deriveStory, promptLex, isAgentTool, usageWeight, type StoryTextFacts, type TurnEvent, type TurnStats} from './story-extract.js';
-import {featurize, safeQuote, topicWords, vocabularyWords, type PromptFeatures} from './story-lexicon.js';
+import {featurize, quoteExcerpt, safeQuote, topicWords, vocabularyWords, type PromptFeatures} from './story-lexicon.js';
 import {localClock} from './story-time.js';
 import {StreamHashes} from './copy-prune.js';
 
 /**
+ * 10: extract first-line excerpts for opening and closing prompt slots.
  * 9: invalidate cached compactions counted alongside a later matching token delta.
  * 8: deferred Codex compactions keep their request-time model/tier; unknown Codex identities stay unknown;
  *    per-prompt word lists replace per-file word counters; archive sources carry their native identity.
  */
-export const FACTS_VERSION = 9;
+export const FACTS_VERSION = 10;
 
 export type NativeHarness = Exclude<AuditHarness, 'opencode' | 'cursor' | 'gemini' | 'copilot' | 'antigravity'>;
 
@@ -87,6 +88,7 @@ export interface PromptFact {
   lex?: AuditPromptLex;
   /** Story: safe quote candidate (fixed slots only). */
   q?: string;
+  excerpt?: string;
   /** Story: stats of the turn this prompt started, from this file. */
   t?: TurnStats;
   /** Codex: not inside a real (non-import) turn; replayed history when the thread was imported from another agent. */
@@ -957,7 +959,7 @@ function resumeBuilder(previous: SourceFacts, r: ResumeState, stat: fs.Stats): B
 function finishStory(b: Builder, harness: AuditHarness, options: ExtractOptions, from = 0): void {
   const f = b.facts;
   f.tz = options.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-  if (f.excluded) { for (const p of f.prompts) { p.text = ''; delete p.f; delete p.lex; delete p.q; } delete f.story; return; }
+  if (f.excluded) { for (const p of f.prompts) { p.text = ''; delete p.f; delete p.lex; delete p.q; delete p.excerpt; } delete f.story; return; }
   // Claude's typed text lives in history.jsonl; its transcripts expand pastes inline.
   f.story = deriveStory(f.prompts, b.events, b.interrupts, {typed: false, counters: harness !== 'claude' && !f.child, timezone: f.tz, from, previous: f.story});
 }
@@ -991,6 +993,7 @@ export interface HistoryEntry {
   lex?: AuditPromptLex;
   /** Safe quote candidate (history prompts are short typed text; ≤90 chars, masked). */
   q?: string;
+  excerpt?: string;
 }
 
 /** Story word counters of history.jsonl, per Claude session, keyed by local date ('' = undated). */
@@ -1088,6 +1091,8 @@ export function parseHistory(raw: string, options: ExtractOptions = {}, into: Hi
       if (lex) entry.lex = lex;
       const q = safeQuote(text, 90);
       if (q) entry.q = q;
+      const excerpt = quoteExcerpt(text);
+      if (excerpt) entry.excerpt = excerpt;
       const key = entry.sessionId ?? '';
       let c = into.counters.get(key);
       if (!c) { c = {project: entry.project, vocab: new Map(), topics: new Map()}; into.counters.set(key, c); }

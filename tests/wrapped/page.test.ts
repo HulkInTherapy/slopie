@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import {runInNewContext} from 'node:vm';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {describe, expect, it} from 'vitest';
@@ -46,6 +47,28 @@ describe('the Wrapped page', () => {
   it('writes data with textContent only: no HTML sinks in the runtime', () => {
     for (const sink of ['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'document.write', 'eval(', 'new Function', 'setTimeout(\'', 'srcdoc']) expect(CLIENT, sink).not.toContain(sink);
     expect(() => new Function(CLIENT)).not.toThrow(); // it parses
+  });
+
+  it('renders both prompt slides with their timestamp when an excerpt is unavailable', () => {
+    const D = {first: {text: null, when: 'Jan 2 at 3:04 PM'}, last: {text: null, when: 'Oct 6 at 7:08 AM'}};
+    const rendered: Record<string, unknown[]> = {};
+    const slide = (id: string, _palette: unknown, render: (s: {children: unknown[]}, n: number) => void) => {
+      const children: unknown[] = [];
+      render({children}, 1);
+      rendered[id] = children;
+    };
+    const runtime = {D, slide, C: {}, YEAR: '2026', kick: () => '', hl: () => '',
+      sub: (parts: string[]) => ({children: parts}), el: (tag: string, _cls?: string, text?: string) => text ?? tag,
+      add: (target: {children: unknown[]}, ...parts: unknown[]) => { target.children.push(...parts); return target; }, seq: () => {}};
+    const helper = CLIENT.indexOf('  function promptCard(');
+    runInNewContext(CLIENT.slice(helper, CLIENT.indexOf('\n\n', helper)), runtime);
+    for (const id of ['first', 'last']) {
+      const start = CLIENT.lastIndexOf('  if (D.', CLIENT.indexOf("slide('" + id + "',"));
+      const end = CLIENT.indexOf('\n\n', start);
+      runInNewContext(CLIENT.slice(start, end), runtime);
+    }
+    expect(rendered.first).toContainEqual({children: ['Jan 2 at 3:04 PM', 'br', '(too long to quote)']});
+    expect(rendered.last).toContainEqual({children: ['Oct 6 at 7:08 AM', 'br', '(too long to quote)']});
   });
 
   it('escapes hostile project names, quotes and names in the data block', () => {

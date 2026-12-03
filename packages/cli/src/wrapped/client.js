@@ -181,6 +181,11 @@
     return add(card, qe, meta);
   }
 
+  function promptCard(prompt, key) {
+    if (prompt.text) return noteCard(prompt.text, prompt.when, key);
+    return add(sub([prompt.when]), el('br'), el('span', '', '(too long to quote)'));
+  }
+
   slide('hello', [pal[0], (EXTRA[pr.id] || [C.sky])[0], pal[1]], function (s) {
     var digits = el('div', 'digits r'); digits.style.setProperty('--r', '0');
     // each digit gets its own aura: the personality's two colours, crossed with two companions
@@ -208,8 +213,8 @@
   }, { hold: true, aura: 0 });
 
   if (D.first) slide('first', [C.sky, C.butter, C.rose], function (s, n) {
-    var card = D.first.text ? noteCard(D.first.text, D.first.when, 'first') : null;
-    add(s, kick(n, 'First words'), hl(['Your first prompt of ', { em: YEAR }, '.']), card || sub([D.first.when]));
+    var card = promptCard(D.first, 'first');
+    add(s, kick(n, 'First words'), hl(['Your first prompt of ', { em: YEAR }, '.']), card);
     seq([s.firstChild, card]);
   }, { aura: 1 });
 
@@ -377,8 +382,8 @@
     return { enter: function () { constellation(cv, M); } };
   }, { aura: 0 });
 
-  if (D.last && D.last.text) slide('last', [C.rose, C.sky, C.butter], function (s, n) {
-    var card = noteCard(D.last.text, D.last.when, 'last');
+  if (D.last) slide('last', [C.rose, C.sky, C.butter], function (s, n) {
+    var card = promptCard(D.last, 'last');
     add(s, kick(n, 'Last words'), hl(['Your last prompt of ', { em: YEAR }, D.last.soFar ? ' (so far).' : '.']), card);
     seq([s.children[0], card]);
   }, { aura: 1 });

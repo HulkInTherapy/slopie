@@ -162,19 +162,15 @@ function highlights(rows: readonly StoryRow[], drafts: Map<string, Draft>): Stor
   for (const r of rows) if (r.f.sl && r.f.sl.replace(/[^\p{L}\p{N}]/gu, '').length >= 2) lines.set(r.f.sl, (lines.get(r.f.sl) ?? 0) + 1);
   const topLine = [...lines].sort((a, b) => b[1] - a[1])[0];
   const exp = drafts.get('most_expensive_sentence');
-  // First/last words: the earliest and latest prompts that have a safe quote (long or multi-line
-  // prompts get none), falling back to the plain first/last row when no quote exists at all.
-  const quoted = (from: number, step: number) => { for (let i = from; i >= 0 && i < rows.length; i += step) if (rows[i]!.q) return rows[i]; return undefined; };
-  const first = quoted(0, 1) ?? rows[0], latest = quoted(rows.length - 1, -1) ?? rows.at(-1);
+  const first = rows[0], latest = rows.at(-1);
   const fuse = drafts.get('fuse_length'), honey = drafts.get('honeymoon'), away = drafts.get('one_that_got_away');
-  const short = (q: string | null | undefined, max: number) => (q ? (q.length <= max ? q : q.slice(0, max - 1).replace(/\s+\S*$/, '') + '…') : null);
   return {
     catchphrase, petName,
     mostTypedLine: topLine && topLine[1] >= 3 ? {text: maskLine(topLine[0]), count: topLine[1]} : null,
     mostExpensivePrompt: exp ? {costUsd: num(exp, 'cost_usd') as number, quote: exp.quote ?? null, model: (num(exp, 'model') as string | null) ?? null, day: num(exp, 'day') as string,
       project: (num(exp, 'project') as string) ?? null, timesMedian: num(exp, 'times_median') as number, sharePct: num(exp, 'share_pct') as number} : null,
-    firstPrompt: first ? {day: first.day, at: new Date(first.ts).toISOString(), words: first.f.w, quote: short(first.q, 140), shellCommand: num(drafts.get('first_vs_latest'), 'first_is_shell_command') === true} : null,
-    latestPrompt: latest && latest !== first ? {day: latest.day, at: new Date(latest.ts).toISOString(), words: latest.f.w, quote: short(latest.q, 140)} : null,
+    firstPrompt: first ? {day: first.day, at: new Date(first.ts).toISOString(), words: first.f.w, quote: first.excerpt ?? null, shellCommand: num(drafts.get('first_vs_latest'), 'first_is_shell_command') === true} : null,
+    latestPrompt: latest && latest !== first ? {day: latest.day, at: new Date(latest.ts).toISOString(), words: latest.f.w, quote: latest.excerpt ?? null} : null,
     fuse: fuse ? {medianTurn: num(fuse, 'median_first_swear_turn') as number, sessions: num(fuse, 'sessions_with_swear') as number, ofSessions: num(fuse, 'sessions_5plus') as number, firstPromptSwears: num(fuse, 'first_prompt_swears') as number} : null,
     honeymoon: honey ? {model: num(honey, 'model') as string, label: modelLabel(num(honey, 'model') as string), politeEarlyPct: num(honey, 'polite_early') as number, politeLatePct: num(honey, 'polite_late') as number,
       swearEarlyPct: num(honey, 'swear_early') as number, swearLatePct: num(honey, 'swear_late') as number, firstDay: num(honey, 'first_day') as string} : null,
