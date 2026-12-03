@@ -8,7 +8,8 @@
  */
 import CSS from './page.css?raw';
 import CLIENT from './client.js?raw';
-import {GEIST_MONO_WOFF2, GEIST_WOFF2} from './fonts.js';
+import {EMBLEMS} from './assets.js';
+import {GEIST_MONO_WOFF2, GEIST_WOFF2, SERIF_ITALIC_WOFF2, SERIF_WOFF2} from './fonts.js';
 import {postText, type WrappedData} from './model.js';
 
 export const CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; font-src data:";
@@ -22,11 +23,14 @@ export function scriptJson(value: unknown): string {
 
 const escapeText = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-const fontFace = (family: string, b64: string) =>
-  `@font-face{font-family:"${family}";src:url(data:font/woff2;base64,${b64}) format("woff2");font-weight:100 900;font-style:normal;font-display:block}`;
+const fontFace = (family: string, b64: string, weight = '100 900', style = 'normal') =>
+  `@font-face{font-family:"${family}";src:url(data:font/woff2;base64,${b64}) format("woff2");font-weight:${weight};font-style:${style};font-display:block}`;
 
 export function renderWrappedPage(data: WrappedData): string {
-  const payload = {...data, post: {plain: postText(data, null), withMultiple: postText(data, 999).replace('999×', '{x}×')}};
+  // Only the user's own emblem travels in the page; with none embedded the page draws a procedural orb.
+  const emblem = EMBLEMS[data.personality.id];
+  const payload = {...data, emblem: emblem ? `data:image/webp;base64,${emblem}` : null,
+    post: {plain: postText(data, null), withMultiple: postText(data, 999).replace('999×', '{x}×')}};
   const title = `${data.label === 'all time' ? 'your agents' : `your ${data.label}`}, wrapped · slopie`;
   return `<!doctype html>
 <html lang="en">
@@ -35,18 +39,24 @@ export function renderWrappedPage(data: WrappedData): string {
 <meta http-equiv="Content-Security-Policy" content="${CSP}">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="light dark">
 <title>${escapeText(title)}</title>
-<style>${fontFace('Geist', GEIST_WOFF2)}${fontFace('Geist Mono', GEIST_MONO_WOFF2)}
+<style>${fontFace('Geist', GEIST_WOFF2)}${fontFace('Geist Mono', GEIST_MONO_WOFF2)}${fontFace('Instrument Serif', SERIF_WOFF2, '400')}${fontFace('Instrument Serif', SERIF_ITALIC_WOFF2, '400', 'italic')}
 ${CSS}</style>
 </head>
 <body>
+<div id="aura-bg" class="aura" aria-hidden="true"></div>
+<div id="card">
+<div id="aura-card" class="aura" aria-hidden="true"></div>
+<div id="veil" aria-hidden="true"></div>
 <div id="bars" aria-hidden="true"></div>
-<header id="top"><div id="brand" class="mono"><b>slopie</b> \u00b7 ${escapeText(data.label)}<span class="wr"> wrapped</span></div>
-<div id="ctl"><button id="sound" class="mono" aria-pressed="false">sound off</button><button id="pause" class="mono" aria-pressed="false">pause</button><span class="mascot" aria-hidden="true"></span></div></header>
+<header id="top"><span id="brand" class="mono">slopie</span>
+<div id="ctl"><button id="pause" class="ico" aria-label="Pause" aria-pressed="false"></button><button id="sound" class="ico" aria-label="Sound" aria-pressed="false"></button><button id="theme" class="ico" aria-label="Light or dark"></button></div></header>
 <main id="stage"></main>
 <canvas id="fx" aria-hidden="true"></canvas>
-<footer id="foot" class="mono"><button id="save">save this card</button><span id="hint">\u2190 \u2192 to move \u00b7 space to pause \u00b7 all local</span></footer>
+<footer id="foot"><button id="share" class="pill"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4m0 0L8 8m4-4 4 4M5 12v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg><span>Share this story</span></button><span id="hint" class="mono">\u2190 \u2192 move \u00b7 space pause \u00b7 100% local</span></footer>
+</div>
+<div id="grain" aria-hidden="true"></div>
 <div id="toast" role="status"></div>
 <script type="application/json" id="wrapped-data">${scriptJson(payload)}</script>
 <script>${CLIENT}</script>

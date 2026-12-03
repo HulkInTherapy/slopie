@@ -3,6 +3,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {describe, expect, it} from 'vitest';
 import {CSP, renderWrappedPage, scriptJson} from '../../packages/cli/src/wrapped/page.js';
+import {EMBLEMS} from '../../packages/cli/src/wrapped/assets.js';
 import {wrappedModel, type WrappedData} from '../../packages/cli/src/wrapped/model.js';
 import {storySnapshot} from '../audit-ui/story-fixture.js';
 
@@ -38,7 +39,8 @@ describe('the Wrapped page', () => {
     expect(clean).not.toMatch(/<(link|iframe|object|embed|base|form)\b/i);
     expect(clean).not.toMatch(/\bsrc=["']?(?!data:)/i);
     for (const api of ['fetch(', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'sendBeacon', 'import(', 'Worker(', 'navigator.share', 'window.open', 'location.href =', 'location.assign']) expect(CLIENT, api).not.toContain(api);
-    expect([...clean.matchAll(/url\(([^)]*)\)/g)].every(m => m[1]!.startsWith('data:font/woff2;base64,'))).toBe(true);
+    // fonts, and the grain: an feTurbulence SVG (its xmlns is a namespace id, percent-encoded; nothing is fetched)
+    expect([...clean.matchAll(/url\(([^)]*)\)/g)].every(m => m[1]!.startsWith('data:font/woff2;base64,') || m[1]!.startsWith('"data:image/svg+xml,'))).toBe(true);
   });
 
   it('writes data with textContent only: no HTML sinks in the runtime', () => {
@@ -59,9 +61,15 @@ describe('the Wrapped page', () => {
     expect(scriptJson({a: '</script>\u2028&'})).toBe('{"a":"\\u003c/script\\u003e\\u2028\\u0026"}');
   });
 
-  it('is one self-contained file under 400 KB', () => {
-    const page = renderWrappedPage(wrappedModel(storySnapshot(), {year: 2026, name: 'Robin'}));
-    expect(Buffer.byteLength(page)).toBeLessThan(400 * 1024);
+  it('is one self-contained file under 600 KB, carrying only the user\'s own emblem', () => {
+    const d = wrappedModel(storySnapshot(), {year: 2026, name: 'Robin'});
+    const page = renderWrappedPage(d);
+    expect(Buffer.byteLength(page)).toBeLessThan(600 * 1024);
+    const own = EMBLEMS[d.personality.id];
+    if (own) expect(page).toContain(own.slice(0, 200));
+    for (const [id, b64] of Object.entries(EMBLEMS)) if (id !== d.personality.id && b64) expect(page, id).not.toContain(b64.slice(0, 200));
+    expect((page.match(/data:image\/webp;base64,/g) ?? []).length).toBeLessThanOrEqual(1);
+    expect(page).toContain('font-family:"Instrument Serif"');
     expect(page.startsWith('<!doctype html>')).toBe(true);
     expect(page).toContain('font-family:"Geist"');
     expect(page).toContain('font-family:"Geist Mono"');

@@ -50,7 +50,7 @@ export function publicWrapped(d: WrappedData, priv = false) {
     v: d.v, label: d.label, year: d.year, range: d.range, generatedAt: d.generatedAt, logsStart: d.logsStart,
     totals: {...d.totals},
     tokens: {...d.tokens}, tier: d.tiers[d.tokens.tier]?.name ?? null, tiers: d.tiers.map(t => ({...t})),
-    bill: d.bill ? {usd: d.bill.usd, exact: d.bill.exact, activeMonths: d.bill.activeMonths, monthly: d.bill.monthly.map(m => ({...m}))} : null,
+    bill: d.bill ? {usd: d.bill.usd, exact: d.bill.exact, activeMonths: d.bill.activeMonths, multiple: d.bill.multiple, monthly: d.bill.monthly.map(m => ({...m}))} : null,
     calendar: {start: d.calendar.start, span: d.calendar.span, counts: [...d.calendar.counts], activeDays: d.calendar.activeDays, streak: d.calendar.streak, busiest: d.calendar.busiest ? {...d.calendar.busiest} : null},
     clock: d.clock ? {hours: [...d.clock.hours], peakHour: d.clock.peakHour, persona: d.clock.persona, lateNightPct: d.clock.lateNightPct, after10Pct: d.clock.after10Pct,
       beforeNinePct: d.clock.beforeNinePct, angriestHour: d.clock.angriestHour, calmestHour: d.clock.calmestHour} : null,
@@ -64,6 +64,9 @@ export function publicWrapped(d: WrappedData, priv = false) {
       gotAway: d.projects.gotAway ? {name: priv ? d.projects.gotAway.name : 'a project', idleDays: d.projects.gotAway.idleDays, prompts: d.projects.gotAway.prompts} : null} : null,
     managing: d.managing ? {total: d.managing.total, months: d.managing.months.map(m => ({...m})), firstMonth: d.managing.firstMonth, peakMonth: d.managing.peakMonth, peak: d.managing.peak} : null,
     verdict: {id: d.verdict.id, name: d.verdict.name, tagline: d.verdict.tagline, blurb: d.verdict.blurb},
+    // fixed labels and the code letters; the line is built from counts only
+    personality: {id: d.personality.id, name: d.personality.name, code: d.personality.code, line: d.personality.line, traits: [...d.personality.traits]},
+    lengths: d.lengths ? {months: d.lengths.months.map(m => ({...m})), first: d.lengths.first, last: d.lengths.last, ratio: d.lengths.ratio} : null,
     facts: [...d.facts],
   };
 }
