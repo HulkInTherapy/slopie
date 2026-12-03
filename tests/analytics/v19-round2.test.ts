@@ -2,7 +2,7 @@ import {afterEach, describe, expect, it} from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {cleanup, claudeAssistant, claudeUser, codexRollout, home, run, at} from './v19-helpers.js';
+import {cleanup, claudeAssistant, claudeUser, codexRollout, home, run, at, jsonl} from './v19-helpers.js';
 import {PriceBook, usageCost} from '../../packages/core/src/analytics/pricing.js';
 import {aggregate} from '../../packages/core/src/analytics/aggregate.js';
 import {buildStoryTable} from '../../packages/core/src/analytics/story-table.js';
@@ -76,6 +76,26 @@ describe('archive classification beyond the first block', () => {
 });
 
 describe('deferred Codex compactions are priced at request time', () => {
+  it('re-reads a cached compaction when an appended token count supersedes it', async () => {
+    const {dirs, options, write} = home();
+    const delta = usage(1200, 150, 200);
+    const file = write(rollout(dirs.codex, 'rollout-overlap.jsonl'), [
+      {timestamp: at(0), type: 'session_meta', payload: {id: '44444444-0000-4000-8000-000000000002', timestamp: at(0), cwd: '/work/synthetic', originator: 'codex_cli_rs', source: 'cli'}},
+      {timestamp: at(1), type: 'turn_context', payload: {model: 'gpt-5.6-sol'}},
+      {timestamp: at(2), type: 'event_msg', payload: {type: 'token_usage_record', response_id: 'synthetic-compaction', usage: delta}},
+      {timestamp: at(2), type: 'compacted', payload: {compaction_response_id: 'synthetic-compaction'}},
+    ]);
+    expect((await run(options)).launch!.facts!.compactionResponses).toBe(1);
+    fs.appendFileSync(file, jsonl([
+      {timestamp: at(3), type: 'event_msg', payload: {type: 'token_count', info: {last_token_usage: delta, total_token_usage: delta}}},
+    ]));
+    const warm = (await run(options)).launch!.facts!;
+    const cold = (await run({...options, derivedCacheDir: path.join(dirs.cache, 'cold')})).launch!.facts!;
+    expect(warm.compactionResponses).toBe(0);
+    expect(warm.tokens).toEqual(cold.tokens);
+    expect(warm.models).toEqual(cold.models);
+  });
+
   it('uses the model and tier in force when token_usage_record was written, not the final ones', async () => {
     const {dirs, options, write} = home();
     const t = (m: number) => at(m);

@@ -25,10 +25,11 @@ import {localClock} from './story-time.js';
 import {StreamHashes} from './copy-prune.js';
 
 /**
+ * 9: invalidate cached compactions counted alongside a later matching token delta.
  * 8: deferred Codex compactions keep their request-time model/tier; unknown Codex identities stay unknown;
  *    per-prompt word lists replace per-file word counters; archive sources carry their native identity.
  */
-export const FACTS_VERSION = 8;
+export const FACTS_VERSION = 9;
 
 export type NativeHarness = Exclude<AuditHarness, 'opencode' | 'cursor' | 'gemini' | 'copilot' | 'antigravity'>;
 
@@ -583,10 +584,16 @@ function finishCodex(b: Builder, s: CodexState): void {
   const f = b.facts;
   // Remote compaction requests: linked to a compacted marker and not already a token_count delta.
   for (const id of s.compacted) {
-    if (s.compactionDone.has(id)) continue;
     const record = s.records.get(id);
     const d = record ? tuple(record.usage) : null;
-    if (!record || !d || !(d[0]! || d[1]! || d[2]! || d[3]!) || s.deltas.has(d.join(','))) continue;
+    if (!record || !d || !(d[0]! || d[1]! || d[2]! || d[3]!)) continue;
+    const overlaps = s.deltas.has(d.join(','));
+    if (s.compactionDone.has(id)) {
+      // A later delta supersedes this cached fact. Re-read to rebuild usage and its time bounds.
+      if (overlaps) throw new ResumeMismatch();
+      continue;
+    }
+    if (overlaps) continue;
     s.compactionDone.add(id);
     const fact = codexFact(record.model, record.tier, record.at, d, `codex-compaction:${id}`);
     fact.compaction = true;
