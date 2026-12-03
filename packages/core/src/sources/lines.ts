@@ -3,7 +3,7 @@
  * (`analytics/extract.ts`). Bounded memory: one 4 MiB buffer, grown only for longer lines.
  */
 import fs from 'node:fs';
-import {isZstd, zstdStream} from '../analytics/extract.js';
+import {isZstd, zstdStream, type ZstdStream} from '../analytics/extract.js';
 
 const CHUNK = 4 * 1024 * 1024;
 /** Lines longer than this are skipped without being materialised (line numbers still count them). */
@@ -12,8 +12,9 @@ const MAX_LINE = 512 * 1024 * 1024;
 /** Calls `onLine(bytes, lineNo)` for every line (1-based numbers, blank lines included in the count). */
 export function forEachLine(file: string, onLine: (line: Buffer, lineNo: number) => void): void {
   const fd = fs.openSync(file, 'r');
+  let zst: ZstdStream | null = null;
   try {
-    const zst = isZstd(fd) ? zstdStream(fd, file, null) : null;
+    zst = isZstd(fd) ? zstdStream(fd, file, null) : null;
     let buffer = Buffer.allocUnsafe(CHUNK);
     let filled = 0, position = 0, lineNo = 0, skipping = false;
     for (;;) {
@@ -41,6 +42,7 @@ export function forEachLine(file: string, onLine: (line: Buffer, lineNo: number)
       filled = end - start;
     }
   } finally {
+    zst?.close();
     fs.closeSync(fd);
   }
 }
@@ -61,7 +63,10 @@ export function forEachRecord(file: string, onRecord: (record: unknown, lineNo: 
 export function headOf(file: string, max = 64 * 1024): Buffer {
   const fd = fs.openSync(file, 'r');
   try {
-    if (isZstd(fd)) return zstdStream(fd, file, null).peek(max);
+    if (isZstd(fd)) {
+      const stream = zstdStream(fd, file, null);
+      try { return stream.peek(max); } finally { stream.close(); }
+    }
     const b = Buffer.alloc(max);
     const n = fs.readSync(fd, b, 0, max, 0);
     return b.subarray(0, n);

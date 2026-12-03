@@ -243,9 +243,14 @@ describe('compressed rollouts are decompressed as a stream', () => {
     const bytes = fs.readFileSync(plain);
     const zfile = path.join(dirs.codex, 'sessions', '2026', '10', '02', `rollout-2026-10-02T10-00-00-${id}.jsonl.zst`);
     fs.mkdirSync(path.dirname(zfile), {recursive: true});
-    fs.writeFileSync(zfile, zlib.zstdCompressSync!(bytes));
+    // The first frame ends inside a JSON record, at the reader's peek boundary.
+    const prefix = 64 * 1024;
+    fs.writeFileSync(zfile, Buffer.concat([
+      zlib.zstdCompressSync!(bytes.subarray(0, prefix)),
+      zlib.zstdCompressSync!(bytes.subarray(prefix)),
+    ]));
     expect(fs.statSync(zfile).size).toBeGreaterThan(2 * 1024 * 1024);
-    const checks = [5000, 1_500_000, bytes.length - 7, bytes.length, bytes.length + 10];
+    const checks = [5000, prefix + 27, 1_500_000, bytes.length - 7, bytes.length, bytes.length + 10];
     const z = extractFile(zfile, 'auto', {timezone: 'UTC', checks});
     const p = extractFile(plain, 'codex', {timezone: 'UTC'});
     expect(z.usage).toEqual(p.usage);
@@ -253,6 +258,21 @@ describe('compressed rollouts are decompressed as a stream', () => {
     const sha = (b: Buffer) => createHash('sha1').update(b).digest('base64');
     expect(z.copyHashes).toEqual({head: sha(bytes.subarray(0, 4096)), at: checks.filter(c => c <= bytes.length).map(c => [c, sha(bytes.subarray(c - 4096, c))])});
   });
+});
+
+it('keeps Claude image tool metadata and still detects malformed image strings', () => {
+  const {dirs, write} = home();
+  const timestamp = at(0);
+  const base64 = 'abcdABCD+/12'.repeat(2048);
+  const row = {
+    type: 'user', cwd: '/work/synthetic', sessionId: 'synthetic-image-session', timestamp,
+    message: {role: 'user', content: [{type: 'tool_result', content: [{type: 'image', source: {type: 'base64', data: base64}}]}]},
+    toolUseResult: {type: 'image', file: {base64}},
+  };
+  const file = write(path.join(dirs.claude, 'projects', 'p', 'images.jsonl'), [row]);
+  fs.appendFileSync(file, JSON.stringify(row).replace(base64, base64 + '\r') + '\n');
+  const facts = extractFile(file, 'claude', {timezone: 'UTC'});
+  expect(facts).toMatchObject({project: row.cwd, sessionId: row.sessionId, malformed: 1, prompts: []});
 });
 
 describe('Claude desktop agent-mode sessions', () => {

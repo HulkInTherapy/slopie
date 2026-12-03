@@ -5,9 +5,8 @@
  *   - usage metadata of assistant responses (model, token counts, time), and
  *   - the text of user-role messages (redacted), classified as human or not.
  *
- * Assistant bodies, tool calls/outputs, images and reasoning are never parsed:
- * lines are classified from a short byte prefix (or a byte search) and only the
- * interesting ones go through JSON.parse.
+ * Byte searches and short prefixes identify records with relevant fields.
+ * Recognised large Claude image strings are removed before parsing those records.
  *
  * The usage rules follow ccusage 20.x; the prompt rules are documented in
  * `classifyText` and next to each harness below.
@@ -279,15 +278,46 @@ function addPrompt(b: Builder, key: string, at: number | null, project: string |
 
 const SUBAGENT_DIR = `${path.sep}subagents${path.sep}`;
 
+const IMAGE_SOURCE = '"type":"base64","data":"';
+const IMAGE_RESULT = '"file":{"base64":"';
+const NON_BASE64 = /[^a-zA-Z0-9+/=]/;
+const LARGE_IMAGE = 16 * 1024;
+
+function imageEnd(line: Buffer, start: number): number {
+  const end = line.indexOf(34, start);
+  return end - start >= LARGE_IMAGE && !NON_BASE64.test(line.toString('latin1', start, end)) ? end : -1;
+}
+
+/**
+ * A Claude tool result can write the same screenshot in two fields. Look at
+ * the record header and the bytes after the first image for this layout. The
+ * remaining JSON still goes through the normal parser.
+ */
+function withoutClaudeImageData(line: Buffer): string | null {
+  if (line.length < LARGE_IMAGE) return null;
+  const key = line.toString('latin1', 0, 1024).indexOf(IMAGE_SOURCE);
+  if (key < 0) return null;
+  const start = key + IMAGE_SOURCE.length, end = imageEnd(line, start);
+  if (end < 0) return null;
+  const prefix = line.toString('utf8', 0, start);
+  const copy = line.toString('latin1', end, Math.min(line.length, end + 2048)).indexOf(IMAGE_RESULT);
+  if (copy >= 0) {
+    const copyStart = end + copy + IMAGE_RESULT.length, copyEnd = imageEnd(line, copyStart);
+    if (copyEnd >= 0) return prefix + line.toString('utf8', end, copyStart) + line.toString('utf8', copyEnd);
+  }
+  return prefix + line.toString('utf8', end);
+}
+
 function claudeLine(b: Builder, line: Buffer, subagentPath: boolean, sessions: Set<string>, archive = false): void {
   let subagent = subagentPath || !!b.sidechainFile;
-  const assistant = line.includes('"type":"assistant"');
-  if (assistant ? !line.includes('"usage"') : (subagent || !line.includes('"type":"user"'))) {
+  const record = withoutClaudeImageData(line) ?? line;
+  const assistant = record.includes('"type":"assistant"');
+  if (assistant ? !record.includes('"usage"') : (subagent || !record.includes('"type":"user"'))) {
     // Titles are tiny records; everything else here is irrelevant.
-    if (line.length > 4096 || (!line.includes('-title"') && !line.includes('"type":"summary"'))) return;
+    if (line.length > 4096 || (!record.includes('-title"') && !record.includes('"type":"summary"'))) return;
   }
   let r: Rec;
-  try { r = JSON.parse(line.toString('utf8')) as Rec; } catch { b.facts.malformed++; return; }
+  try { r = JSON.parse(typeof record === 'string' ? record : record.toString('utf8')) as Rec; } catch { b.facts.malformed++; return; }
   if (!isRec(r)) { b.facts.malformed++; return; }
   const f = b.facts;
   if (r.type === 'summary' || r.type === 'custom-title' || r.type === 'ai-title') {
@@ -413,10 +443,11 @@ function codexWanted(head: string, lineNo: number): boolean {
 // allocating a parser closure or walking through every handler.
 const CODEX_INTERESTING_HEAD = /"token_count"|"turn_context"|thread_settings_applied|"task_started"|"token_usage_record"|"type":"compacted"|"UserMessage"|"role":"user"|"event_msg"|"type":"(?:function_call|custom_tool_call)"/;
 
-function codexLine(b: Builder, line: Buffer, s: CodexState): void {
+function codexLine(b: Builder, bytes: Buffer, start: number, end: number, s: CodexState): void {
   const n = s.lineNo++;
-  const head = line.toString("latin1", 0, Math.min(line.length, 260));
+  const head = bytes.toString('latin1', start, Math.min(start + 260, end));
   if (n !== 0 && !CODEX_INTERESTING_HEAD.test(head)) return;
+  const line = bytes.subarray(start, end);
   const f = b.facts;
   const parse = (): Rec | null => {
     try { const v: unknown = JSON.parse(line.toString('utf8')); if (isRec(v)) return v; } catch { /* below */ }
@@ -679,12 +710,13 @@ export interface ResumeState {
  */
 export function extractFile(file: string, requested: NativeHarness | 'auto', options: ExtractOptions = {}, previous?: SourceFacts): SourceFacts {
   const fd = fs.openSync(file, 'r');
+  let zst: ZstdStream | null = null;
   try {
     const stat = fs.fstatSync(fd);
     // Compressed rollouts (Codex `.jsonl.zst`) are decompressed as a stream, chunk by chunk (never whole:
     // they reach hundreds of MB); they are final, never resumed.
     const hashes = options.checks?.length ? new StreamHashes(options.checks) : null;
-    const zst = isZstd(fd) ? zstdStream(fd, file, hashes) : null;
+    zst = isZstd(fd) ? zstdStream(fd, file, hashes) : null;
     const harness = requested === 'auto' ? sniffHarness(zst ? zst.peek(64 * 1024) : headBytes(fd, 64 * 1024)) : requested;
     if (!harness) throw new Error('unrecognised_archive_source');
     if (zst && previous) throw new ResumeMismatch();
@@ -706,9 +738,9 @@ export function extractFile(file: string, requested: NativeHarness | 'auto', opt
       firstNew = b.facts.prompts.length;
     }
     const archive = !!options.archive;
-    const onLine = harness === 'claude' ? (line: Buffer) => claudeLine(b, line, subagent, sessions, archive)
-      : harness === 'codex' ? (line: Buffer) => codexLine(b, line, codex)
-      : (line: Buffer) => piLine(b, line);
+    const onLine = harness === 'claude' ? (bytes: Buffer, start: number, end: number) => claudeLine(b, bytes.subarray(start, end), subagent, sessions, archive)
+      : harness === 'codex' ? (bytes: Buffer, start: number, end: number) => codexLine(b, bytes, start, end, codex)
+      : (bytes: Buffer, start: number, end: number) => piLine(b, bytes.subarray(start, end));
     // One read buffer per thread, reused across files (it only grows for very long lines).
     let buffer = sharedBuffer ??= Buffer.allocUnsafe(CHUNK);
     let filled = 0, skipping = false, base = position, endsWithNewline = true;
@@ -719,19 +751,20 @@ export function extractFile(file: string, requested: NativeHarness | 'auto', opt
         else if (buffer.length >= MAX_LINE) { skipping = true; base += filled; filled = 0; b.facts.malformed++; }
         else { const bigger = Buffer.allocUnsafe(buffer.length * 2); buffer.copy(bigger, 0, 0, filled); buffer = bigger; if (bigger.length <= 4 * CHUNK) sharedBuffer = bigger; }
       }
-      const n = zst ? zst.read(buffer, filled, buffer.length - filled) : fs.readSync(fd, buffer, filled, buffer.length - filled, position);
+      const n = zst ? zst.read(buffer, filled, buffer.length - filled) : fs.readSync(fd, buffer, filled, buffer.length - filled, previous ? position : null);
       position += n;
       const end = filled + n;
+      const bytes = end === buffer.length ? buffer : buffer.subarray(0, end);
       let start = 0;
       for (;;) {
-        const nl = buffer.indexOf(10, start);
-        if (nl < 0 || nl >= end) break;
+        const nl = bytes.indexOf(10, start);
+        if (nl < 0) break;
         if (skipping) skipping = false;
-        else if (nl > start) onLine(buffer.subarray(start, nl));
+        else if (nl > start) onLine(buffer, start, nl);
         start = nl + 1;
       }
       if (n === 0) {
-        if (start < end) { endsWithNewline = false; if (!skipping) onLine(buffer.subarray(start, end)); }
+        if (start < end) { endsWithNewline = false; if (!skipping) onLine(buffer, start, end); }
         base += start;
         break;
       }
@@ -755,6 +788,7 @@ export function extractFile(file: string, requested: NativeHarness | 'auto', opt
     }
     return b.facts;
   } finally {
+    zst?.close();
     fs.closeSync(fd);
   }
 }
@@ -783,17 +817,17 @@ interface ZstdEngine {
   close(): void;
 }
 const ZSTD_INPUT = 1024 * 1024;
-const ZSTD_OUTPUT = 1024 * 1024;
 
 /** Sequential reader over the decompressed bytes of a zstd file. */
 export interface ZstdStream {
   read(target: Buffer, offset: number, length: number): number;
   /** Up to `max` leading decompressed bytes, without consuming them. */
   peek(max: number): Buffer;
+  close(): void;
 }
 
-/** Chunked decompressor (input chunk -> output buffers), or null when this Node cannot do it. */
-function chunkedZstd(): {step: (input: Buffer) => Buffer[]; close: () => void} | null {
+/** Drive the native decoder directly into the caller's buffer. */
+function chunkedZstd(fd: number): Pick<ZstdStream, 'read' | 'close'> | null {
   const Engine = (zlib as ZlibWithZstd).ZstdDecompress;
   if (zstdMode !== 'node' || !Engine) return null;
   let engine: ZstdEngine;
@@ -802,24 +836,33 @@ function chunkedZstd(): {step: (input: Buffer) => Buffer[]; close: () => void} |
   if (!handle || typeof handle.writeSync !== 'function' || !(state instanceof Uint32Array)) { engine.close(); return null; }
   engine.on('error', () => { /* reported through `destroyed` below */ });
   const flush = zlib.constants.ZSTD_e_continue;
+  const input = Buffer.allocUnsafe(ZSTD_INPUT);
+  let inOffset = 0, available = 0, drain = false, atEnd = false, closed = false;
   return {
-    step(input) {
-      const outs: Buffer[] = [];
-      let inOff = 0, availIn = input.length;
-      for (;;) {
-        const out = Buffer.allocUnsafe(ZSTD_OUTPUT);
-        handle.writeSync!(flush, input, inOff, availIn, out, 0, out.length);
+    read(target, offset, length) {
+      let written = 0;
+      while (!closed && !atEnd && written < length) {
+        if (!available && !drain) {
+          inOffset = 0;
+          available = fs.readSync(fd, input, 0, input.length, null);
+          // As with zstdDecompressSync, a truncated frame keeps what was decoded.
+          if (!available) { atEnd = true; break; }
+        }
+        const remaining = length - written;
+        handle.writeSync!(flush, input, inOffset, available, target, offset + written, remaining);
         if (engine.destroyed) throw new Error('zstd_corrupt');
-        const availOut = state[0]!, availInAfter = state[1]!;
-        if (out.length - availOut > 0) outs.push(out.subarray(0, out.length - availOut));
-        inOff += availIn - availInAfter;
-        availIn = availInAfter;
-        // A full output buffer means there is more to drain from this input.
-        if (availOut !== 0) break;
+        inOffset += available - state[1]!;
+        available = state[1]!;
+        written += remaining - state[0]!;
+        // A full output buffer may leave bytes to drain even when all input was consumed.
+        drain = state[0] === 0;
       }
-      return outs;
+      return written;
     },
-    close: () => engine.close(),
+    close() {
+      if (!closed) engine.close();
+      closed = true;
+    },
   };
 }
 
@@ -829,36 +872,35 @@ function chunkedZstd(): {step: (input: Buffer) => Buffer[]; close: () => void} |
  */
 export function zstdStream(fd: number, file: string, hashes: StreamHashes | null): ZstdStream {
   zstdMode ??= zstdSupport();
-  const engine = chunkedZstd();
-  let pending: Buffer[] = [], inPos = 0, done = false;
-  const input = engine ? Buffer.allocUnsafe(ZSTD_INPUT) : null;
-  const emit = (out: Buffer) => { if (out.length) { pending.push(out); hashes?.push(out); } };
-  const fill = (): void => {
-    if (!engine) { emit(decompressZstd(file)); done = true; return; }
-    const n = fs.readSync(fd, input!, 0, ZSTD_INPUT, inPos);
-    inPos += n;
-    // Like zstdDecompressSync, a truncated final frame keeps what was decoded.
-    if (!n) { done = true; engine.close(); return; }
-    try { for (const out of engine.step(input!.subarray(0, n))) emit(out); } catch (error) { done = true; engine.close(); throw error; }
+  const engine = chunkedZstd(fd);
+  let pending = Buffer.alloc(0);
+  let full: Buffer | null = null, position = 0;
+  const decode = (target: Buffer, offset: number, length: number): number => {
+    let n: number;
+    if (engine) n = engine.read(target, offset, length);
+    else {
+      full ??= decompressZstd(file);
+      n = full.copy(target, offset, position, position + length);
+      position += n;
+    }
+    if (hashes && n) hashes.push(target.subarray(offset, offset + n));
+    return n;
   };
   return {
     read(target, offset, length) {
-      while (!pending.length && !done) fill();
-      let written = 0;
-      while (written < length && pending.length) {
-        const head = pending[0]!, n = Math.min(head.length, length - written);
-        head.copy(target, offset + written, 0, n);
-        written += n;
-        if (n === head.length) pending.shift(); else pending[0] = head.subarray(n);
-      }
-      return written;
+      const n = pending.length ? pending.copy(target, offset, 0, length) : 0;
+      if (n) pending = pending.subarray(n);
+      return n === length ? n : n + decode(target, offset + n, length - n);
     },
     peek(max) {
-      while (pending.reduce((x, p) => x + p.length, 0) < max && !done) fill();
-      const all = Buffer.concat(pending);
-      pending = all.length ? [all] : [];
-      return all.subarray(0, max);
+      if (pending.length < max) {
+        const target = Buffer.allocUnsafe(max);
+        const offset = pending.copy(target);
+        pending = target.subarray(0, offset + decode(target, offset, max - offset));
+      }
+      return pending.subarray(0, max);
     },
+    close() { engine?.close(); },
   };
 }
 /** Node ≥22.15 has zstd built in; otherwise the `zstd` CLI; otherwise a visible gap code. */

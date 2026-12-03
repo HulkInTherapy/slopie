@@ -151,31 +151,38 @@ export function probeFile(file: string, known: NativeHarness | null, headOnly = 
  * end are omitted).
  */
 export class StreamHashes {
-  private headParts: Buffer[] = [];
+  private head = Buffer.allocUnsafe(HEAD);
   private headLength = 0;
   /** The last TAIL bytes seen. */
-  private window = Buffer.alloc(0);
+  private window = Buffer.allocUnsafe(TAIL);
+  private windowLength = 0;
   private produced = 0;
   private readonly offsets: number[];
+  private next = 0;
   private readonly at: [number, string][] = [];
   constructor(offsets: readonly number[]) { this.offsets = [...offsets].sort((a, b) => a - b); }
   push(chunk: Buffer): void {
     if (!chunk.length) return;
-    if (this.headLength < HEAD) { const part = chunk.subarray(0, HEAD - this.headLength); this.headParts.push(Buffer.from(part)); this.headLength += part.length; }
+    if (this.headLength < HEAD) this.headLength += chunk.copy(this.head, this.headLength, 0, HEAD - this.headLength);
     const from = this.produced, to = from + chunk.length;
-    let joined: Buffer | null = null;
-    while (this.offsets.length && this.offsets[0]! <= to) {
-      const end = this.offsets.shift()!;
+    while (this.next < this.offsets.length && this.offsets[this.next]! <= to) {
+      const end = this.offsets[this.next++]!;
       if (end <= from) continue;
-      joined ??= Buffer.concat([this.window, chunk]);
-      // joined starts at stream position from - window.length
-      const stop = end - (from - this.window.length);
-      this.at.push([end, sha1(joined.subarray(Math.max(0, stop - TAIL), stop))]);
+      const stop = end - from;
+      const prior = TAIL - stop;
+      const digest = createHash('sha1');
+      if (prior > 0) digest.update(this.window.subarray(Math.max(0, this.windowLength - prior), this.windowLength));
+      digest.update(chunk.subarray(Math.max(0, -prior), stop));
+      this.at.push([end, digest.digest('base64')]);
     }
-    this.window = chunk.length >= TAIL ? Buffer.from(chunk.subarray(chunk.length - TAIL)) : Buffer.concat([this.window, chunk]).subarray(-TAIL);
+    if (this.next < this.offsets.length) {
+      const retained = Math.min(this.windowLength, Math.max(0, TAIL - chunk.length));
+      if (retained) this.window.copyWithin(0, this.windowLength - retained, this.windowLength);
+      this.windowLength = retained + chunk.copy(this.window, retained, Math.max(0, chunk.length - TAIL));
+    }
     this.produced = to;
   }
-  result(): {head: string; at: [number, string][]} { return {head: sha1(Buffer.concat(this.headParts)), at: this.at}; }
+  result(): {head: string; at: [number, string][]} { return {head: sha1(this.head.subarray(0, this.headLength)), at: this.at}; }
 }
 
 /** sha1 of `file`'s bytes [end - TAIL, end): does it hold a shorter copy's tail at the same offset? */
