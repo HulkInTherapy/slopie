@@ -2,6 +2,23 @@
 
 Public releases use package versions. Internal development phase numbers are planning milestones, not product versions. This public release consolidates a development snapshot; the original private development branches are preserved separately.
 
+## Unreleased
+
+### Wrapped v2: paper and aura
+
+The 1.9.9 page (black, purple, flat panels) is redesigned around a printed look: bluish-white paper, grainy airbrushed colour auras, an editorial serif and tiny mono labels.
+
+- **The look.** Light by default, with a dark toggle that also follows `prefers-color-scheme`. A full-page feTurbulence grain over everything. Each slide has its own colour world of drifting, blurred aura blobs, which cross-fade to the next slide's palette. Headlines are in Instrument Serif (SIL OFL, regular and italic, embedded; see `licenses/instrument-serif-OFL.txt`), numbers in Geist, and labels in Geist Mono (`NO. 03 — THE BILL`).
+- **A story card.** On desktop the story sits in a 9:16 card with the aura spilling past it, so what you see is the share format. On phones it is full-bleed. There are progress segments, small pause, sound and theme icons, and one "Share this story" pill.
+- **The hello slide.** A huge generative "2026": four serif digits, each filled with its own slowly moving aura in your personality's colours, with grain. They rise and come into focus one after another.
+- **The slides.** Hello, first words, tokens with the tier ladder, the bill (a fixed comparison: "6.1× what a $200 Max plan costs" over your active months), showed up, the clock, top models (a numbered top 5), manners, catchphrase, how much longer your prompts got (a drawn line chart), the priciest sentence, projects, your team (a constellation of every subagent in month rings), last words, your personality, and the share card. Headline words rise and un-blur, numbers count up, and charts draw in. The quiz, the plan picker and model eras are gone. A slide with no data is skipped.
+- **Five personalities.** The Boss, The Night Owl, The Hothead, The Sweetheart and The Architect replace the six archetype families. Each has an emblem (only yours is embedded, with a procedural orb as a fallback), a palette, a one-liner with one of your numbers, four traits and a four-letter code (N/D, S/P, B/H, L/Q).
+- **Tiers on 2026 numbers.** Tourist (<100M tokens), Regular (100M+), Power User (1B+), Token Billionaire (5B+) and Final Boss (20B+).
+- **Share images.** They are redrawn in the new look: your aura, emblem, personality, tokens, bill and plan multiple, tier and code, three facts from counts, and the year as a mini calendar grid. Light or dark follows the page. They still carry counts and fixed labels only. The only prompt detail is the first prompt's date and time, never its text.
+- **First and last words.** Your first and latest prompts of the year are shown on the page only, up to 140 characters, with an eye toggle to hide them.
+- `slopie wrapped --json` adds the personality (id, name, code, traits, line), the prompt-length curve and the plan multiple. It still has no prompt text.
+- The page is about 250 KB (the cap is 600 KB). The CSP and the `textContent`-only rule are unchanged.
+
 ## 1.9.9 — Your 2026, Wrapped
 
 `npx slopie` is now a Wrapped you can read at a glance and post.
