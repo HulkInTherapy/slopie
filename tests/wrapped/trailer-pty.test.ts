@@ -52,11 +52,13 @@ describe.skipIf(!python || !built)('trailer in a real pty', () => {
     const rec = path.join(root, 'rec.json');
     fs.writeFileSync(rec, JSON.stringify(storyRecording()));
     const env = {SLOPIE_AUDIT_FIXTURE: rec, SLOPIE_AUDIT_FIXTURE_SPEED: '8', SLOPIE_NO_SYNC: '1', SLOPIE_NO_OPEN: '1', SLOPIE_DIR: path.join(root, 'slopie'),
-      TERM: 'xterm-256color', COLORTERM: 'truecolor', HOME: root};
+      TERM: 'xterm-256color', COLORTERM: 'truecolor', HOME: root,
+      // A display, so the trailer route runs (CI has none, which would pick the terminal-story fallback).
+      DISPLAY: ':0', SSH_CONNECTION: '', SSH_TTY: '', SSH_CLIENT: ''};
     const raw = execFileSync(python!, ['-c', DRIVER, JSON.stringify([process.execPath, bin, 'wrapped', '--no-open', '--all']), JSON.stringify(env)], {encoding: 'utf8', timeout: 30_000});
     const r = JSON.parse(raw) as {code: number; tail: string; entered: boolean};
-    expect(r.entered).toBe(true);
-    expect(r.code).toBe(130);
+    expect(r.entered, r.tail).toBe(true);
+    expect(r.code, r.tail).toBe(130);
     expect(r.tail).toContain('\x1b[?25h\x1b[?1049l');
   });
 });
