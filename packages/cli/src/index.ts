@@ -106,7 +106,7 @@ also brings the session records (~/.slopie/records) current in the background.`)
     const o = globals(program, audit, opts);
     // Interactive and not asked for text: the Wrapped (trailer + page). --overview keeps its 1.9 meaning (the terminal story).
     if (!opts['json'] && !opts['plain'] && !opts['export'] && process.stdin.isTTY && process.stdout.isTTY) {
-      await run(() => wrapped(o, opts, Boolean(opts['overview'] || opts['terminal'])), o);
+      await run(() => wrapped(o, opts, Boolean(opts['overview'] || opts['terminal']), true), o);
       return;
     }
     await run(
@@ -416,9 +416,9 @@ example:
   program.parseAsync(argv).catch((err: unknown) => fail(err, {}));
 }
 
-async function wrapped(o: GlobalOptions, opts: Record<string, unknown>, terminal: boolean): Promise<number> {
+async function wrapped(o: GlobalOptions, opts: Record<string, unknown>, terminal: boolean, audit = false): Promise<number> {
   const {runWrapped} = await import('./commands/wrapped.js');
-  return runWrapped({...o, terminal, year: str(opts['year']), all: Boolean(opts['all']), open: opts['open'] !== false,
+  return runWrapped({...o, terminal, auditTerminal: audit && terminal, year: str(opts['year']), all: Boolean(opts['all']), open: opts['open'] !== false,
     motion: opts['motion'] !== false, private: Boolean(opts['private']), online: Boolean(opts['online']),
     harness: str(opts['harness']), project: str(opts['project']), since: str(opts['since']), until: str(opts['until']), timezone: str(opts['timezone']), tone: str(opts['tone'])});
 }

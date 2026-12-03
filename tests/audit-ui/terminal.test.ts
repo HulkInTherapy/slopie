@@ -137,6 +137,39 @@ describe('interactive wallboard', () => {
     await result;
   });
 
+  it.each([true, false])('applies Wrapped terminal story redaction only when requested (%s)', async redactStory => {
+    const stdin = new FakeIn();
+    const stdout = new FakeOut();
+    stdout.columns = 120;
+    stdout.rows = 40;
+    const {session, finish} = fakeSession(startingSnapshot());
+    const run = runWallboard(session, {io: {stdin: stdin as never, stdout: stdout as never}, motion: false, redactStory});
+    const snapshot = storySnapshot();
+    const story = snapshot.launch!.story!;
+    story.cards = story.cards.map(card => card.id === 'one_that_got_away'
+      ? {...card, public: {headline: 'The one that got away: Project C.', support: ''}}
+      : card.id === 'priciest_project' ? {...card, public: {headline: 'Every prompt in your priciest project costs $9.80.', support: ''}} : card);
+
+    try {
+      await tick(5);
+      finish({...snapshot, sequence: 20});
+      await tick();
+      const frames: string[] = [];
+      for (let i = 0; i < buildDeck(snapshot).length; i++) {
+        frames.push(stdout.screen);
+        stdin.emit('data', 'l');
+      }
+      const rendered = frames.join('\n');
+      for (const text of ['lantern-api', 'paper-boats', 'tighten the loading screen']) {
+        expect(rendered.includes(text), text).toBe(!redactStory);
+      }
+      if (redactStory) expect(rendered).toContain('project 1');
+    } finally {
+      stdin.emit('data', 'q');
+      expect((await run).snapshot.launch?.story?.highlights.firstPrompt?.quote).toBe(snapshot.launch?.story?.highlights.firstPrompt?.quote);
+    }
+  });
+
   it('asks for a bigger window below 60×20 instead of drawing a broken card', async () => {
     const stdin = new FakeIn();
     const stdout = new FakeOut();

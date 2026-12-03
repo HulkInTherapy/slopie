@@ -5,7 +5,7 @@ import {print, printJson, themeFrom, UserError} from '../output.js';
 import type {AuditOptions} from './audit.js';
 
 /** New route only. Legacy branches never import or initialize the terminal UI. */
-export async function runAuditOverview(o: AuditOptions): Promise<number> {
+export async function runAuditOverview(o: AuditOptions, {redactStory = false} = {}): Promise<number> {
   const harnesses = o.harness ? [...new Set(o.harness.split(',').map(h => h.trim()))] : undefined;
   if (harnesses?.some(h => !['claude', 'codex', 'pi', 'opencode', 'cursor', 'gemini', 'copilot', 'antigravity'].includes(h))) throw new UserError('Choose overview sources from claude,codex,pi,opencode,cursor,gemini,copilot,antigravity.');
   if (o.export && path.extname(o.export).toLowerCase() !== '.svg') throw new UserError('Use a .svg path for the safe share preview.');
@@ -61,7 +61,7 @@ export async function runAuditOverview(o: AuditOptions): Promise<number> {
     try {
       let requestedScope: AuditScope | null = null;
       const result = await ui.runLaunchTerminal(session, {
-        color: o.color, ascii: o.ascii, width: o.width, motion: o.motion, private: o.private,
+        color: o.color, ascii: o.ascii, width: o.width, motion: o.motion, private: o.private, redactStory,
         onScopeRequest: scope => { requestedScope = scope; },
       });
       if (requestedScope) {

@@ -17,6 +17,8 @@ export interface WrappedCommandOptions extends AuditOptions {
   all?: boolean;
   /** The 1.9 terminal story instead of the browser page (also the fallback with no display). */
   terminal?: boolean;
+  /** Preserve the local terminal story for explicit audit --terminal and --overview. */
+  auditTerminal?: boolean;
   /** false with --no-open. */
   open?: boolean;
 }
@@ -119,7 +121,7 @@ export async function runWrapped(o: WrappedCommandOptions): Promise<number> {
       const data = toData(s);
       file = writeWrappedPage(data);
       label = data.label;
-    }});
+    }}, {redactStory: !o.auditTerminal});
     if (file) {
       const opened = o.open !== false && !o.terminal && hasDisplay() ? await openFile(file) : false;
       print(`\n  your ${label} Wrapped page ${opened ? 'is open in your browser' : 'is ready'}: ${home(file)}`);
