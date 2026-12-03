@@ -409,9 +409,14 @@ function codexWanted(head: string, lineNo: number): boolean {
     || (head.includes('"role":"user"') && head.includes('"response_item"')) || (head.includes('"event_msg"') && head.includes('"type":"user_message"'));
 }
 
+// Most rollout rows are tool output or assistant text. Screen those out before
+// allocating a parser closure or walking through every handler.
+const CODEX_INTERESTING_HEAD = /"token_count"|"turn_context"|thread_settings_applied|"task_started"|"token_usage_record"|"type":"compacted"|"UserMessage"|"role":"user"|"event_msg"|"type":"(?:function_call|custom_tool_call)"/;
+
 function codexLine(b: Builder, line: Buffer, s: CodexState): void {
   const n = s.lineNo++;
   const head = line.toString("latin1", 0, Math.min(line.length, 260));
+  if (n !== 0 && !CODEX_INTERESTING_HEAD.test(head)) return;
   const f = b.facts;
   const parse = (): Rec | null => {
     try { const v: unknown = JSON.parse(line.toString('utf8')); if (isRec(v)) return v; } catch { /* below */ }

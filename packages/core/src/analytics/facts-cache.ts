@@ -100,9 +100,9 @@ export class FactsCache {
   }
 
   /** Probe of an unchanged file, else a fresh one from `probe` (null: unreadable). */
-  probe(file: string, size: number, mtimeMs: number, probe: () => Probe | null): Probe | null {
+  probe(file: string, size: number, mtimeMs: number, probe: () => Probe | null, full = false): Probe | null {
     const old = this.probes.get(file);
-    if (old && old.size === size && old.mtimeMs === mtimeMs) return old;
+    if (old && old.size === size && old.mtimeMs === mtimeMs && (!full || old.tail)) return old;
     const fresh = probe();
     if (fresh) { this.probes.set(file, fresh); this.probesDirty = true; }
     return fresh;

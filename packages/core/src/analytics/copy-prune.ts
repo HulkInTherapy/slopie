@@ -9,7 +9,7 @@
  *   harness   from its first records (or bounded record headers further in, see `classify`)
  *   identity  the native session id from its first records, when there is one
  *   head      sha1 of its first HEAD bytes
- *   tail      sha1 of its last TAIL bytes
+ *   tail      sha1 of its last TAIL bytes, read only for candidate copies of native files
  *
  * and a file C is skipped when another file F of the same harness and head is at
  * least as long and holds C's last TAIL bytes at the same offset: C is then a prefix snapshot
@@ -40,6 +40,7 @@ export interface Probe {
   /** Native session id from the first records ('' when none was found). */
   identity: string;
   head: string;
+  /** Empty on head-only probes until a copy actually has to be verified. */
   tail: string;
   /** The harness was only found beyond the first block. */
   deep?: boolean;
@@ -117,22 +118,22 @@ function identityOf(harness: NativeHarness | 'auto' | null, head: Buffer): strin
 }
 
 /** Bounded probe of one file. `known`: the harness of a live root (archive copies are classified from content). */
-export function probeFile(file: string, known: NativeHarness | null): Probe | null {
+export function probeFile(file: string, known: NativeHarness | null, headOnly = false): Probe | null {
   let fd: number;
   try { fd = fs.openSync(file, 'r'); } catch { return null; }
   try {
     const stat = fs.fstatSync(fd);
     if (!stat.isFile()) return null;
     // A live file's harness is known: its head is all that is needed. Archive copies are classified from content.
-    const head = readAt(fd, Math.min(known ? HEAD * 2 : SNIFF, stat.size), 0);
+    const head = readAt(fd, Math.min(known ? (headOnly ? HEAD : HEAD * 2) : SNIFF, stat.size), 0);
     const compressed = head.length >= 4 && head.readUInt32LE(0) === ZSTD_MAGIC;
     let harness: Probe['harness'] = compressed ? 'auto' : known ?? sniffBlock(head);
     let deep = false;
     const history = !harness && HISTORY_LINE.test(head.toString('utf8', 0, Math.min(head.length, 4096)));
     if (!harness && !history && stat.size > SNIFF) { harness = classifyDeep(fd, stat.size); deep = harness !== null; }
     const probe: Probe = {
-      size: stat.size, mtimeMs: stat.mtimeMs, harness, identity: compressed ? ROLLOUT_ID.exec(file)?.[1] ?? '' : identityOf(harness, head),
-      head: sha1(head.subarray(0, HEAD)), tail: sha1(readAt(fd, Math.min(TAIL, stat.size), Math.max(0, stat.size - TAIL))),
+      size: stat.size, mtimeMs: stat.mtimeMs, harness, identity: compressed ? ROLLOUT_ID.exec(file)?.[1] ?? '' : headOnly ? '' : identityOf(harness, head),
+      head: sha1(head.subarray(0, HEAD)), tail: headOnly ? '' : sha1(readAt(fd, Math.min(TAIL, stat.size), Math.max(0, stat.size - TAIL))),
     };
     if (deep) probe.deep = true;
     if (history) probe.history = true;
@@ -228,6 +229,12 @@ export function pruneCopies(candidates: readonly PruneCandidate[], cached: Reado
   }
   const skipped = new Map<string, string>(), relations: PrefixRelation[] = [], deferred: PruneResult['deferred'] = new Map();
   let verifiedReads = 0;
+  const tails = new Map<string, string | null>();
+  const tailOf = (c: PruneCandidate): string | null => {
+    if (c.probe.tail) return c.probe.tail;
+    if (!tails.has(c.file)) { verifiedReads++; tails.set(c.file, tailAt(c.file, c.probe.size)); }
+    return tails.get(c.file) ?? null;
+  };
   for (const list of groups.values()) {
     if (list.length < 2) continue;
     // Longest first; a live copy before an archived one of the same length; then by path (deterministic).
@@ -239,8 +246,13 @@ export function pruneCopies(candidates: readonly PruneCandidate[], cached: Reado
         const old = cached.get(c.file);
         let ok = false;
         if (old && old.by === f.file && old.size === c.probe.size && old.mtimeMs === c.probe.mtimeMs && old.bySize === f.probe.size && old.byMtimeMs === f.probe.mtimeMs) ok = true;
-        else if (f.probe.size === c.probe.size) ok = f.probe.tail === c.probe.tail;
-        else { verifiedReads++; ok = tailAt(f.file, c.probe.size) === c.probe.tail; }
+        else {
+          const tail = tailOf(c);
+          if (tail !== null) {
+            if (f.probe.size === c.probe.size) ok = tailOf(f) === tail;
+            else { verifiedReads++; ok = tailAt(f.file, c.probe.size) === tail; }
+          }
+        }
         if (!ok) continue;
         skipped.set(c.file, f.file);
         relations.push({file: c.file, size: c.probe.size, mtimeMs: c.probe.mtimeMs, by: f.file, bySize: f.probe.size, byMtimeMs: f.probe.mtimeMs});

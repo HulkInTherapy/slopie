@@ -298,7 +298,7 @@ class LocalAuditSession implements AuditSession {
         this.detail = {...this.detail, harnesses: this.detail.harnesses.map(h => h.harness === harness ? {...h, files: row.files, bytes: row.bytes, discovered: true, absent: row.files === 0} : h),
           counts: {...this.detail.counts, files: this.detail.counts.files + row.files, bytes: this.detail.counts.bytes + row.bytes}};
         this.progress('discovering', 'Finding your agents', 0, null);
-      }, (file, size, mtimeMs, known) => cache.probe(file, size, mtimeMs, () => probeFile(file, known)));
+      }, (file, size, mtimeMs, known) => cache.probe(file, size, mtimeMs, () => probeFile(file, known), true));
       t = lap('discoverMs', t);
       // ---- copies: a file that is a prefix snapshot of a longer copy of the same session is not parsed.
       let relations: PrefixRelation[] = [];
@@ -307,7 +307,7 @@ class LocalAuditSession implements AuditSession {
         const candidates = [];
         for (const job of found.jobs as (ScanJob & {mtimeMs: number})[]) {
           if (job.harness === 'auto') continue;
-          const probe = cache.probe(job.file, job.size, job.mtimeMs, () => probeFile(job.file, job.harness as NativeHarness));
+          const probe = cache.probe(job.file, job.size, job.mtimeMs, () => probeFile(job.file, job.harness as NativeHarness, !job.archive));
           if (probe) candidates.push({file: job.file, probe, archive: !!job.archive});
         }
         const pruned = pruneCopies(candidates, cache.relations);
