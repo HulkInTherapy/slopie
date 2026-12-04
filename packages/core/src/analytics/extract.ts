@@ -25,6 +25,7 @@ import {localClock} from './story-time.js';
 import {StreamHashes} from './copy-prune.js';
 
 /**
+ * 13: filter orchestration relays from user-role messages and Claude history entries.
  * 12: excerpts skip generated text (percent-encoded ids, `a:b:c` tool chains, prompts with markdown links).
  * 11: prose-first excerpts (paths, links and long tokens shortened instead of rejecting the prompt), excerpts for the first and
  *     last few prompts of every file (same-session stand-ins), `exw` marks an excerpt withheld for a sensitive topic.
@@ -33,7 +34,7 @@ import {StreamHashes} from './copy-prune.js';
  * 8: deferred Codex compactions keep their request-time model/tier; unknown Codex identities stay unknown;
  *    per-prompt word lists replace per-file word counters; archive sources carry their native identity.
  */
-export const FACTS_VERSION = 12;
+export const FACTS_VERSION = 13;
 
 export type NativeHarness = Exclude<AuditHarness, 'opencode' | 'cursor' | 'gemini' | 'copilot' | 'antigravity'>;
 
@@ -182,6 +183,9 @@ function textOf(content: unknown): string {
 /** Text a harness injects into the user role. Anything starting with these is not a prompt. */
 const INJECTED_PREFIXES: readonly [string, string][] = [
   ['<task-notification>', 'task_notification'],
+  ['Delegated task node:', 'delegated_task'], ['[T3 Code: the agent in T3 thread ', 'cross_session_message'],
+  ['[SYSTEM NOTIFICATION', 'system_notification'], ['Caveat: The messages below', 'local_command_output'],
+  ['<system-reminder>', 'system_reminder'],
   ['<local-command-stdout>', 'local_command_output'], ['<local-command-stderr>', 'local_command_output'],
   ['<local-command-caveat>', 'local_command_output'],
   ['[Request interrupted', 'interrupt_marker'], ['<turn_aborted>', 'interrupt_marker'],
@@ -1068,8 +1072,8 @@ export function readHistory(file: string, options: ExtractOptions, previous: {da
 /**
  * `~/.claude/history.jsonl` is Claude Code's log of what the user typed. It
  * gives sessions whose transcript is gone, and the typed text (without
- * expanded pastes) of live ones: `display` starting with `/` is a slash
- * command, anything else a human prompt.
+ * expanded pastes) of live ones. `display` starting with `/` is a slash
+ * command. The shared user-role classifier handles injected text.
  */
 export function extractHistory(file: string, options: ExtractOptions = {}): HistoryEntry[] {
   let raw: string;
@@ -1087,10 +1091,11 @@ export function parseHistory(raw: string, options: ExtractOptions = {}, into: Hi
     if (!isRec(r)) continue;
     const display = typeof r.display === 'string' ? r.display.trim() : '';
     if (!display) continue;
-    const command = display.startsWith('/');
-    const text = command ? '' : clean(display.length > MAX_PROMPT_CHARS ? display.slice(0, MAX_PROMPT_CHARS) : display);
-    const entry: HistoryEntry = {sessionId: str(r.sessionId), at: time(r.timestamp), project: str(r.project), kind: command ? 'command' : 'human', text};
-    if (!command) {
+    const classified = classifyText(display);
+    const kind = display.startsWith('/') ? 'command' : classified.kind;
+    const text = kind === 'human' ? clean(classified.text.slice(0, MAX_PROMPT_CHARS)) : '';
+    const entry: HistoryEntry = {sessionId: str(r.sessionId), at: time(r.timestamp), project: str(r.project), kind, text};
+    if (kind === 'human') {
       const pasted = isRec(r.pastedContents) && Object.keys(r.pastedContents).length > 0;
       if (pasted) entry.paste = true;
       entry.f = featurize({text, typed: true, hasPaste: pasted});

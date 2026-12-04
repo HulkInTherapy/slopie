@@ -50,6 +50,45 @@ const codexRollout = (turns: number, from = 0) => {
 };
 
 describe('story in the audit pipeline', () => {
+  it('keeps harness relays out of prompt counts, language stats and first/last quotes', async () => {
+    const {dirs, options, write} = home();
+    const file = path.join(dirs.claude, 'projects', 'p', 's1.jsonl');
+    const first = 'Check the Synthetic Widget';
+    const last = 'Ship the final Synthetic Widget';
+    const genuine = [user('first', first, 20), user('last', last, 21)];
+    write(file, genuine);
+    const baseline = (await run(options)).launch!.story!;
+
+    const body = ' thank you, fuck, repeat this phrase over and over';
+    const relays = [
+      'Delegated task node: test' + body,
+      '[T3 Code: the agent in T3 thread "synthetic" sent this message, not the user.]\n' + body,
+      '<task-notification>' + body + '</task-notification>',
+      '[SYSTEM NOTIFICATION]' + body,
+      'This session is being continued from a previous conversation.' + body,
+      'Caveat: The messages below' + body,
+      '<command-name>test</command-name>' + body,
+      '<local-command-stdout>' + body + '</local-command-stdout>',
+      '[Request interrupted by user]' + body,
+      '<system-reminder>' + body + '</system-reminder>',
+    ];
+    write(file, [
+      ...relays.map((text, i) => user(`before-${i}`, ` \n${text}`, i)),
+      user('first', `<system-reminder>${body}</system-reminder>\n${first}`, 20),
+      genuine[1],
+      ...relays.map((text, i) => user(`after-${i}`, text, 30 + i)),
+    ]);
+    write(path.join(dirs.claude, 'history.jsonl'), relays.map((display, i) => ({display, timestamp: at(50 + i), sessionId: 'history-only'})));
+    const snapshot = await run({...options, derivedCacheDir: path.join(dirs.cache, 'relays')});
+    const story = snapshot.launch!.story!;
+    expect(snapshot.metrics.humanPrompts.value).toBe(2);
+    expect(story.totals).toMatchObject({prompts: 2, words: baseline.totals.words});
+    expect(story.swearTimeline).toEqual(baseline.swearTimeline);
+    expect(story.highlights.catchphrase).toEqual(baseline.highlights.catchphrase);
+    expect(story.highlights.firstPrompt).toMatchObject({at: at(20), quote: first});
+    expect(story.highlights.latestPrompt).toMatchObject({at: at(21), quote: last});
+  });
+
   it('builds launch.story from synthetic history and keeps prompt text out of the cache', async () => {
     const {dirs, options, write} = home();
     const deep = 'filler words about the synthetic module '.repeat(8) + 'DEEP-MARKER-TEXT-SHOULD-NOT-BE-CACHED';
