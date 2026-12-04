@@ -112,6 +112,8 @@ export function publicStory(story: AuditStory): AuditStory {
     },
     awards: story.awards.map(a => ({...a, receipt: a.publicReceipt})),
     coldOpen: null,
+    // Counts only; a nudge line is typed text unless it is one of the plain nudge words.
+    ...(story.signals ? {signals: {...story.signals, nudgeWord: story.signals.nudgeWord && /^(continue|go on|keep going|proceed|resume)$/.test(story.signals.nudgeWord) ? story.signals.nudgeWord : null}} : {}),
   };
 }
 

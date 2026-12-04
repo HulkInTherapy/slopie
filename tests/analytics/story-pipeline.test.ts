@@ -77,8 +77,10 @@ describe('story in the audit pipeline', () => {
     const middle = user('u2', 'synthetic middle request', 5);
     write(file, [user('u1', 'my doctor said rest', 0), middle, user('u3', 'open /Users/example/file.txt', 10)]);
     const rejected = (await run(options)).launch!.story!.highlights;
+    // A sensitive first prompt is withheld with no same-session stand-in; a path is shortened, not rejected.
     expect(rejected.firstPrompt).toMatchObject({at: at(0), quote: null});
-    expect(rejected.latestPrompt).toMatchObject({at: at(10), quote: null});
+    expect(rejected.firstPrompt!.fallback).toBeUndefined();
+    expect(rejected.latestPrompt).toMatchObject({at: at(10), quote: 'open …/file.txt'});
 
     write(file, [user('u1', '\n  \n' + first + '\nSynthetic extra detail', 0), middle, user('u3', 'Check the   synthetic layout\nSynthetic appendix', 10)]);
     const firstRun = (await run({...options, derivedCacheDir: path.join(dirs.cache, 'excerpts')})).launch!.story!.highlights;

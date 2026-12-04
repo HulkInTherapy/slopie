@@ -220,11 +220,44 @@ export interface StoryHighlights {
   /** Private text (swears masked). */
   mostTypedLine: {text: string; count: number} | null;
   mostExpensivePrompt: {costUsd: number; quote: string | null; model: string | null; day: string; project: string | null; timesMedian: number; sharePct: number} | null;
-  firstPrompt: {day: string; /** ISO instant, for the time of day. */ at?: string; words: number; quote: string | null; shellCommand: boolean} | null;
-  latestPrompt: {day: string; at?: string; words: number; quote: string | null} | null;
+  /**
+   * `quote` is the first prose line of the year's first prompt. When that prompt has no prose line (only paths, code, a paste),
+   * it is the first prose line of the earliest later prompt of the same conversation, and `fallback` is true.
+   */
+  firstPrompt: {day: string; /** ISO instant, for the time of day. */ at?: string; words: number; quote: string | null; shellCommand: boolean; fallback?: boolean} | null;
+  /** As `firstPrompt`, in reverse: a fallback quote comes from the latest earlier prompt of the same conversation. */
+  latestPrompt: {day: string; at?: string; words: number; quote: string | null; fallback?: boolean} | null;
   fuse: {medianTurn: number; sessions: number; ofSessions: number; firstPromptSwears: number} | null;
   honeymoon: {model: string; label: string; politeEarlyPct: number; politeLatePct: number; swearEarlyPct: number; swearLatePct: number; firstDay: string} | null;
   gotAway: {project: string | null; prompts: number; activeDays: number; idleDays: number; lastDay: string; lastWords: string | null} | null;
+}
+
+/** Always-present counts over the dated prompts in scope (no thresholds), so slides never lack a number. */
+export interface StorySignals {
+  /** Human prompts counted (dated rows). */
+  prompts: number;
+  /** Conversations with ≥1 prompt. */
+  sessions: number;
+  /** F-words; swears, thanks and pleases counted exactly as the thanks_vs_swears card counts them. */
+  fbombs: number;
+  swears: number;
+  thanks: number;
+  please: number;
+  medianWords: number;
+  /** 0..100 share of prompts with ≤4 words. */
+  shortPromptPct: number;
+  /** One-line "continue" / "go on" / "keep going" nudges (as the continue_count card) and the most typed one (swears masked). */
+  nudges: number;
+  nudgeWord: string | null;
+  /** Conversations where a prompt launched ≥1 subagent, and the subagents launched in them. */
+  sessionsWithSubagents: number;
+  subagentsInThoseSessions: number;
+  /** Distinct observed canonical models. */
+  distinctModels: number;
+  /** Prompts that look like plan/spec work. */
+  planPrompts: number;
+  /** 0..100 share of prompts whose local hour is 22–23 or 0–4. */
+  nightPct: number;
 }
 
 export interface StoryEnrichment {
@@ -296,6 +329,8 @@ export interface AuditStory {
   /** Card 1 cold open: one specific, timestamped, safe quote (private) or null. */
   coldOpen: {quote: string; at: string; day: string; hour: number; why: 'first_prompt' | 'most_expensive' | 'last_words' | 'late_night'} | null;
   peakTime: StoryPeakTime | null;
+  /** Counts that do not depend on any card firing (manners, habits, delegation). Absent in stories built before it existed. */
+  signals?: StorySignals | null;
   enrichment: StoryEnrichment;
   /** featuresMs: feature-table build; detectorsMs: all detectors + story assembly; byDetector: per detector. */
   timings: {featuresMs: number; detectorsMs: number; byDetector?: Readonly<Record<string, number>>};

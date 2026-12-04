@@ -2,12 +2,12 @@
  * Builds `launch.story` from the feature table: detectors, rhythm, model
  * moods, projects, highlights, awards, cold open, archetype and peak time.
  */
-import type {AuditStory, StoryModelShare, StorySpend, StoryAward, StoryHarness, StoryHighlights, StoryModelMood, StoryPeakTime, StoryProject} from './story-contracts.js';
+import type {AuditStory, StoryModelShare, StorySpend, StoryAward, StoryHarness, StoryHighlights, StoryModelMood, StoryPeakTime, StoryProject, StorySignals} from './story-contracts.js';
 import {STORY_VERSION} from './story-contracts.js';
 import type {StoryRow, StoryTable} from './story-table.js';
-import {runDetectors, modelComparison, modelLabel, base, median, pct, defectionOf, lateNight, longestStreak, longestStretch, homeDir, type Draft} from './story-detectors.js';
+import {runDetectors, modelComparison, modelLabel, base, median, pct, defectionOf, lateNight, longestStreak, longestStretch, homeDir, mannersCounts, nudges, type Draft} from './story-detectors.js';
 import {assignArchetype, storyAwards} from './story-archetype.js';
-import {TICS, maskLine} from './story-lexicon.js';
+import {FLAG, TICS, has, maskLine} from './story-lexicon.js';
 import {HOUR_NAME, WEEKDAY_NAMES, dayName, daysBetween, localClock, monthName} from './story-time.js';
 import type {WordSet} from './story-typos.js';
 
@@ -53,6 +53,7 @@ export function buildStory(input: StoryInput): {story: AuditStory; detectorsMs: 
     awards: awards(rows, drafts),
     coldOpen: coldOpen(rows),
     peakTime: peakTime(rows),
+    signals: signals(rows),
     enrichment: {state: input.offline ? 'offline' : 'not_run', model: null, code: null, quotesSent: 0},
     timings: {featuresMs: 0, detectorsMs: 0, byDetector: ms},
     spend: emptySpend(), modelShare: emptyModelShare(),
@@ -169,13 +170,46 @@ function highlights(rows: readonly StoryRow[], drafts: Map<string, Draft>): Stor
     mostTypedLine: topLine && topLine[1] >= 3 ? {text: maskLine(topLine[0]), count: topLine[1]} : null,
     mostExpensivePrompt: exp ? {costUsd: num(exp, 'cost_usd') as number, quote: exp.quote ?? null, model: (num(exp, 'model') as string | null) ?? null, day: num(exp, 'day') as string,
       project: (num(exp, 'project') as string) ?? null, timesMedian: num(exp, 'times_median') as number, sharePct: num(exp, 'share_pct') as number} : null,
-    firstPrompt: first ? {day: first.day, at: new Date(first.ts).toISOString(), words: first.f.w, quote: first.excerpt ?? null, shellCommand: num(drafts.get('first_vs_latest'), 'first_is_shell_command') === true} : null,
-    latestPrompt: latest && latest !== first ? {day: latest.day, at: new Date(latest.ts).toISOString(), words: latest.f.w, quote: latest.excerpt ?? null} : null,
+    firstPrompt: first ? {day: first.day, at: new Date(first.ts).toISOString(), words: first.f.w, ...edgeQuote(rows, first, latest, 'first'), shellCommand: num(drafts.get('first_vs_latest'), 'first_is_shell_command') === true} : null,
+    latestPrompt: latest && latest !== first ? {day: latest.day, at: new Date(latest.ts).toISOString(), words: latest.f.w, ...edgeQuote(rows, latest, first, 'latest')} : null,
     fuse: fuse ? {medianTurn: num(fuse, 'median_first_swear_turn') as number, sessions: num(fuse, 'sessions_with_swear') as number, ofSessions: num(fuse, 'sessions_5plus') as number, firstPromptSwears: num(fuse, 'first_prompt_swears') as number} : null,
     honeymoon: honey ? {model: num(honey, 'model') as string, label: modelLabel(num(honey, 'model') as string), politeEarlyPct: num(honey, 'polite_early') as number, politeLatePct: num(honey, 'polite_late') as number,
       swearEarlyPct: num(honey, 'swear_early') as number, swearLatePct: num(honey, 'swear_late') as number, firstDay: num(honey, 'first_day') as string} : null,
     gotAway: away ? {project: num(away, 'project') as string, prompts: num(away, 'prompts') as number, activeDays: num(away, 'active_days') as number, idleDays: num(away, 'idle_days') as number,
       lastDay: num(away, 'last_day') as string, lastWords: away.quote ?? null} : null,
+  };
+}
+
+/**
+ * The excerpt of the first/latest prompt; when it has no prose line, the excerpt of the nearest prompt of the same
+ * conversation that does (later for the first prompt, earlier for the latest), never the other slide's prompt.
+ * A prompt withheld for a sensitive topic gets no stand-in.
+ */
+function edgeQuote(rows: readonly StoryRow[], row: StoryRow, other: StoryRow | undefined, side: 'first' | 'latest'): {quote: string | null; fallback?: boolean} {
+  if (row.excerpt) return {quote: row.excerpt};
+  if (row.excerptWithheld) return {quote: null};
+  const same = rows.filter(r => r.conv === row.conv && r !== row && r !== other && r.excerpt && (side === 'first' ? r.ts >= row.ts : r.ts <= row.ts));
+  const pick = side === 'first' ? same[0] : same.at(-1);
+  return pick ? {quote: pick.excerpt!, fallback: true} : {quote: null};
+}
+
+/** Counts that never depend on a card's guard. */
+function signals(rows: readonly StoryRow[]): StorySignals {
+  const n = rows.length;
+  const {fw, sw, th, pl} = mannersCounts(rows);
+  const nudge = nudges(rows);
+  const subs = new Map<string, number>();
+  for (const r of rows) if ((r.subs ?? 0) > 0) subs.set(r.conv, (subs.get(r.conv) ?? 0) + r.subs!);
+  return {
+    prompts: n, sessions: new Set(rows.map(r => r.conv)).size,
+    fbombs: fw, swears: sw, thanks: th, please: pl,
+    medianWords: r1(median(rows.map(r => r.f.w)) ?? 0),
+    shortPromptPct: r1(pct(rows.filter(r => r.f.w <= 4).length, n)),
+    nudges: nudge.rows.length, nudgeWord: nudge.ranked[0] ? maskLine(nudge.ranked[0][0]) : null,
+    sessionsWithSubagents: subs.size, subagentsInThoseSessions: [...subs.values()].reduce((a, b) => a + b, 0),
+    distinctModels: new Set(rows.filter(r => r.model && r.modelSrc === 'observed').map(r => r.model)).size,
+    planPrompts: rows.filter(r => has(r.f, FLAG.plan)).length,
+    nightPct: r1(pct(rows.filter(r => r.hour >= 22 || r.hour <= 4).length, n)),
   };
 }
 

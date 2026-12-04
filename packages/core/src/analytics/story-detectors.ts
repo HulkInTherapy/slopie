@@ -251,14 +251,20 @@ function honeymoon(c: DetectorContext): Draft | null {
   };
 }
 
-function thanksVsSwears(c: DetectorContext): Draft | null {
-  if (c.rows.length < TONE_MIN) return null;
+/** F-words, swear words (first six per prompt), thank-yous and pleases: the manners counts of the thanks_vs_swears card and `story.signals`. */
+export function mannersCounts(rows: readonly StoryRow[]): {fw: number; sw: number; th: number; pl: number} {
   let fw = 0, sw = 0, th = 0, pl = 0;
-  for (const r of c.rows) {
+  for (const r of rows) {
     for (const w of r.f.sws ?? []) { sw++; if (isFWord(w)) fw++; }
     if (has(r.f, FLAG.thanks)) th++;
     if (has(r.f, FLAG.please)) pl++;
   }
+  return {fw, sw, th, pl};
+}
+
+function thanksVsSwears(c: DetectorContext): Draft | null {
+  if (c.rows.length < TONE_MIN) return null;
+  const {fw, sw, th, pl} = mannersCounts(c.rows);
   const n = c.rows.length;
   if (sw >= 20) {
     const [word, k] = fw >= 15 ? ['f-bombs', fw] : ['swear words', sw];
@@ -327,11 +333,15 @@ function gotAway(c: DetectorContext): Draft | null {
 
 const NUDGE = /^(continue|go on|keep going|proceed|resume)\b/;
 const PET = /\b(babe|baby|bro|buddy|dude|man|love|my friend)\b/;
+/** One-line "continue"-style nudges and their exact lines, most typed first (the continue_count card and `story.signals`). */
+export function nudges(rows: readonly StoryRow[]): {rows: StoryRow[]; ranked: [string, number][]} {
+  const rs = rows.filter(r => r.f.sl && NUDGE.test(r.f.sl));
+  return {rows: rs, ranked: mostCommon(counter(rs.map(r => r.f.sl!)))};
+}
+
 function continueCount(c: DetectorContext): Draft | null {
-  const rs = c.rows.filter(r => r.f.sl && NUDGE.test(r.f.sl));
+  const {rows: rs, ranked} = nudges(c.rows);
   if (rs.length < 15) return null;
-  const exact = counter(rs.map(r => r.f.sl!));
-  const ranked = mostCommon(exact);
   const [word, n] = ranked[0]!;
   const gaps = rs.map(r => r.gapReplyS).filter((g): g is number => !!g);
   const g = gaps.length >= 8 ? median(gaps) : null;

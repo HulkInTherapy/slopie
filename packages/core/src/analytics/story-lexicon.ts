@@ -34,6 +34,8 @@ export interface PromptFeatures {
 export const FLAG = {
   paste: 1, image: 2, code: 4, url: 8, pasteSuspect: 16, slur: 32, polite: 64, thanks: 128, sorry: 256,
   multiPunct: 512, question: 1024, delegate: 2048, lets: 4096, please: 8192, history: 16384,
+  /** Plan / spec / roadmap work (facts v11+). */
+  plan: 32768,
 } as const;
 export const has = (f: PromptFeatures, flag: number) => (f.fl & flag) !== 0;
 
@@ -53,6 +55,7 @@ const POLITE = /\b(please|pls|plz|thanks|thank you|thank u|thx|ty|appreciate|gre
 const THANKS = /\b(thanks|thank you|thank u|thx|ty|appreciate it|great job|good job|well done|nice work)\b/;
 const SORRY = /\b(sorry|my bad|apologi[sz]e)\b/;
 const FRUSTRATION = /\b(again|still not|still doesn't|still isn't|i told you|i said|i already|not working|doesn't work|didn't work|isn't working|why (?:the|did|are|is|would) |what the|seriously|come on|for the last time|how many times|are you (?:kidding|serious|dumb|stupid))\b/g;
+const PLAN = /\b(plan|plans|planning|spec|specs|specification|roadmap|prd|design doc|architecture|milestones?)\b/;
 const DELEGATE = /\b(sub-?agents?|agents? in parallel|parallel agents?|spawn|launch (?:\w+ )?agents?|team of agents|multiple agents|\d+ agents)\b/;
 const FILLER = /\b(basically|kind of|sort of|i guess|i mean|you know|like,|um+|uh+|okay so|so yeah|whatever)\b/g;
 const PERFECTION = /\b(best possible|perfect(?:ly)?|exactly|properly|every single|completely|100%|flawless|world[- ]class|insanely|extremely)\b/g;
@@ -203,6 +206,7 @@ export function featurize(input: FeaturizeInput): PromptFeatures {
   if (/[!?]{3,}/.test(raw)) fl |= FLAG.multiPunct;
   if (trimmed.endsWith('?') || (QWORDS.has(first) && all.length < 40)) fl |= FLAG.question;
   if (DELEGATE.test(low)) fl |= FLAG.delegate;
+  if (PLAN.test(low)) fl |= FLAG.plan;
   if (/\blet'?s\b/.test(rawLow)) fl |= FLAG.lets;
   if (/\b(please|pls|plz)\b/.test(rawLow)) fl |= FLAG.please;
   if (input.typed) fl |= FLAG.history;
@@ -250,15 +254,98 @@ export function safeQuote(text: string, maxLength = 90): string | null {
   return (space > 0 ? cut.slice(0, space) : cut) + '…';
 }
 
-/** A first-line excerpt for the opening and closing prompt slots. */
+const LINE_BREAK = /\r\n?|[\n\u2028\u2029]/;
+const FENCE_LINE = /^\s*(?:```|~~~)/;
+/** Stack frames, tracebacks, error banners, log prefixes, diff and caret markers. */
+const STACK_LINE = /^\s*(?:at\s+(?:async\s+)?[\w$.<>[\]]*\s*\(?.*:\d+(?::\d+)?\)?\s*$|at\s+\S*[.(]\S*\s*$|File ".*", line \d+|Traceback \(most recent call last\)|(?:[A-Z]\w*\.)*[A-Z]\w*(?:Error|Exception|Warning)\b(?::|\s*$)|#\d+\s+0x[0-9a-f]+|\.{3}\s*\d+\s+more|Caused by:|\^+\s*$|[+-]{3}\s|@@\s|\[?\d{4}-\d\d-\d\d[T ]\d\d:\d\d|\d+\s*\|)/;
+const EXCERPT_URL = /\b(?:https?|ftp|file|wss?):\/\/[^\s<>"'`]+|\bwww\.[^\s<>"'`]+/gi;
+/** Scheme-less links: a host with a common top-level domain, optionally with a path. */
+const EXCERPT_HOST = /\b(?:[a-z0-9-]+\.)+(?:com|org|net|io|dev|ai|app|co|so|me|xyz|gg|edu|gov|ly|to)\b(?:\/[^\s<>"'`]*)?/gi;
+const EXCERPT_EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}/g;
+/** Redaction masks (`‹redacted:…›`, `[REDACTED…]`, `<redacted…>`) and well-known key prefixes. */
+const EXCERPT_SECRET = /‹redacted:[^›]*›|\[REDACTED[^\]]*\]|<redacted[^>]*>|\b(?:sk-[A-Za-z0-9_-]+|tvly-[A-Za-z0-9_-]+|AKIA[A-Z0-9]{8,}|gh[pousr]_[A-Za-z0-9]{8,}|xox[abpr]-[A-Za-z0-9-]+)/g;
+/** Absolute, home, relative-dot or Windows paths, and bare relative paths with a file extension or ≥2 slashes. */
+const EXCERPT_PATH = /(?:[A-Za-z]:\\(?:[^\s\\]+\\)*[^\s\\]*|(?:~|\.{1,2}|\$HOME)?\/[^\s/'"`()<>[\]{},;]+(?:\/[^\s/'"`()<>[\]{},;]*)+|\/[^\s/'"`()<>[\]{},;]+\.[A-Za-z0-9]{1,8}\b|[\w@.-]+(?:\/[\w@.-]+){2,}\/?|[\w@.-]+\/[\w@-]+\.[A-Za-z0-9]{1,8}\b)/g;
+/** Hashes, keys, ids, base64: ≥24 chars of [A-Za-z0-9_+/=-] with a digit (long plain words survive). */
+const EXCERPT_LONG = /[A-Za-z0-9_+=-]{24,}/g;
+const MARKERS = /…\/\S*|\[(?:link|email|redacted)\]|…/g;
+/** `[label](target)`: typed prompts almost never carry one. */
+const MD_LINK = /\[[^\]\n]{1,200}\]\([^)\s]{1,500}\)/;
+/** Machine strings that slip past the other rules: percent-encoded tokens and `a:b:c` chains (tool and task ids). */
+const EXCERPT_MACHINE = /\S*%[0-9A-Fa-f]{2}\S*|\S+:\S+:\S+/g;
+const TRAIL = /[.,;:!?)\]]+$/;
+
+/** Replaces paths, links, emails, secrets and long tokens inside one line with short markers. */
+function scrubLine(line: string): string {
+  const keepTrail = (to: (m: string) => string) => (m: string) => { const t = TRAIL.exec(m)?.[0] ?? ''; return to(t ? m.slice(0, -t.length) : m) + t; };
+  return line
+    .replace(EXCERPT_SECRET, '[redacted]')
+    .replace(EXCERPT_URL, keepTrail(() => '[link]'))
+    .replace(EXCERPT_EMAIL, '[email]')
+    .replace(EXCERPT_HOST, keepTrail(() => '[link]'))
+    .replace(EXCERPT_PATH, keepTrail(m => {
+      const name = m.split(/[\\/]+/).filter(Boolean).at(-1) ?? '';
+      return name ? `…/${name.length > 40 ? name.slice(0, 39) + '…' : name}` : '…';
+    }))
+    .replace(EXCERPT_LONG, m => (/\d/.test(m) || !/[a-z]/.test(m) || m.length >= 40 ? '…' : m))
+    .replace(/\s+/g, ' ').trim();
+}
+
+/** A scrubbed line that still reads like something a person typed (not only markers, code or symbols). */
+function prose(scrubbed: string): boolean {
+  // List bullets, checkboxes and quote marks are formatting, not code.
+  const rest = scrubbed.replace(MARKERS, ' ').replace(/^(?:[-*+>]\s+)+(?:\[[ xX]\]\s+)?/, '');
+  if (!/\p{L}{2,}/u.test(rest)) return false;
+  const visible = rest.replace(/\s+/g, '');
+  let letters = 0, code = 0;
+  for (const ch of visible) { if (/\p{L}/u.test(ch)) letters++; else if ('{}()[];=<>|&$#\\`*^~'.includes(ch)) code++; }
+  if (letters < visible.length * 0.5 || code > visible.length * 0.12) return false;
+  // Lines of code: keywords at the start, or statement endings.
+  return !/^(?:import|export|const|let|var|function|def|class|return|if\s*\(|for\s*\(|while\s*\(|#include|package|using|SELECT|INSERT|UPDATE)\b.*[;{}()=:]/.test(rest.trim()) && !/[;{]\s*$/.test(rest.trim());
+}
+
+/**
+ * The opening/closing prompt excerpt: the first prose-like line (fences, code,
+ * file paths, URLs and stack traces skipped), with paths shortened to their
+ * file name, links to [link], long tokens to …, secrets to [redacted] and
+ * swears masked; ≤140 chars at a word boundary. Null only when nothing
+ * prose-like remains (empty, all secrets/paste) or the prose touches a
+ * sensitive topic.
+ */
 export function quoteExcerpt(text: string): string | null {
-  const cleaned = text.replace(PLACEHOLDER, '');
-  const line = cleaned.split(/\r\n?|[\n\u2028\u2029]/).find(part => part.trim());
-  if (!line || SENSITIVE.test(cleaned.replace(/\s+/g, ' ')) || SECRETISH.test(cleaned) || cleaned.includes('‹redacted:')) return null;
-  const excerpt = maskLine(line.replace(/\s+/g, ' ').trim());
-  if (excerpt.length <= 140) return excerpt;
+  return excerptOf(text).quote;
+}
+
+/**
+ * `quoteExcerpt` plus why it is null: `withheld` when the prose touches a
+ * sensitive topic (no other prompt of the session may stand in for it),
+ * otherwise the prompt simply has no prose line.
+ */
+export function excerptOf(text: string): {quote: string | null; withheld: boolean} {
+  // Markdown links mean the prompt was written by an agent or pasted from one (reports relayed as prompts), not typed.
+  if (MD_LINK.test(text)) return {quote: null, withheld: false};
+  const lines = text.replace(PLACEHOLDER, '').split(LINE_BREAK);
+  let fenced = false, first: string | null = null;
+  const proseLines: string[] = [];
+  for (const raw of lines) {
+    if (FENCE_LINE.test(raw)) { fenced = !fenced; continue; }
+    if (fenced || !raw.trim() || STACK_LINE.test(raw)) continue;
+    // Prompt text is capped upstream (4000 chars); bound direct callers the same way.
+    const capped = (raw.length > 4000 ? raw.slice(0, 4000) : raw).replace(EXCERPT_SECRET, '[redacted]');
+    // A line that is mostly encoded ids or tool chains was generated, not typed.
+    const machine = (capped.match(EXCERPT_MACHINE) ?? []).join('').length;
+    if (machine > capped.trim().length * 0.25) continue;
+    const line = scrubLine(capped.replace(EXCERPT_MACHINE, '…'));
+    if (!prose(line)) continue;
+    proseLines.push(line);
+    first ??= line;
+  }
+  if (first === null) return {quote: null, withheld: false};
+  if (SENSITIVE.test(proseLines.join(' '))) return {quote: null, withheld: true};
+  const excerpt = maskLine(first);
+  if (excerpt.length <= 140) return {quote: excerpt, withheld: false};
   const end = excerpt[139] === ' ' ? 139 : excerpt.lastIndexOf(' ', 138);
-  return (end >= 0 ? excerpt.slice(0, end) : '') + '…';
+  return {quote: (end >= 40 ? excerpt.slice(0, end).replace(/[\s,;:–-]+$/, '') : excerpt.slice(0, 139)) + '…', withheld: false};
 }
 
 /** Masks swears in a short typed line for display (no other filtering). */

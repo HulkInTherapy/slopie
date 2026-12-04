@@ -20,17 +20,20 @@ import {hasExclusionMarker} from '../markers.js';
 import {clean} from './source.js';
 import type {AuditHarness, AuditPromptLex} from './contracts.js';
 import {deriveStory, promptLex, isAgentTool, usageWeight, type StoryTextFacts, type TurnEvent, type TurnStats} from './story-extract.js';
-import {featurize, quoteExcerpt, safeQuote, topicWords, vocabularyWords, type PromptFeatures} from './story-lexicon.js';
+import {excerptOf, featurize, safeQuote, topicWords, vocabularyWords, type PromptFeatures} from './story-lexicon.js';
 import {localClock} from './story-time.js';
 import {StreamHashes} from './copy-prune.js';
 
 /**
+ * 12: excerpts skip generated text (percent-encoded ids, `a:b:c` tool chains, prompts with markdown links).
+ * 11: prose-first excerpts (paths, links and long tokens shortened instead of rejecting the prompt), excerpts for the first and
+ *     last few prompts of every file (same-session stand-ins), `exw` marks an excerpt withheld for a sensitive topic.
  * 10: extract first-line excerpts for opening and closing prompt slots.
  * 9: invalidate cached compactions counted alongside a later matching token delta.
  * 8: deferred Codex compactions keep their request-time model/tier; unknown Codex identities stay unknown;
  *    per-prompt word lists replace per-file word counters; archive sources carry their native identity.
  */
-export const FACTS_VERSION = 10;
+export const FACTS_VERSION = 12;
 
 export type NativeHarness = Exclude<AuditHarness, 'opencode' | 'cursor' | 'gemini' | 'copilot' | 'antigravity'>;
 
@@ -88,7 +91,9 @@ export interface PromptFact {
   lex?: AuditPromptLex;
   /** Story: safe quote candidate (fixed slots only). */
   q?: string;
+  /** Story: first prose line, shortened and masked (opening/closing slots only); `exw` when withheld for a sensitive topic. */
   excerpt?: string;
+  exw?: 1;
   /** Story: stats of the turn this prompt started, from this file. */
   t?: TurnStats;
   /** Codex: not inside a real (non-import) turn; replayed history when the thread was imported from another agent. */
@@ -959,7 +964,7 @@ function resumeBuilder(previous: SourceFacts, r: ResumeState, stat: fs.Stats): B
 function finishStory(b: Builder, harness: AuditHarness, options: ExtractOptions, from = 0): void {
   const f = b.facts;
   f.tz = options.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-  if (f.excluded) { for (const p of f.prompts) { p.text = ''; delete p.f; delete p.lex; delete p.q; delete p.excerpt; } delete f.story; return; }
+  if (f.excluded) { for (const p of f.prompts) { p.text = ''; delete p.f; delete p.lex; delete p.q; delete p.excerpt; delete p.exw; } delete f.story; return; }
   // Claude's typed text lives in history.jsonl; its transcripts expand pastes inline.
   f.story = deriveStory(f.prompts, b.events, b.interrupts, {typed: false, counters: harness !== 'claude' && !f.child, timezone: f.tz, from, previous: f.story});
 }
@@ -994,6 +999,8 @@ export interface HistoryEntry {
   /** Safe quote candidate (history prompts are short typed text; ≤90 chars, masked). */
   q?: string;
   excerpt?: string;
+  /** The excerpt was withheld for a sensitive topic. */
+  exw?: 1;
 }
 
 /** Story word counters of history.jsonl, per Claude session, keyed by local date ('' = undated). */
@@ -1091,8 +1098,9 @@ export function parseHistory(raw: string, options: ExtractOptions = {}, into: Hi
       if (lex) entry.lex = lex;
       const q = safeQuote(text, 90);
       if (q) entry.q = q;
-      const excerpt = quoteExcerpt(text);
-      if (excerpt) entry.excerpt = excerpt;
+      const excerpt = excerptOf(text);
+      if (excerpt.quote) entry.excerpt = excerpt.quote;
+      if (excerpt.withheld) entry.exw = 1;
       const key = entry.sessionId ?? '';
       let c = into.counters.get(key);
       if (!c) { c = {project: entry.project, vocab: new Map(), topics: new Map()}; into.counters.set(key, c); }
