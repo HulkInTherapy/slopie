@@ -851,7 +851,9 @@ var FLAG = {
   delegate: 2048,
   lets: 4096,
   please: 8192,
-  history: 16384
+  history: 16384,
+  /** Plan / spec / roadmap work (facts v11+). */
+  plan: 32768
 };
 var PLACEHOLDER2 = /\[(?:Pasted text|Image) #\d+[^\]]*\]/gi;
 var URL_RX = /https?:\/\/\S+/g;
@@ -890,6 +892,7 @@ var POLITE = /\b(please|pls|plz|thanks|thank you|thank u|thx|ty|appreciate|great
 var THANKS = /\b(thanks|thank you|thank u|thx|ty|appreciate it|great job|good job|well done|nice work)\b/;
 var SORRY = /\b(sorry|my bad|apologi[sz]e)\b/;
 var FRUSTRATION = /\b(again|still not|still doesn't|still isn't|i told you|i said|i already|not working|doesn't work|didn't work|isn't working|why (?:the|did|are|is|would) |what the|seriously|come on|for the last time|how many times|are you (?:kidding|serious|dumb|stupid))\b/g;
+var PLAN = /\b(plan|plans|planning|spec|specs|specification|roadmap|prd|design doc|architecture|milestones?)\b/;
 var DELEGATE = /\b(sub-?agents?|agents? in parallel|parallel agents?|spawn|launch (?:\w+ )?agents?|team of agents|multiple agents|\d+ agents)\b/;
 var FILLER = /\b(basically|kind of|sort of|i guess|i mean|you know|like,|um+|uh+|okay so|so yeah|whatever)\b/g;
 var PERFECTION = /\b(best possible|perfect(?:ly)?|exactly|properly|every single|completely|100%|flawless|world[- ]class|insanely|extremely)\b/g;
@@ -1063,6 +1066,7 @@ function featurize(input) {
   if (/[!?]{3,}/.test(raw)) fl |= FLAG.multiPunct;
   if (trimmed.endsWith("?") || QWORDS.has(first) && all.length < 40) fl |= FLAG.question;
   if (DELEGATE.test(low)) fl |= FLAG.delegate;
+  if (PLAN.test(low)) fl |= FLAG.plan;
   if (/\blet'?s\b/.test(rawLow)) fl |= FLAG.lets;
   if (/\b(please|pls|plz)\b/.test(rawLow)) fl |= FLAG.please;
   if (input.typed) fl |= FLAG.history;
@@ -1100,10 +1104,13 @@ function featurize(input) {
   return f;
 }
 var SENSITIVE = /\b(die|dying|suicid\w*|kill (?:my|me)\w*|depress\w*|demons?|deserve|anxiety|therap\w*|panic|lonely|worthless|hate myself|cry(?:ing)?|breakup|girlfriend|boyfriend|wife|husband|sex\w*|porn|nude|drunk|password|token|secret|api[_ -]?key|ssn|salary|loan|debt|visa|lawyer|doctor|hospital|meds?)\b/i;
+function hasSensitiveTopic(text) {
+  return SENSITIVE.test(text.replace(PLACEHOLDER2, " ").normalize("NFKC").replace(/\s+/g, " "));
+}
 var SECRETISH = /(sk-[A-Za-z0-9]|tvly-|AKIA|ghp_|xox[bp]-|@[\w.-]+\.\w{2,}|[A-Za-z0-9_-]{32,}|\/Users\/|\/home\/|~\/|https?:\/\/|\[REDACTED|<redacted)/;
 function safeQuote(text, maxLength = 90) {
   let t = text.replace(PLACEHOLDER2, "").replace(/\s+/g, " ").trim();
-  if (!t || SENSITIVE.test(t) || SECRETISH.test(t)) return null;
+  if (!t || hasSensitiveTopic(text) || SECRETISH.test(t)) return null;
   t = t.slice(0, maxLength + 40).replace(/[A-Za-z']+/g, (w) => {
     const l = w.toLowerCase();
     return isSwearWord(l) || isSlur(l) ? mask(w) : w;
@@ -1113,14 +1120,67 @@ function safeQuote(text, maxLength = 90) {
   const space = cut.lastIndexOf(" ");
   return (space > 0 ? cut.slice(0, space) : cut) + "\u2026";
 }
-function quoteExcerpt(text) {
-  const cleaned = text.replace(PLACEHOLDER2, "");
-  const line = cleaned.split(/\r\n?|[\n\u2028\u2029]/).find((part) => part.trim());
-  if (!line || SENSITIVE.test(cleaned.replace(/\s+/g, " ")) || SECRETISH.test(cleaned) || cleaned.includes("\u2039redacted:")) return null;
-  const excerpt = maskLine(line.replace(/\s+/g, " ").trim());
-  if (excerpt.length <= 140) return excerpt;
+var LINE_BREAK = /\r\n?|[\n\u2028\u2029]/;
+var FENCE_LINE = /^\s*(?:```|~~~)/;
+var STACK_LINE = /^\s*(?:at\s+(?:async\s+)?[\w$.<>[\]]*\s*\(?.*:\d+(?::\d+)?\)?\s*$|at\s+\S*[.(]\S*\s*$|File ".*", line \d+|Traceback \(most recent call last\)|(?:[A-Z]\w*\.)*[A-Z]\w*(?:Error|Exception|Warning)\b(?::|\s*$)|#\d+\s+0x[0-9a-f]+|\.{3}\s*\d+\s+more|Caused by:|\^+\s*$|[+-]{3}\s|@@\s|\[?\d{4}-\d\d-\d\d[T ]\d\d:\d\d|\d+\s*\|)/;
+var EXCERPT_URL = /\b(?:https?|ftp|file|wss?):\/\/[^\s<>"'`]+|\bwww\.[^\s<>"'`]+/gi;
+var EXCERPT_HOST = /\b(?:[a-z0-9-]+\.)+(?:com|org|net|io|dev|ai|app|co|so|me|xyz|gg|edu|gov|ly|to)\b(?:\/[^\s<>"'`]*)?/gi;
+var EXCERPT_EMAIL = /[\p{L}\p{M}\p{N}.!#$%&'*+/=?^_`{|}~-]+@[\p{L}\p{M}\p{N}-]+(?:\.[\p{L}\p{M}\p{N}-]+)*\.[\p{L}\p{M}]{2,}/gu;
+var EXCERPT_SECRET = /‹redacted:[^›]*›|\[REDACTED[^\]]*\]|<redacted[^>]*>|\b(?:sk-[A-Za-z0-9_-]+|tvly-[A-Za-z0-9_-]+|AKIA[A-Z0-9]{8,}|gh[pousr]_[A-Za-z0-9]{8,}|xox[abpr]-[A-Za-z0-9-]+)/g;
+var EXCERPT_PATH = /(?:[A-Za-z]:\\(?:[^\s\\]+\\)*[^\s\\]*|(?:~|\.{1,2}|\$HOME)?\/[^\s/'"`()<>[\]{},;]+(?:\/[^\s/'"`()<>[\]{},;]*)+|\/[^\s/'"`()<>[\]{},;]+\.[A-Za-z0-9]{1,8}\b|[\w@.-]+(?:\/[\w@.-]+){2,}\/?|[\w@.-]+\/[\w@-]+\.[A-Za-z0-9]{1,8}\b)/g;
+var EXCERPT_LONG = /[A-Za-z0-9_+=-]{24,}/g;
+var PARTIAL_MASK = /[\p{L}\p{N}_+/@-]\[(?:link|email|redacted)\]|\[(?:link|email|redacted)\][\p{L}\p{N}_+/@-]/u;
+var MARKERS = /…\/\S*|\[(?:link|email|redacted)\]|…/g;
+var MD_LINK = /\[[^\]\n]{1,200}\]\([^)\s]{1,500}\)/;
+var EXCERPT_MACHINE = /\S*%[0-9A-Fa-f]{2}\S*|\S+:\S+:\S+/g;
+var TRAIL = /[.,;:!?)\]]+$/;
+function scrubLine(line) {
+  const keepTrail = (to) => (m) => {
+    const t = TRAIL.exec(m)?.[0] ?? "";
+    return to(t ? m.slice(0, -t.length) : m) + t;
+  };
+  return line.replace(EXCERPT_SECRET, "[redacted]").replace(EXCERPT_URL, keepTrail(() => "[link]")).replace(EXCERPT_EMAIL, "[email]").replace(EXCERPT_HOST, keepTrail(() => "[link]")).replace(EXCERPT_PATH, keepTrail((m) => {
+    const name = m.split(/[\\/]+/).filter(Boolean).at(-1) ?? "";
+    return name ? `\u2026/${name.length > 40 ? name.slice(0, 39) + "\u2026" : name}` : "\u2026";
+  })).replace(EXCERPT_LONG, (m) => /\d/.test(m) || !/[a-z]/.test(m) || m.length >= 40 ? "\u2026" : m).replace(/\s+/g, " ").trim();
+}
+function prose(scrubbed) {
+  const rest = scrubbed.replace(MARKERS, " ").replace(/^(?:[-*+>]\s+)+(?:\[[ xX]\]\s+)?/, "");
+  if (!new RegExp("\\p{L}{2,}", "u").test(rest)) return false;
+  const visible = rest.replace(/\s+/g, "");
+  let letters = 0, code = 0;
+  for (const ch of visible) {
+    if (new RegExp("\\p{L}", "u").test(ch)) letters++;
+    else if ("{}()[];=<>|&$#\\`*^~".includes(ch)) code++;
+  }
+  if (letters < visible.length * 0.5 || code > visible.length * 0.12) return false;
+  return !/^(?:import|export|const|let|var|function|def|class|return|if\s*\(|for\s*\(|while\s*\(|#include|package|using|SELECT|INSERT|UPDATE)\b.*[;{}()=:]/.test(rest.trim()) && !/[;{]\s*$/.test(rest.trim());
+}
+function excerptOf(text) {
+  if (hasSensitiveTopic(text)) return { quote: null, withheld: true };
+  if (/"(?:[^"\\]|\\.)+"\s*@/.test(text)) return { quote: null, withheld: true };
+  if (MD_LINK.test(text)) return { quote: null, withheld: false };
+  const lines = text.replace(PLACEHOLDER2, "").split(LINE_BREAK);
+  let fenced = false, first = null;
+  for (const raw of lines) {
+    if (FENCE_LINE.test(raw)) {
+      fenced = !fenced;
+      continue;
+    }
+    if (fenced || !raw.trim() || STACK_LINE.test(raw)) continue;
+    const capped = (raw.length > 4e3 ? raw.slice(0, 4e3) : raw).replace(EXCERPT_SECRET, "[redacted]");
+    const machine = (capped.match(EXCERPT_MACHINE) ?? []).join("").length;
+    if (machine > capped.trim().length * 0.25) continue;
+    const line = scrubLine(capped.replace(EXCERPT_MACHINE, "\u2026"));
+    if (SECRETISH.test(line) || PARTIAL_MASK.test(line) || highEntropyRule.scan(line).length) return { quote: null, withheld: true };
+    if (!prose(line)) continue;
+    first ??= line;
+  }
+  if (first === null) return { quote: null, withheld: false };
+  const excerpt = maskLine(first);
+  if (excerpt.length <= 140) return { quote: excerpt, withheld: false };
   const end = excerpt[139] === " " ? 139 : excerpt.lastIndexOf(" ", 138);
-  return (end >= 0 ? excerpt.slice(0, end) : "") + "\u2026";
+  return { quote: (end >= 40 ? excerpt.slice(0, end).replace(/[\s,;:–-]+$/, "") : excerpt.slice(0, 139)) + "\u2026", withheld: false };
 }
 function maskLine(text) {
   return text.replace(/[A-Za-z']+/g, (w) => {
@@ -1159,6 +1219,7 @@ function promptLex(text, models) {
 var QUOTE_TOP = 8;
 var QUOTE_SUBAGENT_TOP = 5;
 var QUOTE_LAST_PER_PROJECT = 3;
+var EXCERPT_EDGE = 4;
 function deriveStory(prompts, events, interrupts, options) {
   const human = prompts.filter((p) => p.kind === "human" && p.at !== null).sort((a, b) => a.at - b.at);
   if (!human.length) return { vocab: null, topics: null };
@@ -1181,7 +1242,7 @@ function deriveStory(prompts, events, interrupts, options) {
   }
   turnStats(human, events, interrupts);
   const weight = /* @__PURE__ */ new Map();
-  const excerptSlots = /* @__PURE__ */ new Set([human[0]]);
+  const quoteSlots = /* @__PURE__ */ new Set([human[0]]);
   const byProject = /* @__PURE__ */ new Map();
   for (const p of human) {
     const k = p.project ?? "";
@@ -1189,18 +1250,21 @@ function deriveStory(prompts, events, interrupts, options) {
     list.push(p);
     byProject.set(k, list);
   }
-  for (const list of byProject.values()) for (const p of list.slice(-QUOTE_LAST_PER_PROJECT)) excerptSlots.add(p);
+  for (const list of byProject.values()) for (const p of list.slice(-QUOTE_LAST_PER_PROJECT)) quoteSlots.add(p);
+  const excerptSlots = /* @__PURE__ */ new Set([...quoteSlots, ...human.slice(0, EXCERPT_EDGE), ...human.slice(-EXCERPT_EDGE)]);
+  for (const p of human) if (!excerptSlots.has(p)) delete p.excerpt;
   for (const p of excerptSlots) {
-    if (!p.text) continue;
-    const excerpt = quoteExcerpt(p.text);
-    if (excerpt) p.excerpt = excerpt;
+    if (!p.text || p.exw) continue;
+    const { quote, withheld } = excerptOf(p.text);
+    if (quote) p.excerpt = quote;
+    if (withheld) p.exw = 1;
   }
-  const slots = new Set(excerptSlots);
+  const slots = new Set(quoteSlots);
   turnWeights(human, events, weight);
   for (const p of [...human].sort((a, b) => (weight.get(b) ?? 0) - (weight.get(a) ?? 0)).slice(0, QUOTE_TOP)) slots.add(p);
   for (const p of human.filter((p2) => (p2.t?.sa ?? 0) > 0).sort((a, b) => b.t.sa - a.t.sa).slice(0, QUOTE_SUBAGENT_TOP)) slots.add(p);
   for (const p of slots) {
-    if (!p.text) continue;
+    if (!p.text || p.exw) continue;
     const q = safeQuote(p.text, 90);
     if (q) p.q = q;
   }
@@ -1290,7 +1354,7 @@ var StreamHashes = class {
 };
 
 // packages/core/src/analytics/extract.ts
-var FACTS_VERSION = 10;
+var FACTS_VERSION = 14;
 var MAX_PROMPT_CHARS = 4e3;
 var isRec = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 var str = (v) => typeof v === "string" && v.length > 0 ? v : null;
@@ -1310,45 +1374,47 @@ function textOf(content) {
   for (const block of content) if (isRec(block) && typeof block.text === "string") parts.push(block.text);
   return parts.join("\n");
 }
-var INJECTED_PREFIXES = [
-  ["<task-notification>", "task_notification"],
-  ["<local-command-stdout>", "local_command_output"],
-  ["<local-command-stderr>", "local_command_output"],
-  ["<local-command-caveat>", "local_command_output"],
-  ["[Request interrupted", "interrupt_marker"],
-  ["<turn_aborted>", "interrupt_marker"],
-  ["<environment_context>", "environment_context"],
-  ["# AGENTS.md instructions", "agents_md"],
-  ["<user_instructions>", "agents_md"],
-  ["<external_codex_apps", "app_state"],
-  ["<recommended_plugins>", "app_state"],
-  ["<heartbeat>", "automation"],
-  ["The following is the Codex agent history", "guardian_review"],
-  ["You have new hive inbox message", "automation"],
-  ["Another Claude session sent a message", "cross_session_message"],
-  ["This session is being continued from a previous conversation", "compaction_summary"],
-  ["Your claude.ai usage limit has reset", "auto_continuation"],
-  ["Base directory for this skill:", "skill_expansion"]
+var INJECTED_HEADERS = [
+  [/^<task-notification>/, "task_notification"],
+  [/^Delegated task node:delegated-task:[^\s]+ \([^\r\n]*\) \[[a-z_ -]+\]:/i, "delegated_task"],
+  [/^\[T3 Code: the agent in T3 thread "[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}" sent this message, not the user\.\]/i, "cross_session_message"],
+  [/^\[SYSTEM NOTIFICATION(?: - NOT USER INPUT)?\]/, "system_notification"],
+  [/^Caveat: The messages below were generated by the user while running local commands(?=[.\r\n]|$)/, "local_command_output"],
+  [/^<system-reminder>/, "system_reminder"],
+  [/^<local-command-(?:stdout|stderr|caveat)>/, "local_command_output"],
+  [/^(?:\[Request interrupted by user(?: for tool use)?\]|<turn_aborted>)/, "interrupt_marker"],
+  [/^<environment_context>/, "environment_context"],
+  [/^(?:# AGENTS\.md instructions\s+<INSTRUCTIONS>|<user_instructions>)/, "agents_md"],
+  [/^(?:<external_codex_apps(?:\s+[\w-]+="[^"]*")*\s*>|<recommended_plugins>)/, "app_state"],
+  [/^<heartbeat>/, "automation"],
+  [/^The following is the Codex agent history(?=[:\r\n]|$)/, "guardian_review"],
+  [/^You have new hive inbox message(?:s)?(?=[:\r\n]|$)/, "automation"],
+  [/^Another Claude session sent a message(?=[:\r\n]|$)/, "cross_session_message"],
+  [/^This session is being continued from a previous conversation that ran out of context(?=[.\r\n]|$)/, "compaction_summary"],
+  [/^Your claude\.ai usage limit has reset(?=[.!\r\n]|$)/, "auto_continuation"],
+  [/^Base directory for this skill: (?:\/|~\/|[A-Za-z]:\\)[^\r\n]+/, "skill_expansion"]
 ];
 var SYSTEM_REMINDER = /<system-reminder>[\s\S]*?<\/system-reminder>/g;
 function classifyText(raw) {
-  const text = (raw.includes("<system-reminder>") ? raw.replace(SYSTEM_REMINDER, "") : raw).trim();
+  const trimmed = raw.trim();
+  const text = trimmed.includes("<system-reminder>") ? trimmed.replace(SYSTEM_REMINDER, "").trim() || trimmed : trimmed;
   if (!text) return { kind: "excluded", reason: "empty", text };
-  for (const [prefix, reason] of INJECTED_PREFIXES) if (text.startsWith(prefix)) return { kind: "excluded", reason, text };
+  for (const [header, reason] of INJECTED_HEADERS) if (header.test(text)) return { kind: "excluded", reason, text };
   if (text.startsWith("<command-name>") || text.startsWith("<command-message>")) return { kind: "command", reason: "slash_command", text };
   if (text.startsWith("<send_user_message_question_reply>")) return { kind: "answer", reason: "question_answer", text };
   return { kind: "human", reason: null, text };
 }
 var CODEX_STRIP = [/<in-app-browser-context[\s\S]*?<\/in-app-browser-context>/g, /<image name=[^>]*>\s*<\/image>/g, /<\/?image[^>]*>/g];
 function cleanCodexText(raw) {
-  let t = raw;
-  if (t.includes("<")) for (const rx of CODEX_STRIP) t = t.replace(rx, "");
-  const at = t.indexOf("## My request");
-  if (at >= 0) {
-    const rest = t.slice(at + "## My request".length), colon = rest.indexOf(":");
-    t = colon >= 0 ? rest.slice(colon + 1) : rest;
-  } else if (t.trimStart().startsWith("# Files mentioned by the user")) t = "";
-  return t.trim();
+  const browserContext = /^\s*<in-app-browser-context(?:\s[^>]*)?>[\s\S]*?<\/in-app-browser-context>/.test(raw);
+  let text = raw;
+  if (text.includes("<")) for (const rx of CODEX_STRIP) text = text.replace(rx, "");
+  text = text.trim();
+  if (/^# Files mentioned by the user:[ \t]*\r?\n/.test(text)) {
+    const request = /^## My request:[ \t]*/m.exec(text);
+    return request ? text.slice(request.index + request[0].length).trim() : "";
+  }
+  return browserContext ? text.replace(/^## My request:[ \t]*/, "").trim() : text;
 }
 function makeBuilder(file, harness, size, mtimeMs) {
   return {
@@ -1412,6 +1478,7 @@ function addPrompt(b, key, at, project, kind2, reason, text) {
     kind: kind2,
     reason,
     text: kind2 === "human" ? clean(text.length > MAX_PROMPT_CHARS ? text.slice(0, MAX_PROMPT_CHARS) : text) : "",
+    ...kind2 === "human" && hasSensitiveTopic(text) ? { exw: 1 } : {},
     before: b.currentModel,
     beforeProvider: b.currentProvider,
     after: null,
@@ -1757,7 +1824,8 @@ function finishCodex(b, s) {
     const key = `codex:${p.key ?? `${i}@${p.at ?? ""}`}`;
     if (reason) return addPrompt(b, key, p.at, p.project, "excluded", reason, "");
     if (p.imported) return addPrompt(b, key, p.at, p.project, "excluded", "imported_from_claude_transcript", "");
-    const c = classifyText(cleanCodexText(p.text));
+    const raw = classifyText(p.text);
+    const c = raw.kind === "human" ? classifyText(cleanCodexText(raw.text)) : raw;
     addPrompt(b, key, p.at, p.project, c.kind, c.reason, c.text);
     if (!p.inTurn) f.prompts[f.prompts.length - 1].imp = 1;
   });
@@ -2115,6 +2183,7 @@ function finishStory(b, harness, options, from = 0) {
       delete p.lex;
       delete p.q;
       delete p.excerpt;
+      delete p.exw;
     }
     delete f.story;
     return;
