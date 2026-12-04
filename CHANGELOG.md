@@ -2,6 +2,53 @@
 
 Public releases use package versions. Internal development phase numbers are planning milestones, not product versions. This public release consolidates a development snapshot; the original private development branches are preserved separately.
 
+## Unreleased
+
+### Wrapped v3: frost
+
+The paper-and-aura page is redesigned again: a frosty, pastel winter world with slopie as a character, and a page where every slide has its own illustration and motion.
+
+- **The look.** Pastel frost scenes (dawn, sky, snowfield, noon, spotlight, night, night snow) behind a 9:16 card, with a pressed grain over everything. In dark mode each light scene becomes a "blue hour" version, and the night slides flip to light ink. All art is embedded as WebP data URIs. Only the user's own personality emblem is carried.
+- **Type.** Bricolage Grotesque for headlines, Doto (round dot matrix) for every big number, Departure Mono for labels, and Geist for body text. All are SIL OFL and embedded; the licences are in `licenses/` and ship in the npm tarball. Instrument Serif is gone.
+- **slopie, the mascot.** Eleven poses (peek, note, shocked, love, ears, reading, goodbye and more). They blink and breathe, and there is a procedural fallback if an image is missing.
+- **Motion.** A shared spring-based motion system with one animation loop and per-slide cleanup. Reduced motion falls back to fades only. Frame time on the heaviest slides (tokens, team) is p95 16.7 ms at 1440×900.
+- **Slides.**
+  - **Hello:** a peeking slopie and a parallax 2026.
+  - **First words:** typed out with a date stamp.
+  - **Tokens:** 1,800 particles swarm into your number. A stamped tier and a tier ladder follow.
+  - **The bill:** a receipt prints out with a ka-ching total.
+  - **Showed up:** snow that settles into a calendar, with the streak glowing.
+  - **The clock:** a moon dial (a nightcap for night owls).
+  - **Models:** a glass podium.
+  - **Manners:** speech bubbles pop and stack.
+  - **Catchphrase:** typed, with fading echoes.
+  - **Prompt length:** a scroll unrolls as the chart draws.
+  - **Priciest prompt:** a coin flip.
+  - **Projects:** dealt index cards.
+  - **Team:** every subagent flies into orbit as a tiny slopie.
+  - **Last words:** night snow.
+  - **Personality:** three cards shuffle and yours flips.
+- **Copy.** Every line lives in one table (`wrapped/copy.ts`), in lowercase and in slopie's voice.
+- **Eight personalities, three legendary.**
+  - **Base:** the boss, the night owl, the hothead, the sweetheart, the architect, the speedrunner, the collector and the machine. Each is scored as observed / typical and clamped to 0–3. A personality needs 1.4× typical, and its rarity (common, rare, epic) follows the score.
+  - **Legendary:** the overlord, the vampire and the volcano, which need rare combinations.
+  - **The boss** now needs 2× typical subagents per session and at least 200 in total, so default Task-agent use no longer makes everyone the boss.
+- **Tiers.** Tourist, Regular (100M+), Token Billionaire (1B+), Token Tycoon (10B+) and Final Boss (20B+), plus a hidden tier at 50B shown as `???` until you reach it.
+- **Easter eggs.**
+  - A late-night greeting between 2 and 5 am.
+  - Fireworks on Dec 31 and Jan 1.
+  - Click slopie five times to make it dizzy.
+  - The Konami code.
+  - Unlocking the hidden tier.
+- **Share images.** Both are redrawn in the frost look (the 2026 hero, emblem, personality, tier, rarity and code, counts, and a mini calendar). Doto numbers are round in the images too. They still carry counts and fixed labels only.
+- **Data fixes.**
+  - First and last words are prose-first excerpts. Code fences, stack traces, paths, links, ids and generated text (percent-encoded ids, tool chains, prompts with markdown links) are skipped or shortened.
+  - A same-session stand-in is used when a prompt has no quotable line. A prompt withheld for a sensitive topic never gets a stand-in.
+  - Manners always shows when you have prompts.
+  - The story now carries the personality signals. The facts version is 12, so the facts are rebuilt once.
+- `slopie wrapped --json` adds the personality's rarity, and its tiers carry `hidden`. It still has no prompt text or project names.
+- The page is about 710 KB with all art and fonts (the cap is now 1.6 MB). The CSP still allows no network, and user strings are still written with `textContent` only.
+
 ## 1.9.10 (2026-12-03)
 
 ### Wrapped v2: paper and aura
