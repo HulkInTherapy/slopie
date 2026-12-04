@@ -3,10 +3,12 @@
 function sharePal() {
   // contrast: ink and labels are >= 4.5:1 on both the paper and the panel (checked in tests/wrapped/page.test.ts)
   return isDark() ? { paper: '#070a1f', paper2: '#101a5c', ink: '#eef0ff', label: '#b8bde8', line: 'rgba(238,240,255,.18)', acc: '#b9a8ff', onAcc: '#070a1f', glow: '#ff9ec7',
-    panel: 'rgba(24,32,88,.82)', panelLine: 'rgba(238,240,255,.16)', panelSolid: '#161e52', cellOn: '#c9bcff', cellOff: 'rgba(238,240,255,.10)', grain: .12, blend: 'screen', dark: true,
+    milk: 'rgba(170,180,255,.10)', sheen: 'rgba(238,240,255,.10)', panelSolid: '#2a3170', cellOn: '#cdbfff', cellOff: 'rgba(238,240,255,.12)',
+    blobs: [['#b9a8ff', .08, .1, .45, .26], ['#ff9ec7', .95, .9, .4, .16], ['#4c5bf0', .6, .2, .5, .22]], grain: .12, blend: 'screen', dark: true,
     wash: [['#b9a8ff', .10, .12, .1], ['#ff9ec7', .06, .9, .05], ['#4c5bf0', .22, .5, 1.05]] }
     : { paper: '#f4f5f9', paper2: '#eef0fb', ink: '#1a1d2b', label: '#555b70', line: 'rgba(26,29,43,.16)', acc: '#4c5bf0', onAcc: '#ffffff', glow: '#f6b8c4',
-    panel: 'rgba(255,255,255,.84)', panelLine: 'rgba(255,255,255,1)', panelSolid: '#fdfdff', cellOn: '#4c5bf0', cellOff: 'rgba(26,29,43,.08)', grain: .10, blend: 'multiply', dark: false,
+    milk: 'rgba(255,255,255,.42)', sheen: 'rgba(255,255,255,.5)', panelSolid: '#ebe8f4', cellOn: '#4c5bf0', cellOff: 'rgba(26,29,43,.09)',
+    blobs: [['#cdbdf6', .06, .1, .42, .55], ['#ffd2b0', .96, .88, .42, .5], ['#bfd8ff', .7, .05, .45, .5], ['#f6b8c4', .2, .95, .35, .35]], grain: .10, blend: 'multiply', dark: false,
     wash: [['#cdbdf6', .34, .1, .06], ['#bfd8ff', .36, .92, .1], ['#ffd2b0', .3, .08, .98], ['#f6b8c4', .22, .95, .9]] };
 }
 var shareImgs = {};
@@ -117,14 +119,37 @@ function renderShare(wide, scaleTo, keys) {
     });
     return facts.length ? (facts.length - 1) * gap : 0;
   }
-  /** The frosted panel: a soft shadow, a milky fill in the theme's colours, a bright hairline. */
+  /**
+   * The frosted panel: milky glass over the card itself. Soft pastel glows sit behind it, the paper under it is
+   * blurred into frost, then a milk layer, a sheen along the top and a bright rim. It reads as part of the
+   * card, not a sticker on it, and the text on it keeps its contrast.
+   */
   function panel(x, y, w, h) {
-    g.save(); g.shadowColor = t.dark ? 'rgba(0,0,0,.45)' : 'rgba(40,48,110,.16)'; g.shadowBlur = 60; g.shadowOffsetY = 24;
-    rrect(x, y, w, h, 36); g.fillStyle = t.panelSolid; g.fill(); g.restore();
-    rrect(x, y, w, h, 36); g.fillStyle = t.panel; g.fill();
-    var hi = g.createLinearGradient(0, y, 0, y + h); hi.addColorStop(0, t.dark ? 'rgba(238,240,255,.06)' : 'rgba(255,255,255,.7)'); hi.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = hi; g.fill();
-    g.lineWidth = 2; g.strokeStyle = t.panelLine; g.stroke();
+    var R = Math.min(48, h * .14);
+    t.blobs.forEach(function (b) {
+      var bx = x + w * b[1], by = y + h * b[2], br = w * b[3], bgr = g.createRadialGradient(bx, by, 0, bx, by, br);
+      bgr.addColorStop(0, rgba(b[0], b[4])); bgr.addColorStop(1, rgba(b[0], 0)); g.fillStyle = bgr; g.fillRect(bx - br, by - br, br * 2, br * 2);
+    });
+    g.save(); g.shadowColor = t.dark ? 'rgba(0,0,0,.35)' : 'rgba(70,78,150,.14)'; g.shadowBlur = 70; g.shadowOffsetY = 26;
+    rrect(x, y, w, h, R); g.fillStyle = t.dark ? 'rgba(12,16,48,.3)' : 'rgba(255,255,255,.3)'; g.fill(); g.restore();
+    // frost: what is under the glass, blurred (where canvas filters exist; elsewhere the paper is already soft)
+    var pad = 60, kx = cv.width / W, tmp = document.createElement('canvas');
+    tmp.width = Math.max(1, Math.round((w + 2 * pad) * kx)); tmp.height = Math.max(1, Math.round((h + 2 * pad) * kx));
+    tmp.getContext('2d').drawImage(cv, Math.round((x - pad) * kx), Math.round((y - pad) * kx), tmp.width, tmp.height, 0, 0, tmp.width, tmp.height);
+    g.save(); rrect(x, y, w, h, R); g.clip();
+    if ('filter' in g) g.filter = 'blur(' + Math.round(26) + 'px) saturate(1.15)';
+    g.drawImage(tmp, x - pad, y - pad, w + 2 * pad, h + 2 * pad);
+    g.filter = 'none';
+    g.fillStyle = t.milk; g.fillRect(x, y, w, h);
+    var sheen = g.createLinearGradient(0, y, 0, y + h * .45); sheen.addColorStop(0, t.sheen); sheen.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = sheen; g.fillRect(x, y, w, h * .45);
+    var edge = g.createRadialGradient(x + w / 2, y + h / 2, Math.min(w, h) * .3, x + w / 2, y + h / 2, Math.max(w, h) * .62);
+    edge.addColorStop(0, 'rgba(255,255,255,0)'); edge.addColorStop(1, t.dark ? 'rgba(200,210,255,.07)' : 'rgba(255,255,255,.35)');
+    g.fillStyle = edge; g.fillRect(x, y, w, h);
+    g.restore();
+    var rim = g.createLinearGradient(x, y, x + w * .6, y + h);
+    rim.addColorStop(0, t.dark ? 'rgba(238,240,255,.42)' : 'rgba(255,255,255,1)'); rim.addColorStop(1, t.dark ? 'rgba(238,240,255,.08)' : 'rgba(255,255,255,.45)');
+    rrect(x + 1, y + 1, w - 2, h - 2, R - 1); g.lineWidth = 2; g.strokeStyle = rim; g.stroke();
     claim(x, y, w, h);
   }
   /** Panel contents: stats, a divider, the caption and the calendar. Returns the height it used. */
@@ -165,24 +190,24 @@ function renderShare(wide, scaleTo, keys) {
   if (!wide) {
     var m = 84, y = 0;
     mono(26, t.ink); g.fillText(label, m, 120); mono(26, t.label, 'right'); g.fillText('SLOPIE', W - m, 120); claim(0, 86, W, 50);
-    y = 140 + heroAt((W - 800) / 2, 130, 800) * .84;
-    emblemAt(W / 2, y + 140, 320); y += 300;
+    y = 128 + heroAt((W - 720) / 2, 120, 720) * .84;
+    emblemAt(W / 2, y + 122, 280); y += 262;
     var s1 = fitSize(pr.name.toLowerCase(), function (z) { display(z, t.ink, 'center'); }, W - 2 * m, 120, 48);
     g.fillText(pr.name.toLowerCase(), W / 2, y + s1 * .8); claim(m, y, W - 2 * m, s1); y += s1 * .8 + 20;
     body(34, t.label, 'center');
     wrap(pr.line, 860).slice(0, 2).forEach(function (ln, i) { g.fillText(ln, W / 2, y + 34 + i * 46); claim(m, y + i * 46, W - 2 * m, 46); y += 46; });
     y += 30;
     y += pills(W / 2, y, 24, 'center') + 64;
-    var foot = 1872, pw = W - 2 * m, ph = panelBody(m, 0, pw, 48, 100, 22, 20, true);
+    var foot = 1872, pm = 60, pw = W - 2 * pm, ph = panelBody(pm, 0, pw, 60, 128, 26, 23, true);
     // facts get whatever room is left between the pills and the panel (fewer facts before anything cramps)
     var room = foot - 70 - ph - y;
     while (facts.length && (facts.length - 1) * 54 + 34 + 56 > room) facts = facts.slice(0, -1);
     if (facts.length) { y += 8; y += factList(W / 2, y + 26, 34, 54, 'center', W - 2 * m) + 56; }
     var py = Math.max(y, foot - 70 - ph);
-    panel(m, py, pw, ph); panelBody(m, py, pw, 48, 100, 22, 20);
+    panel(pm, py, pw, ph); panelBody(pm, py, pw, 60, 128, 26, 23);
     footer(m, foot, 28);
   } else {
-    var L = 80, x = 740, maxW = W - x - L;
+    var L = 80, x = 720, maxW = W - x - 60;
     mono(22, t.ink); g.fillText(label, L, 84); mono(22, t.label, 'right'); g.fillText('SLOPIE', W - L, 84); claim(0, 56, W, 40);
     var hh = heroAt(L + 20, 104, 540);
     emblemAt(L + 290, 104 + hh * .86 + 170, 290);
@@ -191,11 +216,11 @@ function renderShare(wide, scaleTo, keys) {
     body(26, t.label); yy += 14;
     wrap(pr.line, maxW).slice(0, 2).forEach(function (ln) { yy += 36; g.fillText(ln, x, yy); claim(x, yy - 28, maxW, 36); });
     yy += 26; yy += pills(x, yy, 18) + 44;
-    var wfoot = 864, wph = panelBody(x, 0, maxW, 32, 72, 16, 14, true), wroom = wfoot - 46 - wph - yy;
+    var wfoot = 864, px0 = x - 24, pw2 = W - 80 - px0, wph = panelBody(px0, 0, pw2, 38, 88, 18, 15, true), wroom = wfoot - 46 - wph - yy;
     while (facts.length && (facts.length - 1) * 38 + 26 + 30 > wroom) facts = facts.slice(0, -1);
     if (facts.length) yy += factList(x, yy + 8, 25, 38, 'left', maxW) + 38;
     var wpy = Math.max(yy, wfoot - 46 - wph);
-    panel(x, wpy, maxW, wph); panelBody(x, wpy, maxW, 32, 72, 16, 14);
+    panel(px0, wpy, pw2, wph); panelBody(px0, wpy, pw2, 38, 88, 18, 15);
     footer(L, wfoot, 22);
   }
   decorate();
