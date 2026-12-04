@@ -186,9 +186,9 @@ function highlights(rows: readonly StoryRow[], drafts: Map<string, Draft>): Stor
  * A prompt withheld for a sensitive topic gets no stand-in.
  */
 function edgeQuote(rows: readonly StoryRow[], row: StoryRow, other: StoryRow | undefined, side: 'first' | 'latest'): {quote: string | null; fallback?: boolean} {
-  if (row.excerpt) return {quote: row.excerpt};
   if (row.excerptWithheld) return {quote: null};
-  const same = rows.filter(r => r.conv === row.conv && r !== row && r !== other && r.excerpt && (side === 'first' ? r.ts >= row.ts : r.ts <= row.ts));
+  if (row.excerpt) return {quote: row.excerpt};
+  const same = rows.filter(r => r.conv === row.conv && r !== row && r !== other && r.excerpt && !r.excerptWithheld && (side === 'first' ? r.ts >= row.ts : r.ts <= row.ts));
   const pick = side === 'first' ? same[0] : same.at(-1);
   return pick ? {quote: pick.excerpt!, fallback: true} : {quote: null};
 }

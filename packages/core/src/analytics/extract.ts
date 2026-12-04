@@ -20,7 +20,7 @@ import {hasExclusionMarker} from '../markers.js';
 import {clean} from './source.js';
 import type {AuditHarness, AuditPromptLex} from './contracts.js';
 import {deriveStory, promptLex, isAgentTool, usageWeight, type StoryTextFacts, type TurnEvent, type TurnStats} from './story-extract.js';
-import {excerptOf, featurize, safeQuote, topicWords, vocabularyWords, type PromptFeatures} from './story-lexicon.js';
+import {excerptOf, featurize, hasSensitiveTopic, safeQuote, topicWords, vocabularyWords, type PromptFeatures} from './story-lexicon.js';
 import {localClock} from './story-time.js';
 import {StreamHashes} from './copy-prune.js';
 
@@ -279,6 +279,7 @@ function addPrompt(b: Builder, key: string, at: number | null, project: string |
   const prompt: PromptFact = {
     key, at, project, kind, reason,
     text: kind === 'human' ? clean(text.length > MAX_PROMPT_CHARS ? text.slice(0, MAX_PROMPT_CHARS) : text) : '',
+    ...(kind === 'human' && hasSensitiveTopic(text) ? {exw: 1 as const} : {}),
     before: b.currentModel, beforeProvider: b.currentProvider, after: null, afterProvider: null,
   };
   b.facts.prompts.push(prompt);
@@ -1101,9 +1102,10 @@ export function parseHistory(raw: string, options: ExtractOptions = {}, into: Hi
       entry.f = featurize({text, typed: true, hasPaste: pasted});
       const lex = promptLex(text, []);
       if (lex) entry.lex = lex;
-      const q = safeQuote(text, 90);
+      const sensitive = hasSensitiveTopic(classified.text);
+      const q = sensitive ? null : safeQuote(text, 90);
       if (q) entry.q = q;
-      const excerpt = excerptOf(text);
+      const excerpt = sensitive ? {quote: null, withheld: true} : excerptOf(text);
       if (excerpt.quote) entry.excerpt = excerpt.quote;
       if (excerpt.withheld) entry.exw = 1;
       const key = entry.sessionId ?? '';

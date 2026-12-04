@@ -239,6 +239,9 @@ export function featurize(input: FeaturizeInput): PromptFeatures {
 
 /** Topics a quote must never touch (health, relationships, money stress, secrets, ...). */
 export const SENSITIVE = /\b(die|dying|suicid\w*|kill (?:my|me)\w*|depress\w*|demons?|deserve|anxiety|therap\w*|panic|lonely|worthless|hate myself|cry(?:ing)?|breakup|girlfriend|boyfriend|wife|husband|sex\w*|porn|nude|drunk|password|token|secret|api[_ -]?key|ssn|salary|loan|debt|visa|lawyer|doctor|hospital|meds?)\b/i;
+export function hasSensitiveTopic(text: string): boolean {
+  return SENSITIVE.test(text.replace(PLACEHOLDER, ' ').normalize('NFKC').replace(/\s+/g, ' '));
+}
 export const SECRETISH = /(sk-[A-Za-z0-9]|tvly-|AKIA|ghp_|xox[bp]-|@[\w.-]+\.\w{2,}|[A-Za-z0-9_-]{32,}|\/Users\/|\/home\/|~\/|https?:\/\/|\[REDACTED|<redacted)/;
 
 /**
@@ -247,7 +250,7 @@ export const SECRETISH = /(sk-[A-Za-z0-9]|tvly-|AKIA|ghp_|xox[bp]-|@[\w.-]+\.\w{
  */
 export function safeQuote(text: string, maxLength = 90): string | null {
   let t = text.replace(PLACEHOLDER, '').replace(/\s+/g, ' ').trim();
-  if (!t || SENSITIVE.test(t) || SECRETISH.test(t)) return null;
+  if (!t || hasSensitiveTopic(text) || SECRETISH.test(t)) return null;
   // Masking keeps length, so only the part that can be shown needs it.
   t = t.slice(0, maxLength + 40).replace(/[A-Za-z']+/g, w => { const l = w.toLowerCase(); return isSwearWord(l) || isSlur(l) ? mask(w) : w; }) + t.slice(maxLength + 40);
   if (t.length <= maxLength) return t;
@@ -326,13 +329,13 @@ export function quoteExcerpt(text: string): string | null {
  * otherwise the prompt simply has no prose line.
  */
 export function excerptOf(text: string): {quote: string | null; withheld: boolean} {
+  if (hasSensitiveTopic(text)) return {quote: null, withheld: true};
   // The hostname scrubber can remove the domain while leaving the quoted local part.
   if (/"(?:[^"\\]|\\.)+"\s*@/.test(text)) return {quote: null, withheld: true};
   // Markdown links mean the prompt was written by an agent or pasted from one (reports relayed as prompts), not typed.
   if (MD_LINK.test(text)) return {quote: null, withheld: false};
   const lines = text.replace(PLACEHOLDER, '').split(LINE_BREAK);
   let fenced = false, first: string | null = null;
-  const proseLines: string[] = [];
   for (const raw of lines) {
     if (FENCE_LINE.test(raw)) { fenced = !fenced; continue; }
     if (fenced || !raw.trim() || STACK_LINE.test(raw)) continue;
@@ -344,11 +347,9 @@ export function excerptOf(text: string): {quote: string | null; withheld: boolea
     const line = scrubLine(capped.replace(EXCERPT_MACHINE, '…'));
     if (SECRETISH.test(line) || PARTIAL_MASK.test(line) || highEntropyRule.scan(line).length) return {quote: null, withheld: true};
     if (!prose(line)) continue;
-    proseLines.push(line);
     first ??= line;
   }
   if (first === null) return {quote: null, withheld: false};
-  if (SENSITIVE.test(proseLines.join(' '))) return {quote: null, withheld: true};
   const excerpt = maskLine(first);
   if (excerpt.length <= 140) return {quote: excerpt, withheld: false};
   const end = excerpt[139] === ' ' ? 139 : excerpt.lastIndexOf(' ', 138);

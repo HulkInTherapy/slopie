@@ -89,6 +89,23 @@ describe('story in the audit pipeline', () => {
     expect(story.highlights.latestPrompt).toMatchObject({at: at(21), quote: last});
   });
 
+  it('withholds edge quotes for sensitive content in fences, links and beyond the excerpt limit', async () => {
+    const {dirs, options, write} = home();
+    write(path.join(dirs.claude, 'projects', 'p', 's1.jsonl'), [
+      user('first', 'Check the widget\n```\nmy doctor advised rest\n```', 0),
+      user('followup', 'Restore the synthetic widget', 1),
+      user('last', 'Check the widget '.repeat(300) + '[my salary](https://example.com)', 2),
+    ]);
+    write(path.join(dirs.claude, 'history.jsonl'), [
+      {display: 'Check the widget', timestamp: at(0), sessionId: 's1', project: '/work/synthetic-app'},
+    ]);
+    const {highlights} = (await run(options)).launch!.story!;
+    expect(highlights.firstPrompt).toMatchObject({quote: null});
+    expect(highlights.latestPrompt).toMatchObject({quote: null});
+    expect(highlights.firstPrompt!.fallback).toBeUndefined();
+    expect(highlights.latestPrompt!.fallback).toBeUndefined();
+  });
+
   it('builds launch.story from synthetic history and keeps prompt text out of the cache', async () => {
     const {dirs, options, write} = home();
     const deep = 'filler words about the synthetic module '.repeat(8) + 'DEEP-MARKER-TEXT-SHOULD-NOT-BE-CACHED';

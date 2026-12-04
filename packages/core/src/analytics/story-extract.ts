@@ -94,9 +94,9 @@ export function deriveStory(prompts: PromptLike[], events: TurnEvent[], interrup
   for (const list of byProject.values()) for (const p of list.slice(-QUOTE_LAST_PER_PROJECT)) quoteSlots.add(p);
   const excerptSlots = new Set<PromptLike>([...quoteSlots, ...human.slice(0, EXCERPT_EDGE), ...human.slice(-EXCERPT_EDGE)]);
   // A resumed file keeps excerpts from its previous read; only the current slots may have one (as on a full read).
-  for (const p of human) if (!excerptSlots.has(p)) { delete p.excerpt; delete p.exw; }
+  for (const p of human) if (!excerptSlots.has(p)) delete p.excerpt;
   for (const p of excerptSlots) {
-    if (!p.text) continue;
+    if (!p.text || p.exw) continue;
     const {quote, withheld} = excerptOf(p.text);
     if (quote) p.excerpt = quote;
     if (withheld) p.exw = 1;
@@ -105,7 +105,7 @@ export function deriveStory(prompts: PromptLike[], events: TurnEvent[], interrup
   turnWeights(human, events, weight);
   for (const p of [...human].sort((a, b) => (weight.get(b) ?? 0) - (weight.get(a) ?? 0)).slice(0, QUOTE_TOP)) slots.add(p);
   for (const p of human.filter(p => (p.t?.sa ?? 0) > 0).sort((a, b) => b.t!.sa - a.t!.sa).slice(0, QUOTE_SUBAGENT_TOP)) slots.add(p);
-  for (const p of slots) { if (!p.text) continue; const q = safeQuote(p.text, 90); if (q) p.q = q; }
+  for (const p of slots) { if (!p.text || p.exw) continue; const q = safeQuote(p.text, 90); if (q) p.q = q; }
   return {vocab: null, topics: null};
 }
 
