@@ -16,6 +16,7 @@ const full = rates(2, 0.50, 6), fullLong = rates(4, 1, 12);
 
 export const xaiPrices: readonly CatalogEntry[] = [
   standard('grok-4.7', full, fullLong),
+  standard('grok-4.7-build-fast', rates(4, 1, 12), rates(6, 1.50, 18)),
   standard('grok-4.6', full, fullLong),
   standard('grok-4.5', rates(2, 0.30, 6), rates(4, 0.60, 12)),
   standard('grok-4.3', small, smallLong),

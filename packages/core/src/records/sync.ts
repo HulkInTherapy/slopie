@@ -38,7 +38,7 @@ export const FORMAT_VERSION = 4;
 const STATE_VERSION = 1;
 const RECORD_HARNESSES = [...TRANSCRIPT_HARNESSES, 't3code'] as const;
 /** Bumped when parsing extracts new metadata (2: delegation hashes): every source is parsed again, kept records stay. */
-const PARSE_VERSION = 4;
+const PARSE_VERSION = 5;
 /** Turns this long after a Codex import are new work, not the replayed copy. */
 const IMPORT_SLACK_MS = 10 * 60 * 1000;
 
@@ -96,7 +96,7 @@ interface SourceState {
   mtimeMs: number;
   harness: Harness | 'auto';
   sub: string | null;
-  status: 'ok' | 'none' | 'err';
+  status: 'ok' | 'none' | 'err' | 'excluded';
   err?: string;
   id?: string;
   parent?: string | null;
@@ -517,6 +517,7 @@ async function syncLocked(o: SyncOptions): Promise<SyncResult> {
     const g = members.get(r.file) ?? [];
     for (const m of g) {
       const base: SourceState = {size: m.size, mtimeMs: m.mtimeMs, harness: m.harness, sub: m.sub, status: r.status};
+      if (r.status === 'excluded') base.id = r.id;
       if (r.status === 'err') { base.err = r.err; result.errors.push(r.err); }
       if (r.status === 'ok') {
         const s = r.session;
@@ -543,6 +544,7 @@ async function syncLocked(o: SyncOptions): Promise<SyncResult> {
   mark('parse');
 
   // ---- 3. merge copies per session
+  const optedOut = new Set(Object.values(next.sources).flatMap(s => s.status === 'excluded' ? [`${s.harness}:${s.id}`] : []));
   const merged = new Map<string, Merged>();
   for (const s of sources) {
     const st = next.sources[s.file];
@@ -595,6 +597,7 @@ async function syncLocked(o: SyncOptions): Promise<SyncResult> {
     const records: Merged[] = [];
     try {
       readGrokCli(file, s => {
+        if (s.excluded) { optedOut.add(`grok-cli:${s.id}`); return; }
         if (!s.turns.length) return;
         const rec = recSession(s, sidecar);
         const key = keyOf(rec.harness, rec.id, null, null);
@@ -612,9 +615,7 @@ async function syncLocked(o: SyncOptions): Promise<SyncResult> {
   for (const ss of Object.values(prev.sessions)) {
     if (ss.harness !== 't3code' && !ss.history && fs.existsSync(path.join(dir, ss.rel))) knownNative.add(recordNativeKey(ss));
   }
-  const t3 = t3RecordSources(t3Databases, nativeTargets, knownNative,
-    s => !policy.ignored(s.project) && !isForgotten(policy, 't3code', s.id, null)
-      && (!s.native || !isForgotten(policy, s.native.harness, s.native.id, null)),
+  const t3 = t3RecordSources(t3Databases, nativeTargets, knownNative, policy,
     (s, rec) => {
       const entry: Merged = {key: `t3code:${s.id}`, harness: 't3code', id: s.id, parent: null, parentKind: null,
         nTurns: rec.turns.length, size: 0, start: rec.start, end: rec.end, project: s.project, best: null,
@@ -716,7 +717,7 @@ async function syncLocked(o: SyncOptions): Promise<SyncResult> {
       project, best: null, paths: [], archiveOnly: false, history: turns, sources: srcs.sort()});
   }
   // Opt-outs.
-  const keep = (h: string, id: string, parent: string | null, project: string | null) => !policy.ignored(project) && !isForgotten(policy, h, id, parent);
+  const keep = (h: string, id: string, parent: string | null, project: string | null) => !optedOut.has(`${h}:${id}`) && !policy.ignored(project) && !isForgotten(policy, h, id, parent);
   const final = sessions.filter(s => keep(s.harness, s.id, s.parent, s.project));
   const finalKept = kept.filter(([, s]) => keep(s.harness, s.id, s.parent, s.project));
   // Unchanged store-backed records are still present in their sources.

@@ -32,7 +32,7 @@ import {FactsCache} from './facts-cache.js';
 import {inlineScanExecutor, type ScanExecutor, type ScanJob, type ScanResult} from './scan-pool.js';
 import {ADAPTER_HARNESSES, adapterKey, antigravityFacts, readAdapterSources} from './adapter-facts.js';
 import {discover} from '../sources/discover.js';
-import {readT3Catalog, readT3Transcripts, t3Databases, t3DataDir} from '../sources/t3code.js';
+import {applyT3ForgetBindings, readT3Catalog, readT3Transcripts, t3Databases, t3DataDir, T3Snapshots} from '../sources/t3code.js';
 import {addT3Facts, t3Facts} from './t3code-facts.js';
 import {readGrokCli} from '../sources/grok.js';
 import {assertPolicy, loadPolicy, type Policy} from '../sources/policy.js';
@@ -282,6 +282,7 @@ class LocalAuditSession implements AuditSession {
     const t0 = performance.now();
     this.t0 = t0;
     const lap = (name: string, since: number) => { this.timings[name] = Math.round(performance.now() - since); return performance.now(); };
+    const t3Snapshots = new T3Snapshots(this.options.maxStoreBytes);
     try {
       this.publish({});
       let t = performance.now();
@@ -298,10 +299,14 @@ class LocalAuditSession implements AuditSession {
       cache.load();
       this.cache = cache;
       t = lap('cacheLoadMs', t);
+      this.policy = loadPolicy(this.root);
+      assertPolicy(this.policy);
+      t = lap('policyMs', t);
       // One progress event per harness as soon as its roots are listed, so the loading story lights rows up one by one.
-      const t3Dir = t3DataDir(this.options);
+      const t3Dir = harnesses.includes('t3code') || this.policy.hasT3Forget ? t3DataDir(this.options) : null;
       const t3Files = t3Dir ? t3Databases(t3Dir) : [];
-      const t3Catalog = readT3Catalog(t3Files);
+      const t3Catalog = readT3Catalog(t3Files, t3Snapshots);
+      applyT3ForgetBindings(t3Catalog.sessions, this.policy.forgotten);
       const scanHarnesses = harnesses.includes('t3code')
         ? [...new Set([...harnesses, ...t3Catalog.sessions.flatMap(s => s.native ? [s.native.harness] : [])])]
         : harnesses;
@@ -353,11 +358,7 @@ class LocalAuditSession implements AuditSession {
         }
       }
       t = lap('pruneMs', t);
-      this.policy = loadPolicy(this.root);
-      // Unreadable opt-outs stop the audit before any transcript is read, counted, cached or sent.
-      assertPolicy(this.policy);
       if (this.options.wrappedProgress) this.prepareWrappedProgress(this.current.scope);
-      t = lap('policyMs', t);
       this.detail = {...this.detail, stage: 'reading'};
       this.publish({sources: this.current.sources.map(s => {
         const c = found.census.get(s.harness)!;
@@ -496,11 +497,12 @@ class LocalAuditSession implements AuditSession {
       this.statsFiles = harnesses.includes('claude') ? found.statsFiles : [];
       let selected: readonly SourceFacts[] = facts;
       if (found.t3Databases.length) {
-        const t3 = addT3Facts(t3Catalog, facts, policy, tz, harnesses.includes('t3code'));
-        selected = harnesses.includes('t3code') ? [...t3.native, ...t3.fallback] : t3.native;
+        const t3 = addT3Facts(t3Catalog, facts, policy, tz, t3Snapshots);
+        selected = [...t3.native, ...t3.fallback];
         failures.push(...t3.gaps);
         this.timings['t3Fallbacks'] = t3.fallback.filter(f => !f.excluded).length;
       }
+      t3Snapshots.close();
       this.result = aggregate({
         sources: selected, history, historyFile: this.historyFile, historyOrigins: historyData.origins, codexImported: found.codexImported,
         scope: {harnesses, project: scope.project, eventFrom: scope.eventFrom ? Date.parse(scope.eventFrom) : null, asOf: scope.asOf ? Date.parse(scope.asOf) : null, timezone: scope.timezone},
@@ -519,7 +521,9 @@ class LocalAuditSession implements AuditSession {
       const discovered = new Set(found.jobs.map(j => j.file));
       for (const list of found.adapters.values()) for (const source of list) discovered.add(adapterKey(source));
       const forgotten = (h: AuditHarness, id: string) => policy.forgotten.size > 0 && policy.forgotten.has(sourceId(h, id));
-      cache.save(f => (discovered.has(f.file) || fs.existsSync(f.file)) && !forgotten(f.harness, f.sessionId) && !(f.parentId && forgotten(f.harness, f.parentId)) && !policy.ignored(f.project),
+      const markedGrok = new Set(facts.filter(f => f.excluded && f.harness === 'grok').map(f => f.sessionId));
+      cache.save(f => (discovered.has(f.file) || fs.existsSync(f.file)) && !forgotten(f.harness, f.sessionId) && !(f.parentId && forgotten(f.harness, f.parentId)) && !policy.ignored(f.project)
+        && (f.harness !== 'grok' || !markedGrok.has(f.sessionId)),
         h => !policy.ignored(h.project) && !(h.sessionId && policy.forgotten.has(sourceId('claude', h.sessionId))),
         // Probes of files that no longer exist are dropped; a skipped copy inherits its covering file's opt-outs.
         file => fs.existsSync(file));
@@ -537,6 +541,7 @@ class LocalAuditSession implements AuditSession {
       }
       return this.current;
     } finally {
+      t3Snapshots.close();
       await this.options.nativeScanExecutor?.close();
       this.callback = undefined;
     }

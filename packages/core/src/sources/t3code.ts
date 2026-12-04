@@ -3,7 +3,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {expandTilde} from '../paths.js';
-import {openDatabase, type Db} from '../sqlite-driver.js';
+import {sourceId} from './identity.js';
+import {type Db} from '../sqlite-driver.js';
+import {openAuditSqliteSnapshot} from '../audit-sqlite.js';
 import type {AuditHarness, AuditOverviewOptions} from '../analytics/contracts.js';
 import {digest} from '../analytics/source.js';
 
@@ -148,16 +150,30 @@ export function t3NativeHomes(dir: string | null): {claude: string[]; codex: str
   return {claude: [...roots.claude], codex: [...roots.codex]};
 }
 
-/** A read-only SQLite connection sees committed WAL pages without copying the database. */
-function read<T>(file: string, fn: (db: Db, tables: Set<string>) => T): T {
-  const db = openDatabase(file, {readonly: true, fileMustExist: true});
-  try {
-    db.exec('PRAGMA busy_timeout = 50; PRAGMA query_only = ON');
-    return db.transaction(() => {
-      const names = (db.prepare("SELECT name FROM sqlite_schema WHERE type='table'").all() as {name: string}[]).map(r => r.name);
-      return fn(db, new Set(names));
-    })();
-  } finally { db.close(); }
+/** Keep each private copy through discovery and fallback extraction. SQLite never opens the live files. */
+export class T3Snapshots {
+  private readonly databases = new Map<string, Db>();
+
+  constructor(private readonly maxBytes?: number) {}
+
+  read<T>(file: string, fn: (db: Db, tables: Set<string>) => T): T {
+    let db = this.databases.get(file);
+    if (!db) {
+      try { db = openAuditSqliteSnapshot(file, this.maxBytes, {pointInTime: true}).db; }
+      catch (error) {
+        if (!(error instanceof Error) || error.message !== 'audit_sqlite_snapshot_stale') throw error;
+        db = openAuditSqliteSnapshot(file, this.maxBytes, {pointInTime: true}).db;
+      }
+      this.databases.set(file, db);
+    }
+    const names = db.prepare("SELECT name FROM sqlite_schema WHERE type='table'").all() as {name: string}[];
+    return fn(db, new Set(names.map(r => r.name)));
+  }
+
+  close(): void {
+    for (const db of this.databases.values()) db.close();
+    this.databases.clear();
+  }
 }
 
 const native = (provider: string, id: unknown): T3Session['native'] => {
@@ -165,7 +181,16 @@ const native = (provider: string, id: unknown): T3Session['native'] => {
   const value = str(id);
   return harness && value ? {harness, id: value} : null;
 };
-const localProject = (...candidates: unknown[]): string | null => candidates.find((v): v is string => typeof v === 'string' && path.isAbsolute(v)) ?? null;
+const localProject = (...candidates: unknown[]): string | null => candidates.find((v): v is string => typeof v === 'string'
+  && (path.posix.isAbsolute(v) || /^(?:[a-z]:[\\/]|\\\\)/i.test(v))) ?? null;
+
+/** A T3 fallback can later be replaced by a provider transcript of the same conversation. */
+export function applyT3ForgetBindings(sessions: readonly T3Session[], forgotten: Set<string>): void {
+  if (!forgotten.size) return;
+  for (const s of sessions) {
+    if (s.native && forgotten.has(sourceId('t3code', s.id))) forgotten.add(sourceId(s.native.harness, s.native.id));
+  }
+}
 
 interface LegacyThread {
   thread_id: string;
@@ -178,8 +203,8 @@ interface LegacyThread {
   selection: string | null;
 }
 
-function legacyThreads(file: string): LegacyThread[] {
-  return read(file, (db, tables) => {
+function legacyThreads(file: string, snapshots: T3Snapshots): LegacyThread[] {
+  return snapshots.read(file, (db, tables) => {
     if (!tables.has('projection_threads')) return [];
     const columns = new Set((db.prepare('PRAGMA table_info(projection_threads)').all() as {name:string}[]).map(c => c.name));
     const sessions = tables.has('projection_thread_sessions'), runtime = tables.has('provider_session_runtime');
@@ -193,24 +218,28 @@ function legacyThreads(file: string): LegacyThread[] {
       FROM projection_threads t
       ${tables.has('projection_projects') ? 'LEFT JOIN projection_projects p ON p.project_id=t.project_id' : ''}
       ${sessions ? 'LEFT JOIN projection_thread_sessions s ON s.thread_id=t.thread_id' : ''}
-      ${runtime ? 'LEFT JOIN provider_session_runtime rt ON rt.thread_id=t.thread_id' : ''}
+      ${runtime ? 'LEFT JOIN provider_session_runtime rt ON rt.thread_id=t.thread_id AND json_valid(rt.resume_cursor_json)' : ''}
     `).all() as LegacyThread[];
   });
 }
 
-export function readT3Catalog(files: readonly string[]): T3Catalog {
+export function readT3Catalog(files: readonly string[], snapshots?: T3Snapshots): T3Catalog {
+  if (!snapshots) {
+    const local = new T3Snapshots();
+    try { return readT3Catalog(files, local); } finally { local.close(); }
+  }
   const result: T3Catalog = {sessions: [], gaps: []};
   const legacyFile = files.find(f => path.basename(f) === 'state.sqlite');
   const v2 = files.find(f => path.basename(f) === 'statev2.sqlite');
   const imported = new Set<string>();
   let legacy = new Map<string, LegacyThread>();
   if (legacyFile) {
-    try { legacy = new Map(legacyThreads(legacyFile).map(t => [t.thread_id, t])); }
+    try { legacy = new Map(legacyThreads(legacyFile, snapshots).map(t => [t.thread_id, t])); }
     catch { result.gaps.push('t3code_legacy_database_unreadable'); }
   }
   if (v2) {
     try {
-      const info = read(v2, (db, tables) => v2Sessions(db, tables, v2, legacy));
+      const info = snapshots.read(v2, (db, tables) => v2Sessions(db, tables, v2, legacy));
       result.sessions.push(...info.sessions);
       for (const id of info.imported) imported.add(id);
     } catch {
@@ -272,10 +301,11 @@ function v2Sessions(db: Db, tables: Set<string>, file: string, legacy: Map<strin
       json_extract(t.payload_json,'$.delegatedFrom.threadId') AS delegated_from,
       json_extract(t.payload_json,'$.creationSource')='provider' AS provider_created,
       ${tables.has('orchestration_v2_legacy_imports') ? 'i.transcript_imported_at IS NOT NULL' : '0'} AS imported,
-      EXISTS (SELECT 1 FROM ${V2}messages m WHERE m.thread_id=t.thread_id LIMIT 1) AS has_messages
+      EXISTS (SELECT 1 FROM ${V2}messages m WHERE m.thread_id=t.thread_id AND m.run_id IS NULL LIMIT 1) AS has_messages
     FROM ${V2}threads t
     ${tables.has('projection_projects') ? 'LEFT JOIN projection_projects p ON p.project_id=t.project_id' : ''}
     ${tables.has('orchestration_v2_legacy_imports') ? 'LEFT JOIN orchestration_v2_legacy_imports i ON i.thread_id=t.thread_id' : ''}
+    WHERE json_valid(t.payload_json)
   `).all() as V2ThreadRow[];
   const refs = new Map<string, {harness: AuditHarness; id: string}>();
   for (const r of db.prepare(`
@@ -283,7 +313,7 @@ function v2Sessions(db: Db, tables: Set<string>, file: string, legacy: Map<strin
       json_extract(payload_json,'$.nativeThreadRef.driver') AS driver,
       json_extract(payload_json,'$.nativeThreadRef.nativeId') AS id
     FROM ${V2}provider_threads
-    WHERE json_extract(payload_json,'$.nativeThreadRef.strength')='strong'
+    WHERE CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.nativeThreadRef.strength') END='strong'
   `).iterate() as Iterable<{provider_thread_id: string; provider: string; driver: string; id: string}>) {
     const ref = native(r.driver ?? r.provider, r.id);
     if (ref) refs.set(r.provider_thread_id, ref);
@@ -293,7 +323,7 @@ function v2Sessions(db: Db, tables: Set<string>, file: string, legacy: Map<strin
       json_extract(payload_json,'$.startedAt') AS started_at,
       json_extract(payload_json,'$.modelSelection.model') AS model,
       json_extract(payload_json,'$.modelSelection.options') AS options
-    FROM ${V2}runs ORDER BY thread_id,ordinal
+    FROM ${V2}runs WHERE json_valid(payload_json) ORDER BY thread_id,ordinal
   `);
   const byThread = new Map(threads.map(t => [t.thread_id, t]));
   const links = new Map<string, {parent: string; run: string | null; kind: T3Session['parentKind']; native: T3Session['native']; taskId: string | null}>();
@@ -302,7 +332,7 @@ function v2Sessions(db: Db, tables: Set<string>, file: string, legacy: Map<strin
     SELECT thread_id,run_id,child_thread_id,provider_thread_id,origin,
       CASE WHEN json_extract(payload_json,'$.nativeTaskRef.strength')='strong'
         AND provider='claudeAgent' THEN json_extract(payload_json,'$.nativeTaskRef.nativeId') END AS task_id
-    FROM ${V2}subagents WHERE child_thread_id IS NOT NULL OR provider_thread_id IS NOT NULL
+    FROM ${V2}subagents WHERE json_valid(payload_json) AND (child_thread_id IS NOT NULL OR provider_thread_id IS NOT NULL)
   `).iterate() as Iterable<{thread_id: string; run_id: string | null; child_thread_id: string | null; provider_thread_id: string | null; origin: string; task_id: string | null}>) {
     const edge = {parent: r.thread_id, run: r.run_id, native: r.provider_thread_id ? refs.get(r.provider_thread_id) ?? null : null, taskId: r.task_id, kind: r.origin === 'app_owned' ? 'delegated' as const : 'subagent' as const};
     if (r.child_thread_id && r.child_thread_id !== r.thread_id) links.set(r.child_thread_id, edge);
@@ -312,14 +342,14 @@ function v2Sessions(db: Db, tables: Set<string>, file: string, legacy: Map<strin
   if (tables.has('provider_session_runtime')) for (const r of db.prepare(`
     SELECT thread_id,provider_name,CASE WHEN provider_name IN ('claudeAgent','claudeCode')
       THEN coalesce(json_extract(resume_cursor_json,'$.resume'),json_extract(resume_cursor_json,'$.sessionId')) ELSE json_extract(resume_cursor_json,'$.threadId') END AS native_id
-    FROM provider_session_runtime
+    FROM provider_session_runtime WHERE json_valid(resume_cursor_json)
   `).iterate() as Iterable<{thread_id: string; provider_name: string; native_id: string}>) {
     const ref = native(r.provider_name, r.native_id);
     if (ref) cursors.set(r.thread_id, ref);
   }
   const imported = new Set<string>();
   const groups = new Map<string, T3Session>();
-  const hasRun = new Set<string>();
+  const groupsByThread = new Map<string, T3Session[]>();
   const group = (t: V2ThreadRow, provider: string, providerThread: string | null): T3Session => {
     const key = JSON.stringify([t.thread_id, provider, providerThread]);
     let s = groups.get(key);
@@ -340,6 +370,9 @@ function v2Sessions(db: Db, tables: Set<string>, file: string, legacy: Map<strin
       parentKind: edge?.kind ?? (t.delegated_from ? 'delegated' : 'subagent'), orphanMessages: false,
     };
     groups.set(key, s);
+    const threadGroups = groupsByThread.get(t.thread_id) ?? [];
+    threadGroups.push(s);
+    groupsByThread.set(t.thread_id, threadGroups);
     return s;
   };
   for (const r of runRows.iterate() as Iterable<V2RunRow>) {
@@ -350,15 +383,22 @@ function v2Sessions(db: Db, tables: Set<string>, file: string, legacy: Map<strin
     const options: unknown = r.options ? (() => { try { return JSON.parse(r.options); } catch { return null; } })() : null;
     s.runs.push({id: r.run_id, at: r.started_at ?? r.requested_at, started: !!r.started_at, model: t3Model(r.model), ...t3Options(options)});
     byRun.set(r.run_id, s);
-    hasRun.add(r.thread_id);
   }
   for (const t of threads) {
     if (t.imported || (!legacy.has(t.thread_id) && t.has_messages)) imported.add(t.thread_id);
     const pendingLegacy = legacy.has(t.thread_id) && !t.imported;
-    if (hasRun.has(t.thread_id) || !t.has_messages || pendingLegacy) continue;
+    if (!t.has_messages || pendingLegacy) continue;
     const old = legacy.get(t.thread_id);
     const provider = t3Model(old?.provider ?? t.default_provider) ?? 'unknown';
-    const s = group(t, provider, t.active_provider_thread_id);
+    const candidates = groupsByThread.get(t.thread_id) ?? [];
+    const oldNative = old && native(provider, old.native_id);
+    const active = candidates.find(s => s.provider === provider && s.providerThread === t.active_provider_thread_id);
+    const s = oldNative
+      ? candidates.find(s => s.native?.harness === oldNative.harness && s.native.id === oldNative.id)
+        ?? (active && !active.native ? active : group(t, provider, null))
+      : active ?? candidates.find(s => s.provider === provider) ?? group(t, provider, t.active_provider_thread_id);
+    if (!s.native && oldNative) s.native = oldNative;
+    if (old && t.imported) s.id = digest(`legacy:${t.thread_id}`).slice(0, 32);
     s.orphanMessages = true;
     const edge = links.get(t.thread_id);
     if (!s.native && edge?.taskId && /^[a-z0-9_-]+$/i.test(edge.taskId)) {
@@ -392,7 +432,11 @@ interface TurnRow {
 }
 
 /** Look up only unmatched sessions, by the projections' thread or run indexes. */
-export function readT3Transcripts(sessions: readonly T3Session[], accept: (s: T3Session, t: T3Transcript) => void, includeTools = false): string[] {
+export function readT3Transcripts(sessions: readonly T3Session[], accept: (s: T3Session, t: T3Transcript) => void, includeTools = false, snapshots?: T3Snapshots): string[] {
+  if (!snapshots) {
+    const local = new T3Snapshots();
+    try { return readT3Transcripts(sessions, accept, includeTools, local); } finally { local.close(); }
+  }
   const byFile = new Map<string, T3Session[]>();
   for (const s of sessions) {
     const group = byFile.get(s.file) ?? [];
@@ -401,14 +445,16 @@ export function readT3Transcripts(sessions: readonly T3Session[], accept: (s: T3
   }
   const gaps: string[] = [];
   for (const [file, group] of byFile) {
-    try { read(file, (db, tables) => {
+    try { snapshots.read(file, (db, tables) => {
       if (group[0]!.version === 1) {
         const query = db.prepare(`SELECT message_id,turn_id AS run_id,role,created_at,text FROM projection_thread_messages
           WHERE thread_id=? AND role IN ('user','assistant') ORDER BY created_at,message_id`);
         for (const s of group) {
           const messages: T3Message[] = [];
           for (const r of query.iterate(s.thread) as Iterable<MessageRow>) {
-            if (r.text) messages.push({id: r.message_id, run: r.run_id, role: r.role as T3Message['role'], text: r.text, at: r.created_at, human: r.role === 'user'});
+            if (typeof r.text === 'string' && r.text && typeof r.created_at === 'string') {
+              messages.push({id: r.message_id, run: r.run_id, role: r.role as T3Message['role'], text: r.text, at: r.created_at, human: r.role === 'user'});
+            }
           }
           accept(s, {messages, turns: []});
         }
@@ -418,35 +464,35 @@ export function readT3Transcripts(sessions: readonly T3Session[], accept: (s: T3
         json_extract(payload_json,'$.createdBy') AS created_by,
         json_extract(payload_json,'$.creationSource') AS creation_source,
         json_type(payload_json,'$.notification') AS notification`;
-      const where = "role IN ('user','assistant')";
+      const where = "role IN ('user','assistant') AND json_valid(payload_json)";
       const byRun = db.prepare(`SELECT ${fields} FROM ${V2}messages WHERE run_id=? AND ${where}`);
       const byThread = db.prepare(`SELECT ${fields} FROM ${V2}messages WHERE thread_id=? AND run_id IS NULL AND ${where}`);
       const items = tables.has(V2 + 'turn_items') ? db.prepare(`
         SELECT turn_item_id, type, updated_at, json_extract(payload_json,'$.messageId') AS message_id,
           json_extract(payload_json,'$.text') AS text, json_extract(payload_json,'$.startedAt') AS at,
           json_extract(payload_json,'$.createdBy') AS created_by, json_extract(payload_json,'$.creationSource') AS creation_source
-        FROM ${V2}turn_items WHERE run_id=? AND type IN ('user_message','assistant_message')
+        FROM ${V2}turn_items WHERE run_id=? AND json_valid(payload_json) AND type IN ('user_message','assistant_message')
       `) : null;
       const tools = includeTools && tables.has(V2 + 'turn_items') ? db.prepare(`
         SELECT turn_item_id,type,updated_at,json_extract(payload_json,'$.input') AS input,
           json_extract(payload_json,'$.output') AS output,json_extract(payload_json,'$.toolName') AS tool,
           json_extract(payload_json,'$.startedAt') AS at
-        FROM ${V2}turn_items WHERE run_id=? AND type IN ('command_execution','dynamic_tool')
+        FROM ${V2}turn_items WHERE run_id=? AND json_valid(payload_json) AND type IN ('command_execution','dynamic_tool')
       `) : null;
       const turns = tables.has(V2 + 'provider_turns') && tables.has(V2 + 'run_attempts') ? db.prepare(`
         SELECT t.provider_turn_id,a.run_id,t.started_at,t.completed_at,json_extract(t.payload_json,'$.model') AS model,
           json_extract(t.payload_json,'$.turnTokenUsage') AS usage
         FROM ${V2}run_attempts a JOIN ${V2}provider_turns t ON t.run_attempt_id=a.attempt_id
-        WHERE a.run_id=? AND t.provider_thread_id=a.provider_thread_id
+        WHERE a.run_id=? AND t.provider_thread_id=a.provider_thread_id AND json_valid(t.payload_json)
       `) : null;
       for (const s of group) {
         const messages = new Map<string, T3Message>();
         const usage = new Map<string, T3Turn>();
         const add = (r: MessageRow) => {
-          if (!r.text) return;
+          if (typeof r.text !== 'string' || !r.text || typeof r.created_at !== 'string') return;
           const human = r.role === 'user' && (!r.notification || r.notification === 'null') && (r.created_by === 'user'
             || (!r.created_by && ['web', 'mobile', 'mcp'].includes(r.creation_source ?? ''))
-            || (s.orphanMessages && !s.parentThread && r.creation_source === 'server'));
+            || (s.orphanMessages && r.run_id === null && !s.parentThread && r.creation_source === 'server'));
           messages.set(r.message_id, {id: r.message_id, run: r.run_id, role: r.role as T3Message['role'], text: r.text, at: r.created_at, human});
         };
         if (s.orphanMessages) for (const r of byThread.iterate(s.thread) as Iterable<MessageRow>) add(r);

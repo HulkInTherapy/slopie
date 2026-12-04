@@ -1,5 +1,7 @@
 import {hasExclusionMarker} from '../markers.js';
-import {readT3Catalog, readT3Transcripts, t3Key, type T3Session} from '../sources/t3code.js';
+import type {Policy} from '../sources/policy.js';
+import {sourceId} from '../sources/identity.js';
+import {applyT3ForgetBindings, readT3Catalog, readT3Transcripts, t3Key, T3Snapshots, type T3Session} from '../sources/t3code.js';
 import {recTurn, type RecSession} from './format.js';
 
 export interface T3RecordTarget {
@@ -31,11 +33,25 @@ export function t3RecordSources<T extends T3RecordTarget>(
   files: readonly string[],
   targets: Map<string, T>,
   knownNative: ReadonlySet<string>,
-  allowed: (s: T3Session) => boolean,
+  policy: Policy,
   fromFallback: (s: T3Session, rec: RecSession) => T,
   sidecar: boolean,
 ) {
-  const catalog = readT3Catalog(files);
+  const snapshots = new T3Snapshots();
+  try {
+    return projectT3Records(files, targets, knownNative, policy, fromFallback, sidecar, snapshots);
+  } finally { snapshots.close(); }
+}
+
+function projectT3Records<T extends T3RecordTarget>(
+  files: readonly string[], targets: Map<string, T>, knownNative: ReadonlySet<string>,
+  policy: Policy, fromFallback: (s: T3Session, rec: RecSession) => T,
+  sidecar: boolean, snapshots: T3Snapshots,
+) {
+  const catalog = readT3Catalog(files, snapshots);
+  applyT3ForgetBindings(catalog.sessions, policy.forgotten);
+  const allowed = (s: T3Session) => !policy.ignored(s.project) && !policy.forgotten.has(sourceId('t3code', s.id))
+    && (!s.native || !policy.forgotten.has(sourceId(s.native.harness, s.native.id)));
   const superseded = new Set<string>();
   const fallbackNative = new Set<string>();
   const unmatched: T3Session[] = [];
@@ -59,7 +75,8 @@ export function t3RecordSources<T extends T3RecordTarget>(
     } else unmatched.push(s);
   }
   const gaps = readT3Transcripts(unmatched, (s, transcript) => {
-    if (!transcript.messages.length || transcript.messages.some(m => hasExclusionMarker(m.text))) return;
+    if (transcript.messages.some(m => hasExclusionMarker(m.text))) { superseded.add(s.id); return; }
+    if (!transcript.messages.length) return;
     const rec: RecSession = {harness: 't3code', id: s.id, project: s.project, title: s.title,
       start: transcript.messages[0]?.at ?? s.first, end: transcript.messages.at(-1)?.at ?? s.last,
       parent: null, parentKind: null, turns: transcript.messages.map(m => recTurn({
@@ -68,7 +85,7 @@ export function t3RecordSources<T extends T3RecordTarget>(
       }, sidecar))};
     if (s.native?.harness === 'claude') fallbackNative.add(s.native.id);
     bind(s, fromFallback(s, rec));
-  }, true);
+  }, true, snapshots);
   for (const [target, bindings] of joined) {
     target.t3 = bindings;
     if (target.parent) continue;

@@ -5,6 +5,8 @@ import {createAuditSession, publicAuditSnapshot} from '../../packages/core/src/a
 import {openDatabase, type Db} from '../../packages/core/src/sqlite-driver.js';
 import {Engine} from '../../packages/core/src/records/engine.js';
 import {syncRecords} from '../../packages/core/src/records/sync.js';
+import {sourceId} from '../../packages/core/src/sources/identity.js';
+import {writeForgetList} from '../../packages/core/src/sources/policy.js';
 import {readT3Catalog, t3DataDir} from '../../packages/core/src/sources/t3code.js';
 import {publicWrapped} from '../../packages/cli/src/commands/wrapped.js';
 import {wrappedModel} from '../../packages/cli/src/wrapped/model.js';
@@ -165,6 +167,23 @@ describe('T3 Code history', () => {
     expect((await syncRecords(f.sync)).byHarness).toEqual({claude: 1, t3code: 1});
   });
 
+  it('keeps a forgotten T3 projection excluded after its native transcript becomes available', async () => {
+    const f = fixture();
+    const db = projections(f);
+    insert(db, 'Forgotten jay', 'claudeAgent', CLAUDE, COMPLETE);
+    db.close();
+    const previous = await run(f.options);
+    const id = previous.conversations[0]!.nativeSessionId;
+    expect((await syncRecords(f.sync)).byHarness).toEqual({t3code: 1});
+    vi.stubEnv('SLOPIE_DIR', f.dirs.potsherd);
+    writeForgetList([{sourceId: sourceId('t3code', id), harness: 't3code', id}], f.dirs.potsherd);
+    f.fillClaude();
+    expect((await syncRecords(f.sync)).sessions).toBe(0);
+    for (const options of [f.options, {...f.options, harnesses: ['claude'] as const}]) {
+      expect((await run(options)).metrics.humanPrompts.value).toBe(0);
+    }
+  });
+
   it('discovers configured and app-managed native homes and dedupes repeated native IDs', async () => {
     const f = fixture();
     const isolatedClaude = path.join(f.dirs.root, 'isolated-claude');
@@ -217,18 +236,50 @@ describe('T3 Code history', () => {
     expect(readT3Catalog([f.file, legacyFile]).sessions.map(s => s.version).sort()).toEqual([1, 2]);
   });
 
+  it('keeps older projected messages on a resumed thread and skips malformed payloads', async () => {
+    const f = fixture();
+    const db = projections(f);
+    insert(db, 'Resumed Jay', 'claudeAgent', CLAUDE, COMPLETE);
+    const message = db.prepare(`INSERT INTO ${P}messages VALUES (?, ?, ?, ?, ?, ?)`);
+    message.run('original-message', 'Resumed Jay', null, 'user', at(0), json({text: 'Earlier migrated question', creationSource: 'server'}));
+    message.run('bad-message', 'Resumed Jay', 'run-Resumed Jay', 'assistant', at(2), '{torn');
+    db.close();
+    const result = await run(f.options);
+    expect(result.status).toBe('ready');
+    expect(result.metrics.humanPrompts.value).toBe(2);
+    expect(result.metrics.conversations.value).toBe(1);
+    expect((await syncRecords(f.sync)).byHarness).toEqual({t3code: 1});
+    const engine = new Engine(f.recordsDir);
+    try { expect(engine.search({query: 'Earlier migrated question'})).toContain('via T3 Code'); }
+    finally { engine.close(); }
+  });
+
+  it('reads the committed database without acquiring a SQLite lock even under BEGIN EXCLUSIVE', async () => {
+    const f = fixture();
+    const db = projections(f);
+    insert(db, 'Exclusive Jay', 'claudeAgent', CLAUDE, COMPLETE);
+    db.exec('BEGIN EXCLUSIVE');
+    try {
+      expect((await run(f.options)).metrics.humanPrompts.value).toBe(1);
+      expect(fs.existsSync(f.file + '-journal')).toBe(false);
+    } finally { db.exec('ROLLBACK'); db.close(); }
+  });
+
   it('reads committed WAL rows while the writer stays open', async () => {
     const f = fixture();
     const db = projections(f);
     db.exec('PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0');
     try {
       insert(db, 'WAL Heron', 'claudeAgent', CLAUDE);
-      expect(fs.existsSync(f.file + '-wal')).toBe(true);
+      const paths = ['', '-wal', '-shm'].map(suffix => f.file + suffix);
+      const before = paths.map(file => fs.readFileSync(file));
       expect((await run(f.options)).metrics.humanPrompts.value).toBe(1);
+      expect((await syncRecords(f.sync)).errors).toEqual([]);
+      expect(paths.map(file => fs.readFileSync(file))).toEqual(before);
     } finally { db.close(); }
   });
 
-  it.each(['corrupt', 'locked'])('marks a %s database as partial while retaining native history', async kind => {
+  it.each(['corrupt', 'uncommitted'])('marks a %s database as partial while retaining native history', async kind => {
     const f = fixture();
     f.fillClaude();
     let db: Db | null = null;
@@ -236,6 +287,7 @@ describe('T3 Code history', () => {
     else {
       db = projections(f);
       db.exec('BEGIN EXCLUSIVE');
+      insert(db, 'Uncommitted thread', 'claudeAgent', null, COMPLETE);
     }
     try {
       const result = await run(f.options);

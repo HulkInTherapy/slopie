@@ -16,6 +16,7 @@ import {openDatabase} from '../sqlite-driver.js';
 export interface Policy {
   ignoredList: string[];
   forgotten: Set<string>;
+  hasT3Forget: boolean;
   ignored(project: string | null): boolean;
   /** Set when an opt-out file exists but cannot be read or understood: the opt-outs are then unknown. */
   error: string | null;
@@ -107,7 +108,7 @@ export function writeForgetList(list: readonly ForgetEntry[], slopieRoot = paths
 
 /** Opt-outs, read once: the `slopie ignore` list and the sources the user asked slopie to forget. */
 export function loadPolicy(potsherdRoot: string, slopieRoot = paths.slopieDir()): Policy {
-  const policy: Policy = {ignoredList: [], forgotten: new Set(), ignored: () => false, error: null, errorDetail: null, warnings: []};
+  const policy: Policy = {ignoredList: [], forgotten: new Set(), hasT3Forget: false, ignored: () => false, error: null, errorDetail: null, warnings: []};
   const fail = (code: string, detail: string) => { if (!policy.error) { policy.error = code; policy.errorDetail = detail; } };
   // lstat, not exists: a config.json that is there but unreadable must not fall back to the 1.8 file.
   const fresh = (() => { try { fs.lstatSync(paths.configPath(slopieRoot)); return true; } catch { return false; } })();
@@ -121,7 +122,10 @@ export function loadPolicy(potsherdRoot: string, slopieRoot = paths.slopieDir())
     fail(e.code, e.detail);
   }
   if (list) {
-    for (const e of list) policy.forgotten.add(e.sourceId);
+    for (const e of list) {
+      policy.forgotten.add(e.sourceId);
+      if (e.harness === 't3code') policy.hasT3Forget = true;
+    }
   } else if (policy.error !== 'forget_list_unreadable') {
     const legacy = legacyForgotten(potsherdRoot);
     for (const id of legacy.ids) policy.forgotten.add(id);

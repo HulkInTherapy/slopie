@@ -36,7 +36,7 @@ import {StreamHashes} from './copy-prune.js';
  * 8: deferred Codex compactions keep their request-time model/tier; unknown Codex identities stay unknown;
  *    per-prompt word lists replace per-file word counters; archive sources carry their native identity.
  */
-export const FACTS_VERSION = 15;
+export const FACTS_VERSION = 16;
 
 export type NativeHarness = Exclude<AuditHarness, 'opencode' | 'cursor' | 'gemini' | 'copilot' | 'antigravity' | 'grok-cli' | 't3code'>;
 
@@ -728,6 +728,7 @@ export function grokFacts(s: GrokSession, size: number, mtimeMs: number, options
   f.title = s.title && clean(s.title);
   f.startedAt = s.start;
   f.automated = !!s.automated;
+  f.excluded = !!s.excluded;
   f.child = s.parentKind === 'subagent';
   f.parentId = f.child ? s.parent : null;
   f.forkedFrom = s.forksFrom;

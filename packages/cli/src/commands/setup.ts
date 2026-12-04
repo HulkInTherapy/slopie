@@ -265,9 +265,9 @@ export async function runSetup(o: SetupOptions): Promise<number> {
       return {client: c, detected: detected(o).includes(c), installed: pending.length === 0, missing: pending.map(p => p.what), refresh: refreshOf(o, c)};
     });
     // Read-only sources: synced from their files, no hook to install (Antigravity has no hook mechanism).
-    const grok = discover(['grok', 'grok-cli'], o).census;
+    const history = discover(['grok', 'grok-cli', 't3code'], o).census;
     const readOnly = [{client: 'antigravity', detected: antigravity.antigravityPresent(), mode: 'read only'},
-      ...[...grok].map(([client, r]) => ({client, detected: r.files > 0, mode: 'read only'}))];
+      ...[...history].map(([client, r]) => ({client, detected: r.files > 0, mode: 'read only'}))];
     if (o.json) printJson({records: paths.recordsDir(), index: indexAge(), clients: rows, readOnly});
     else {
       print(`  index   ${indexAge()}`);

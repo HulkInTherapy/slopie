@@ -1,6 +1,6 @@
 import {hasExclusionMarker} from '../markers.js';
 import {sourceId} from '../sources/identity.js';
-import {readT3Transcripts, t3Key, t3Model, type T3Catalog, type T3Session, type T3Transcript} from '../sources/t3code.js';
+import {readT3Transcripts, t3Key, t3Model, type T3Catalog, type T3Session, type T3Snapshots, type T3Transcript} from '../sources/t3code.js';
 import {classifyText, FACTS_VERSION, finishExternalFacts, stripText, type SourceFacts, type UsageFact} from './extract.js';
 import {clean, clock} from './source.js';
 import type {AggregatePolicy} from './aggregate.js';
@@ -50,7 +50,7 @@ export function t3Facts(s: T3Session, transcript: T3Transcript, timezone: string
   }, {timezone});
 }
 
-export function addT3Facts(catalog: T3Catalog, facts: readonly SourceFacts[], policy: AggregatePolicy, timezone: string, includeFallbacks: boolean) {
+export function addT3Facts(catalog: T3Catalog, facts: readonly SourceFacts[], policy: AggregatePolicy, timezone: string, snapshots: T3Snapshots) {
   const nativeFacts = new Map<string, SourceFacts[]>();
   for (const s of facts) {
     for (const id of new Set([s.sessionId, ...s.sessionIds ?? []])) {
@@ -66,7 +66,7 @@ export function addT3Facts(catalog: T3Catalog, facts: readonly SourceFacts[], po
     if (policy.ignored(t.project) || policy.forgotten.has(sourceId('t3code', t.id))
       || (t.native && policy.forgotten.has(sourceId(t.native.harness, t.native.id)))) continue;
     const matches = t.native && nativeFacts.get(t3Key(t.native.harness, t.native.id));
-    if (!matches) { if (includeFallbacks) pending.push(t); }
+    if (!matches) pending.push(t);
     else for (const s of matches) {
       const group = bindings.get(s) ?? [];
       group.push(t);
@@ -77,6 +77,6 @@ export function addT3Facts(catalog: T3Catalog, facts: readonly SourceFacts[], po
   const gaps = readT3Transcripts(pending, (s, transcript) => {
     const f = t3Facts(s, transcript, timezone);
     if (f) fallback.push(stripText(f));
-  });
+  }, false, snapshots);
   return {native: facts.map(f => bindings.has(f) ? {...f, t3: bindings.get(f)!} : f), fallback, gaps: [...catalog.gaps, ...gaps]};
 }

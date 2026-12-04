@@ -192,6 +192,8 @@ export function aggregate(input: AggregateInput): Aggregate {
   // never hides a longer one and divergent tails merge.
   let excludedSources = 0;
   const completeness = (s: SourceFacts) => s.usage.length + s.prompts.length;
+  const optedOutGrok = new Set(input.sources.filter(s => s.excluded && (s.harness === 'grok' || s.harness === 'grok-cli'))
+    .map(s => `${s.harness}\0${s.sessionId}`));
   const sources = input.sources
     .filter(s => harnessSet.has(s.harness) || (harnessSet.has('t3code') && !!s.t3?.length))
     .sort((a, b) => (a.startedAt ?? '').localeCompare(b.startedAt ?? '') || (a.firstAt ?? 0) - (b.firstAt ?? 0)
@@ -199,7 +201,7 @@ export function aggregate(input: AggregateInput): Aggregate {
       || Number(a.child) - Number(b.child) || Number(!!a.forkedFrom) - Number(!!b.forkedFrom)
       || (a.sessionId === b.sessionId ? completeness(b) - completeness(a) || b.size - a.size || Number(!!a.archived) - Number(!!b.archived) : 0) || a.file.localeCompare(b.file))
     .filter(s => {
-      if (policy.forgotten.has(sid(s.harness, s.sessionId)) || (s.parentId && policy.forgotten.has(sid(s.harness, s.parentId)))) { excludedSources++; return false; }
+      if (optedOutGrok.has(`${s.harness}\0${s.sessionId}`) || policy.forgotten.has(sid(s.harness, s.sessionId)) || (s.parentId && policy.forgotten.has(sid(s.harness, s.parentId)))) { excludedSources++; return false; }
       return true;
     });
   const primary = new Set<SourceFacts>();
@@ -224,10 +226,10 @@ export function aggregate(input: AggregateInput): Aggregate {
   const eventScope = (s: SourceFacts): string => s.harness === 'codex' || s.harness === 'pi' || s.harness === 'grok' || s.harness === 'grok-cli' || s.harness === 't3code'
     ? `${s.harness}:${lineage(s)}` : '';
   const forgottenForks = new Set<SourceFacts>();
-  if (policy.forgotten.size) for (const s of sources) {
+  if (policy.forgotten.size || optedOutGrok.size) for (const s of sources) {
     if (s.harness !== 'grok') continue;
     for (let i = 0, ancestor = s.forkedFrom; ancestor && i < 32; i++, ancestor = forkOf.get(`grok\0${ancestor}`)) {
-      if (policy.forgotten.has(sid('grok', ancestor))) { forgottenForks.add(s); break; }
+      if (optedOutGrok.has(`grok\0${ancestor}`) || policy.forgotten.has(sid('grok', ancestor))) { forgottenForks.add(s); break; }
     }
   }
   const grokBills = new Map<string, {from: number; through: number}[]>();

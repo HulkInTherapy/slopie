@@ -5,6 +5,7 @@ import {createAuditSession} from '../../packages/core/src/analytics/index.js';
 import {extractFile} from '../../packages/core/src/analytics/extract.js';
 import {PriceBook, usageCost} from '../../packages/core/src/analytics/pricing.js';
 import {openDatabase} from '../../packages/core/src/sqlite-driver.js';
+import {POTSHERD_CARD_MARKER} from '../../packages/core/src/markers.js';
 import {discover} from '../../packages/core/src/sources/discover.js';
 import {grokRoots} from '../../packages/core/src/sources/grok.js';
 import {sourceId} from '../../packages/core/src/sources/identity.js';
@@ -125,7 +126,7 @@ describe('Grok history', () => {
     f.build(FORK, [
       ...original.map(e => ({...e, timestamp: Date.parse(at(4)) / 1000, params: {...e.params, sessionId: FORK}})),
       acp(FORK, 1, 5, user('Please check the egret ledger.', 1)),
-      acp(FORK, 2, 6, complete('prompt-2', usage('grok-4.7', 100, 10)), true),
+      acp(FORK, 2, 6, complete('prompt-1', usage('grok-4.7', 100, 10)), true),
     ], {session_kind: 'fork', parent_session_id: ROOT, created_at: at(4), forked_at: at(4)});
     const s = await run(f.options);
     expect(s.usage.inputTokens).toBe(200);
@@ -208,6 +209,25 @@ describe('Grok history', () => {
     } finally { db.close(); }
   });
 
+  it('removes opted-out sessions from both records and audit, including markers split across Grok Build chunks', async () => {
+    const f = setup();
+    const events = [acp(ROOT, 1, 0, user('Inspect the opt-out fixture.')), acp(ROOT, 2, 1, complete('p1', usage('grok-4.7', 100, 10)), true)];
+    const file = f.build(ROOT, events);
+    const {db} = community(f);
+    try {
+      expect((await syncRecords(f.sync)).sessions).toBe(2);
+      const marker = POTSHERD_CARD_MARKER;
+      fs.appendFileSync(file, [acp(ROOT, 3, 2, user(marker.slice(0, 20), 1)), acp(ROOT, 4, 2, user(marker.slice(20), 1))]
+        .map(e => JSON.stringify(e) + '\n').join(''));
+      db.prepare("UPDATE messages SET message_json = ? WHERE role='user'").run(JSON.stringify({role: 'user', content: marker}));
+      const snapshot = await run(f.options);
+      expect(snapshot.metrics.humanPrompts.value).toBe(0);
+      expect(snapshot.usage.inputTokens).toBe(0);
+      expect(await syncRecords(f.sync)).toMatchObject({sessions: 0, removed: 2});
+      expect((await syncRecords(f.sync)).sessions).toBe(0);
+    } finally { db.close(); }
+  });
+
   it('survives a torn JSONL record, a corrupt database, and legacy ACP update lines', async () => {
     const f = setup();
     const file = f.build(ROOT, [
@@ -234,6 +254,9 @@ describe('Grok history', () => {
     expect(usageCost(u, book.lookup('xai/grok-4.7')!)).toBeCloseTo(1.7);
     expect(usageCost(u, book.lookup('grok-code-fast-1')!)).toBeCloseTo(0.172);
     expect(book.lookup('grok-4.7-unlisted-fixture')).toBeNull();
+    const fast = book.lookup('grok-4.7-build-fast')!;
+    expect(usageCost(u, fast)).toBeCloseTo(2.55);
+    expect(usageCost({...u, input: 99_999}, fast)).toBeCloseTo(1.699996);
     expect(usageCost({...u, aggregateUsage: true}, book.lookup('grok-4.7')!)).toBeCloseTo(0.85);
     expect(usageCost({...u, reportedCostUsd: 0.12}, book.lookup('grok-4.7')!)).toBeCloseTo(0.12);
   });

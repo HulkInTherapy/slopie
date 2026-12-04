@@ -2,11 +2,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
+import {spawnSync} from 'node:child_process';
 import {performance} from 'node:perf_hooks';
 import {openDatabase,type Db} from './sqlite-driver.js';
 
 export interface AuditSqliteSnapshot {db:Db;hash:string;assertCurrent():void;/** Progress-only identity fence; authority boundaries retain full verification. */assertIdentityCurrent():void;}
-export interface AuditSqliteSnapshotOptions {/** Elapsed guard around synchronous capture/setup; individual OS/SQLite calls are not preemptible. */maxCaptureMs?:number;}
+export interface AuditSqliteSnapshotOptions {/** Elapsed guard around synchronous capture/setup; individual OS/SQLite calls are not preemptible. */maxCaptureMs?:number;/** Capture a consistent point in time even if the source advances during private validation. */pointInTime?:boolean;}
 interface SourceIdentity {database:string;wal:string|null;journal:string|null;databaseBytes:number;walBytes:number;shm:string|null;shmHeader:Buffer|null;}
 interface Captured {identity:SourceIdentity;databaseHeader:Buffer;walHeader:Buffer|null;hash:string;}
 const MAX_DISK_BYTES=4*1024*1024*1024,BUFFER_BYTES=1024*1024,DISK_HEADROOM=32*1024*1024;
@@ -53,6 +54,50 @@ function capture(file:string,maxBytes:number,check:()=>void,buffer:Buffer,direct
  if(!same(identity,inspect(file,maxBytes)))throw new Error('audit_sqlite_snapshot_stale');check();
  const hash=createHash('sha256').update(JSON.stringify([identity.database,identity.wal,identity.journal,identity.shm])).update(database.hash).update(wal===null?'absent':wal.hash).digest('hex');check();return {identity,databaseHeader:database.header,walHeader:wal?.header??null,hash};
 }
+function requireDiskRoom(identity: SourceIdentity): void {
+  const free = fs.statfsSync(os.tmpdir(), {bigint: true});
+  if (free.bavail * free.bsize < BigInt(identity.databaseBytes + identity.walBytes + DISK_HEADROOM)) {
+    throw new Error('audit_sqlite_snapshot_disk_limit');
+  }
+}
+
+/** Checkpointed DB pages can be captured before the WAL's newer committed boundary. */
+function capturePointInTime(file: string, directory: string, maxBytes: number, check: () => void, buffer: Buffer): Captured {
+  const initial = inspect(file, maxBytes);
+  requireDiskRoom(initial);
+  const copy = path.join(directory, 'snapshot.db');
+  // libuv does not implement forced clones on macOS. Apple's cp uses clonefile on APFS.
+  // It can fall back to a full copy, so disk headroom is checked before either operation.
+  let cloned = false;
+  if (process.platform === 'darwin') {
+    cloned = spawnSync('/bin/cp', ['-c', file, copy], {stdio: 'ignore', timeout: 20_000}).status === 0;
+    if (!cloned) fs.rmSync(copy, {force: true});
+  } else {
+    try {
+      fs.copyFileSync(file, copy, fs.constants.COPYFILE_FICLONE_FORCE | fs.constants.COPYFILE_EXCL);
+      cloned = true;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (!['ENOTSUP', 'EXDEV', 'ENOSYS', 'EINVAL', 'ENOTTY'].includes(code ?? '')) throw error;
+      fs.rmSync(copy, {force: true});
+    }
+  }
+  let database = cloned ? null : stream(file, initial.databaseBytes, initial.database, buffer, check, copy);
+  const identity = inspect(file, maxBytes);
+  if (initial.database !== identity.database) throw new Error('audit_sqlite_snapshot_stale');
+  const wal = identity.wal === null ? null : stream(file + '-wal', identity.walBytes, identity.wal, buffer, check, copy + '-wal');
+  if (!same(identity, inspect(file, maxBytes))) throw new Error('audit_sqlite_snapshot_stale');
+  if (!database) {
+    fs.chmodSync(copy, 0o600);
+    const stat = fs.lstatSync(copy, {bigint: true});
+    if (!stat.isFile() || stat.size !== BigInt(identity.databaseBytes)) throw new Error('audit_sqlite_snapshot_stale');
+    database = stream(copy, identity.databaseBytes, fingerprint(stat), buffer, check);
+  }
+  const hash = createHash('sha256').update(JSON.stringify([identity.database, identity.wal, identity.journal, identity.shm]))
+    .update(database.hash).update(wal === null ? 'absent' : wal.hash).digest('hex');
+  return {identity, databaseHeader: database.header, walHeader: wal?.header ?? null, hash};
+}
+
 /** Header and frame-shape checks; committed WAL checksum verification follows. */
 function validateEnvelope(captured:Captured):void {
  const db=captured.databaseHeader,wal=captured.walHeader;if(db.subarray(0,16).toString('binary')!=='SQLite format 3\0')throw new Error('audit_sqlite_format_unavailable');
@@ -95,18 +140,23 @@ export function openAuditSqliteSnapshot(file:string,maxBytes=MAX_DISK_BYTES,opti
  // bounded at 60s, while explicit caller guards remain authoritative.
  const maxCaptureMs=options.maxCaptureMs??Math.min(60000,Math.max(20000,Math.ceil((initial.databaseBytes+initial.walBytes)/(1024*1024*1024))*20000));
  if(!Number.isFinite(maxCaptureMs)||maxCaptureMs<1||maxCaptureMs>60000)throw new Error('invalid audit SQLite time limit');
- const check=deadline(maxCaptureMs);check();const free=fs.statfsSync(os.tmpdir(),{bigint:true});
- if(free.bavail*free.bsize<BigInt(initial.databaseBytes+initial.walBytes+DISK_HEADROOM))throw new Error('audit_sqlite_snapshot_disk_limit');
+ const check=deadline(maxCaptureMs);check();
+ if (!options.pointInTime) requireDiskRoom(initial);
  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'slopie-audit-sqlite-'));let db:Db|undefined;
- try{fs.chmodSync(directory,0o700);const buffer=Buffer.allocUnsafe(BUFFER_BYTES),captured=capture(file,maxBytes,check,buffer,directory);validateEnvelope(captured);const confirmed=capture(file,maxBytes,check,buffer);
-  if(captured.hash!==confirmed.hash||!same(captured.identity,confirmed.identity))throw new Error('audit_sqlite_snapshot_stale');
+ try{fs.chmodSync(directory,0o700);const buffer=Buffer.allocUnsafe(BUFFER_BYTES);
+  const captured = options.pointInTime ? capturePointInTime(file, directory, maxBytes, check, buffer) : capture(file, maxBytes, check, buffer, directory);
+  validateEnvelope(captured);
+  if (!options.pointInTime) {
+    const confirmed = capture(file, maxBytes, check, buffer);
+    if (captured.hash !== confirmed.hash || !same(captured.identity, confirmed.identity)) throw new Error('audit_sqlite_snapshot_stale');
+  }
   const copy=path.join(directory,'snapshot.db');const committedBytes=validateCommittedWal(captured,copy+'-wal',buffer,check);if(captured.identity.walBytes)fs.truncateSync(copy+'-wal',committedBytes);db=openDatabase(copy,{readonly:true,fileMustExist:true});db.pragma('temp_store = MEMORY');db.pragma('query_only = ON');db.prepare('SELECT count(*) FROM sqlite_schema').get();
   for(const name of fs.readdirSync(directory))fs.chmodSync(path.join(directory,name),0o600);check();
   const assertCurrent=()=>{const now=capture(file,maxBytes,deadline(maxCaptureMs),Buffer.allocUnsafe(BUFFER_BYTES));if(now.hash!==captured.hash||!same(now.identity,captured.identity))throw new Error('audit_sqlite_snapshot_stale');};
   const assertIdentityCurrent=()=>{if(!same(inspect(file,maxBytes),captured.identity))throw new Error('audit_sqlite_snapshot_stale');};
   // The preceding full hash confirmation plus this final identity fence binds
   // setup to the same source; no redundant third complete read during opening.
-  assertIdentityCurrent();check();const handle=db,rawClose=handle.close.bind(handle);let closed=false;handle.close=()=>{if(!closed){closed=true;try{rawClose();}finally{fs.rmSync(directory,{recursive:true,force:true});}}return handle;};
+  if (!options.pointInTime) assertIdentityCurrent();check();const handle=db,rawClose=handle.close.bind(handle);let closed=false;handle.close=()=>{if(!closed){closed=true;try{rawClose();}finally{fs.rmSync(directory,{recursive:true,force:true});}}return handle;};
   return {db,hash:captured.hash,assertCurrent,assertIdentityCurrent};
  }catch(error){try{db?.close();}finally{fs.rmSync(directory,{recursive:true,force:true});}const code=(error as NodeJS.ErrnoException).code;if(code?.startsWith('SQLITE_')||code==='ERR_SQLITE_ERROR')throw new Error('audit_sqlite_snapshot_corrupt',{cause:error});throw error;}
 }

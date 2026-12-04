@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {expandTilde} from '../paths.js';
 import {openAuditSqliteSnapshot} from '../audit-sqlite.js';
+import {EXCLUSION_MARKERS, hasExclusionMarker} from '../markers.js';
 import {scrub} from '../records/scrub.js';
 import {digest, clock} from '../analytics/source.js';
 import {forEachLine} from './lines.js';
@@ -16,6 +17,7 @@ const id = (v: unknown): string | null => typeof v === 'string' && /^[a-z0-9_-]{
 const num = (v: unknown): number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : 0;
 const parts = (v: unknown): Row[] => Array.isArray(v) ? v.map(row).filter((p): p is Row => p !== null) : [];
 const parse = (v: string): Row | null => { try { return row(JSON.parse(v)); } catch { return null; } };
+const MARKER_TAIL = Math.max(...EXCLUSION_MARKERS.map(marker => marker.length)) - 1;
 const asText = (v: unknown): string => typeof v === 'string' ? v : v == null ? '' : JSON.stringify(v);
 const localPath = (v: string | null): string | null => v && /^(?:\/|[a-z]:[\\/]|\\\\)/i.test(v) ? v : null;
 
@@ -34,7 +36,7 @@ function smallText(file: string): string {
 
 export function grokRoots(o: {grokDir?: string; grokCliDir?: string}, env = process.env, home = os.homedir()) {
   return {
-    build: path.resolve(o.grokDir ? expandTilde(o.grokDir) : (env.GROK_HOME || path.join(home, '.grok')), 'sessions'),
+    build: path.resolve(o.grokDir ? expandTilde(o.grokDir) : (env.GROK_HOME?.trim() ? expandTilde(env.GROK_HOME.trim()) : path.join(home, '.grok')), 'sessions'),
     cli: path.resolve(o.grokCliDir ? expandTilde(o.grokCliDir) : path.join(home, '.grok'), 'grok.db'),
   };
 }
@@ -107,6 +109,7 @@ export interface GrokSession extends Session {
   billedChildren?: {id: string; from: string; through: string; billedAt: string}[];
   spawns?: string[];
   automated?: boolean;
+  excluded?: boolean;
   malformed: number;
 }
 
@@ -159,7 +162,7 @@ export function readGrokBuild(file: string, declaredParent: string | null = null
   const child = kind?.startsWith('subagent') || !!declaredParent;
   const forksFrom = id(summary?.parent_session_id);
   const parent = (child ? declaredParent ?? forksFrom : forksFrom) ?? null;
-  const forkedAt = clock(summary?.forked_at);
+  const forkedAt = clock(summary?.forked_at) ?? (forksFrom && !child ? clock(summary?.created_at) : null);
   const session: GrokSession = {
     harness: 'grok', id: nativeId, project: localPath(string(info?.cwd)) ?? workspaceOf(dir),
     title: string(summary?.generated_title) ?? string(summary?.session_summary), start: clock(summary?.created_at), end: clock(summary?.updated_at),
@@ -173,6 +176,7 @@ export function readGrokBuild(file: string, declaredParent: string | null = null
   const occurrences = new Map<string, number>();
   let pending: {turn: GrokTurn; index: unknown} | null = null;
   let hasPromptIndex = false;
+  let markerTail = '';
   let lastModel: string | null = null;
   let activity = false;
   const flush = () => {
@@ -181,6 +185,7 @@ export function readGrokBuild(file: string, declaredParent: string | null = null
       session.turns.push(pending.turn);
     }
     pending = null;
+    markerTail = '';
   };
 
   forEachLine(file, (line, n) => {
@@ -199,7 +204,7 @@ export function readGrokBuild(file: string, declaredParent: string | null = null
     const at = agentAt ?? asIso(raw.timestamp, 1000);
     if (at && (!session.start || (!forkedAt && at < session.start))) session.start = at;
     if (at && (!session.end || at > session.end)) session.end = at;
-    const inherited = !!forksFrom && ((eventId && /-\d+$/.test(eventId) && !eventId.startsWith(nativeId + '-')) || (agentAt && forkedAt && agentAt < forkedAt));
+    const inherited = !!forksFrom && ((eventId && /-\d+$/.test(eventId) && !eventId.startsWith(nativeId + '-')) || (at && forkedAt && at < forkedAt));
     const ref = `${file}:${n}`;
     const type = u.sessionUpdate;
     if (type === 'user_message_chunk' || (transcript && type === 'agent_message_chunk')) {
@@ -210,8 +215,13 @@ export function readGrokBuild(file: string, declaredParent: string | null = null
       if (pending && (pending.turn.role !== effectiveRole || pending.index !== index)) flush();
       // Cap streaming chunks even for sessions with unbounded assistant output.
       const text = acpText(u.content);
+      if (role === 'USER' && !session.excluded) {
+        const body = markerTail + text;
+        session.excluded = hasExclusionMarker(body);
+        markerTail = body.slice(-MARKER_TAIL);
+      }
       if (!pending) {
-        const fingerprint = digest(JSON.stringify([type, index ?? null, text, agentAt]));
+        const fingerprint = digest(JSON.stringify([type, index ?? null, text, at]));
         const count = (occurrences.get(fingerprint) ?? 0) + 1;
         occurrences.set(fingerprint, count);
         pending = {index, turn: {role: effectiveRole, ts: at, text: '', ref, key: eventId ?? `${fingerprint}:${count}`, inherited: !!inherited}};
@@ -248,9 +258,10 @@ export function readGrokBuild(file: string, declaredParent: string | null = null
       const prompt = string(u.prompt_id);
       const usage = row(u.usage);
       if (usage) {
-        session.usage.push(...buildUsage(usage, prompt ?? eventId ?? String(n), at, lastModel ?? string(summary?.current_model_id), !lastModel, !!inherited));
+        const entries = buildUsage(usage, eventId ?? (prompt && at ? `${prompt}@${at}` : prompt) ?? String(n), at, lastModel ?? string(summary?.current_model_id), !lastModel, !!inherited);
+        session.usage.push(...entries);
         // The parent prompt ledger already includes a completed, attributable child's usage.
-        if (!usage.usageIsIncomplete && at && prompt && !inherited) {
+        if (!usage.usageIsIncomplete && at && prompt && !inherited && entries.length > 0) {
           for (const [childId, spawn] of spawned) {
             const through = finished.get(childId);
             if (spawn.prompt === prompt && through && through <= at) {
@@ -292,6 +303,7 @@ export function readGrokCli(file: string, visit: (session: GrokSession) => void,
         const content = parts(m.content);
         if (r.role === 'user' || (transcript && r.role === 'assistant')) {
           const body = typeof m.content === 'string' ? m.content : content.map(acpText).join('');
+          if (r.role === 'user' && hasExclusionMarker(body)) session.excluded = true;
           if (body.trim()) session.turns.push({key: `${sid}:${r.seq}`, role: r.role === 'user' ? 'USER' : 'ASSISTANT', ts, text: scrub(body), ref});
         }
         if (r.role === 'assistant' || r.role === 'tool') {

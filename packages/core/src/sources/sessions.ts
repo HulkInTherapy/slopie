@@ -47,6 +47,7 @@ export interface Session {
   parentKind: string | null;
   sources: string[];
   turns: Turn[];
+  excluded?: boolean;
 }
 
 export interface ReadLimits {
@@ -478,7 +479,7 @@ export function readSession(file: string, harness: Harness, subParent: string | 
   }
   if (harness === 'grok-cli' && sessionId) {
     let session: Session | null = null;
-    readGrokCli(file, s => { session = shrink(s, lim); }, {sessionId});
+    readGrokCli(file, s => { if (!s.excluded) session = shrink(s, lim); }, {sessionId});
     return session;
   }
   if (harness === 'pi') return shrink(parsePi(file), lim);

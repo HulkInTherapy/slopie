@@ -76,7 +76,7 @@ export function discover(harnesses: readonly AuditHarness[], options: AuditOverv
   const result: Discovered = {jobs: [], opencodeDatabases: [], opencodeJson: [], grokCliDatabases: [], t3Databases: [], codexHomes: [], historyFiles: [], codexImported: new Set(), statsFiles: [], census: new Map(), zstdUnsupported: 0, adapters: new Map(), unclassified: 0};
   const t3Dir = t3DataDir(options);
   const homes = t3NativeHomes(t3Dir);
-  if (t3Dir) result.t3Databases = t3Databases(t3Dir);
+  if (t3Dir && harnesses.includes('t3code')) result.t3Databases = t3Databases(t3Dir);
   const seen = new Set<string>();
   const zstd = zstdSupport() !== null;
   // Archive copies are classified first so each harness row's census includes them.
