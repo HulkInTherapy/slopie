@@ -223,6 +223,7 @@ function singularity(T, s, row, stamp, tline) {
     sv('path', { d: d, pathLength: 1 }, crack);
   }
   card.appendChild(dim); card.appendChild(crack);
+  T.onDispose(function () { dim.remove(); crack.remove(); });
   T.anim(dim, [{ opacity: 0 }, { opacity: 1 }], { dur: 600 });
   Array.prototype.forEach.call(crack.children, function (p, i) { T.anim(p, [{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { dur: 700, delay: 400 + i * 70, easing: 'cubic-bezier(.5,0,.2,1)' }); });
   T.at(1400, function () {

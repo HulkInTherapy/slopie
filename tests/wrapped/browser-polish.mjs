@@ -119,6 +119,30 @@ test('Wrapped polish on the synthetic demo', async t => {
     await show(page, 'hello');
   });
 
+  await t.test('skipping the 50B reveal removes both overlays immediately', async () => {
+    const unlockDemo = join(dir, 'unlock.html');
+    writeFileSync(unlockDemo, html.replace(/(<script type="application\/json" id="wrapped-data">)(.*?)<\/script>/, (_, tag, json) => {
+      const data = JSON.parse(json);
+      data.tokens = {...data.tokens, total: 50e9, short: '50B', tier: data.tiers.length - 1};
+      return tag + JSON.stringify(data).replaceAll('<', '\\u003c') + '</script>';
+    }));
+    const tab = await browser.newPage({reducedMotion: 'no-preference'});
+    try {
+      await tab.goto(pathToFileURL(unlockDemo).href);
+      await show(tab, 'tokens');
+      await tab.locator('#pause').click();
+      await tab.locator('#card .dim').waitFor({state: 'attached'});
+      assert.equal(await tab.locator('#card .cracks').count(), 1);
+      const exit = await tab.evaluate(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight'}));
+        const card = document.querySelector('#card');
+        return {slide: card.dataset.slide, overlays: card.querySelectorAll('.dim, .cracks').length};
+      });
+      assert.notEqual(exit.slide, 'tokens');
+      assert.equal(exit.overlays, 0);
+    } finally { await tab.close(); }
+  });
+
   await t.test('the settled censored chips scatter and the hearts retain their stacks', async () => {
     await show(page, 'manners');
     const settled = page.locator('.s-manners.on:not(.out) .bubble');

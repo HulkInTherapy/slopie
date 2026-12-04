@@ -106,7 +106,8 @@ Scope.prototype.tween = function (dur, fn, o) {
     self.every(function (now, dt, el) { var k = clamp(el / dur, 0, 1); fn(ease(k), k); if (k >= 1) { if (o.done) o.done(); return false; } });
   });
 };
-Scope.prototype.on = function (target, type, fn, opt) { target.addEventListener(type, fn, opt); this.offs.push(function () { target.removeEventListener(type, fn, opt); }); };
+Scope.prototype.onDispose = function (fn) { this.offs.push(fn); };
+Scope.prototype.on = function (target, type, fn, opt) { target.addEventListener(type, fn, opt); this.onDispose(function () { target.removeEventListener(type, fn, opt); }); };
 Scope.prototype.anim = function (e, frames, o) { var a = anim(e, frames, o); if (a) this.anims.push(a); return a; };
 Scope.prototype.dispose = function () {
   this.dead = true;
