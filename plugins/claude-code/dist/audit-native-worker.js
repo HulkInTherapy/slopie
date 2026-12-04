@@ -5,11 +5,11 @@ const require = __potsherdCreateRequire(import.meta.url);
 import { Worker, parentPort } from "node:worker_threads";
 
 // packages/core/src/analytics/extract.ts
-import fs from "node:fs";
+import fs3 from "node:fs";
 import zlib from "node:zlib";
 import { execFileSync } from "node:child_process";
-import { createHash as createHash3 } from "node:crypto";
-import path from "node:path";
+import { createHash as createHash4 } from "node:crypto";
+import path2 from "node:path";
 
 // packages/core/src/markers.ts
 var SUMMARIZER_CONTEXT_MARKER = "Context: This summary will be shown in a list to help users and Claude choose which conversations are relevant";
@@ -23,6 +23,9 @@ var EXCLUSION_MARKERS = [
 function hasExclusionMarker(text) {
   return EXCLUSION_MARKERS.some((marker) => text.includes(marker));
 }
+
+// packages/core/src/analytics/source.ts
+import { createHash as createHash2 } from "node:crypto";
 
 // packages/core/src/redact.ts
 import { createHash } from "node:crypto";
@@ -132,10 +135,10 @@ function entropyCandidateAllowed(token) {
   if (looksLikeAlphabetConstant(token)) return false;
   return true;
 }
-function regexRule(id, type, source, re, opts = {}) {
+function regexRule(id2, type, source, re, opts = {}) {
   const group = opts.group ?? 0;
   return {
-    id,
+    id: id2,
     type,
     source,
     scan(text) {
@@ -588,6 +591,9 @@ function redact(text) {
   out.push(text.slice(cursor));
   return { text: out.join(""), hits };
 }
+function redactText(text) {
+  return redact(text).text;
+}
 function protectedSpans(text) {
   const spans = [];
   const patterns = [MASK_RE, ...ALLOW_SPANS];
@@ -614,7 +620,9 @@ function claim(claimed, s) {
 }
 
 // packages/core/src/analytics/source.ts
+var digest = (value) => createHash2("sha256").update(value).digest("hex");
 var clean = (text) => redact(elideBinary(text)).text;
+var clock = (value) => typeof value === "string" && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null;
 
 // packages/core/src/analytics/profanity.ts
 var ENGLISH_EXPLICIT_LEXICON = Object.freeze(["fuck", "fucked", "fucking", "shit", "shitty", "bullshit", "asshole", "bastard"]);
@@ -791,23 +799,23 @@ function languageLines(text) {
     const nonprose = local.terms?.some((t) => t.kind !== "direct_prose") ?? false;
     const positiveMatch = trimmed.match(POSITIVE), positive = !!positiveMatch && L(at + (positiveMatch.index ?? 0)) === 0, negated = NEGATED.test(trimmed);
     const quoted = L(at) !== 0 || /^\s*(?:>|[`~]{3}|["“'])/u.test(line) || /^ {4}|^\t/u.test(line);
-    const row = {};
-    if (direct) row.d = 1;
-    if (nonprose) row.np = 1;
-    if (YOU.test(trimmed)) row.y = 1;
-    if (positive) row.p = 1;
-    if (negated) row.ng = 1;
-    if (quoted) row.q = 1;
-    if (NEGATIVE.test(trimmed)) row.n = 1;
+    const row2 = {};
+    if (direct) row2.d = 1;
+    if (nonprose) row2.np = 1;
+    if (YOU.test(trimmed)) row2.y = 1;
+    if (positive) row2.p = 1;
+    if (negated) row2.ng = 1;
+    if (quoted) row2.q = 1;
+    if (NEGATIVE.test(trimmed)) row2.n = 1;
     if (direct && !quoted && words2(trimmed) >= 2) {
       const spans = trimmed.length <= 160 ? [{ text: trimmed, start: at, end }] : [...trimmed.matchAll(/[^.!?;\n]+[.!?;]?/gu)].map((match) => {
         const value = match[0].trim(), begin = at + match.index + match[0].indexOf(value);
         return { text: value, start: begin, end: begin + value.length };
       }).filter((span) => span.text.length <= 160 && words2(span.text) >= 2 && auditProfanity([{ ...probe, text: span.text }]).terms?.some((t) => t.kind === "direct_prose" && L(span.start + t.samples[0].startUtf16) === 0));
-      if (spans.length) row.sp = spans.map((s) => [s.text, s.start, s.end]);
-      else row.ns = 1;
+      if (spans.length) row2.sp = spans.map((s) => [s.text, s.start, s.end]);
+      else row2.ns = 1;
     }
-    out.push(row);
+    out.push(row2);
   }
   return out;
 }
@@ -975,7 +983,6 @@ var TICS = [
   "okay so"
 ];
 var CLAUSE_FINAL = /* @__PURE__ */ new Set(["and all", "and stuff", "or something", "and everything", "all of that", "and all that"]);
-var esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 var TIC_BY_FIRST = /* @__PURE__ */ new Map();
 TICS.forEach((phrase, index) => {
   const first = phrase.split(" ")[0];
@@ -1000,19 +1007,77 @@ function ticsIn(low) {
   }
   return [...found].sort((a, b) => a - b);
 }
-var ADDRESS = ["dude", "bro", "buddy", "babe", "baby", "my friend", "man", "mate", "boss", "sir", "brother", "bhai", "yaar", "chief", "champ", "my guy", "darling", "love"];
-var ADDRESS_GATE = new RegExp("\\b(" + ADDRESS.map(esc).join("|") + ")\\b", "g");
+var AGENT_NAMES = ["claude", "codex", "gpt", "chatgpt", "opus", "sonnet", "haiku", "fable", "gemini", "grok", "cursor", "pi", "copilot"];
+var PET_NAMES = [
+  "bro",
+  "buddy",
+  "dude",
+  "man",
+  "mate",
+  "boss",
+  "chief",
+  "king",
+  "homie",
+  "sir",
+  "fam",
+  "my guy",
+  "my friend",
+  "friend",
+  "babe",
+  "baby",
+  "love",
+  "darling",
+  "bestie",
+  "bae",
+  "legend",
+  "champ",
+  "brother",
+  "bruh",
+  "chat"
+];
+var ADDRESS_INSULTS = ["idiot", "dumbass", "stupid", "moron", "clown", "bozo", "asshole", "jerk", "dumb", "bastard"];
+var ADDRESS = [...AGENT_NAMES, ...PET_NAMES, ...ADDRESS_INSULTS];
+var ADDRESS_GATE = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}_'@.-])(${ADDRESS.join("|")})(?![\\p{L}\\p{M}\\p{N}_'@-]|\\.[\\p{L}\\p{N}])`, "gu");
 var ADDRESS_INDEX = new Map(ADDRESS.map((a, i) => [a, i]));
-var VOCATIVE_BEFORE = /(?:^|[,.!?]\s*|\b(?:hey|yo|ok|okay|thanks|no|come on)\s+)$/;
-function addressIn(low) {
+var ADDRESS_INSULT_SET = new Set(ADDRESS_INSULTS);
+var ADDRESS_PREFIX = /(?:^|[.!?,]\s*)(?:hey|yo|ok|okay|thanks|thank you|ty|come on)[, \t]+$/;
+var ADDRESS_START = /(?:^|[.!?]\s+)$/;
+var ADDRESS_SUFFIX = /^\s+(?:please|pls|you)\b/;
+var ADDRESS_END = /^\s*[.!?…]*\s*$/;
+var ADDRESS_QUOTED = /"(?:\\.|[^"\\])*"|“[^”]*”|‘[^’]*’|(?<![\p{L}\p{N}])'(?:\\.|[^'\\\n])*'/gu;
+var ADDRESS_MARKUP = /<(pre|code|blockquote|paste|pasted_text)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi;
+var ADDRESS_INLINE = /`+[^`\n]*`+|!?\[[^\]\n]*\](?:\([^\n)]*\)|\[[^\]\n]*\])|\[Pasted text #\d+[^\]]*\]/gi;
+var ADDRESS_PATH = /[^\s"'<>()[\]{},;]*[/\\][^\s"'<>()[\]{},;]*/g;
+function addressLines(text) {
+  const lines = [];
+  let fence = "";
+  for (const raw of text.replace(ADDRESS_MARKUP, "\uFFFC").split(LINE_BREAK)) {
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(raw);
+    if (fence) {
+      if (marker?.[1]?.startsWith(fence) && !marker[2].trim()) fence = "";
+      continue;
+    }
+    if (marker) {
+      fence = marker[1];
+      continue;
+    }
+    if (/^(?: {4}|\t|\s*>)/.test(raw)) continue;
+    if (/^\s*(?:pasted text|quoted text|forwarded message)\s*:/i.test(raw)) break;
+    lines.push(raw);
+  }
+  return lines.join("\n").replace(ADDRESS_QUOTED, "\uFFFC").split("\n");
+}
+function addressIn(text) {
   const found = /* @__PURE__ */ new Set();
-  ADDRESS_GATE.lastIndex = 0;
-  let m;
-  while ((m = ADDRESS_GATE.exec(low)) !== null) {
-    const i = ADDRESS_INDEX.get(m[1]);
-    if (found.has(i)) continue;
-    const end = m.index + m[0].length;
-    if (VOCATIVE_BEFORE.test(low.slice(Math.max(0, m.index - 12), m.index)) || /^\s*[,.!?]/.test(low.slice(end, end + 8)) || end === low.length) found.add(i);
+  for (const raw of addressLines(text)) {
+    const line = raw.trim().toLowerCase().replace(ADDRESS_INLINE, "\uFFFC").replace(ADDRESS_PATH, "\uFFFC");
+    for (const m of line.matchAll(ADDRESS_GATE)) {
+      const i = ADDRESS_INDEX.get(m[1]);
+      const before = line.slice(0, m.index), after = line.slice(m.index + m[0].length);
+      const afterComma = /,\s*$/.test(before);
+      const atStart = ADDRESS_START.test(before);
+      if (ADDRESS_PREFIX.test(before) || atStart && /^\s*,/.test(after) || (atStart || afterComma) && ADDRESS_SUFFIX.test(after) || afterComma && ADDRESS_END.test(after)) found.add(i);
+    }
   }
   return [...found].sort((a, b) => a - b);
 }
@@ -1099,7 +1164,7 @@ function featurize(input) {
   }
   const tc = ticsIn(rawLow);
   if (tc.length) f.tc = tc;
-  const ad = addressIn(rawLow);
+  const ad = !input.typed && pasteSuspect ? [] : addressIn(raw);
   if (ad.length) f.ad = ad;
   return f;
 }
@@ -1182,10 +1247,10 @@ function excerptOf(text) {
   const end = excerpt[139] === " " ? 139 : excerpt.lastIndexOf(" ", 138);
   return { quote: (end >= 40 ? excerpt.slice(0, end).replace(/[\s,;:–-]+$/, "") : excerpt.slice(0, 139)) + "\u2026", withheld: false };
 }
-function maskLine(text) {
+function maskLine(text, includeAddressInsults = false) {
   return text.replace(/[A-Za-z']+/g, (w) => {
     const l = w.toLowerCase();
-    return isSwearWord(l) || isSlur(l) ? mask(w) : w;
+    return isSwearWord(l) || isSlur(l) || includeAddressInsults && ADDRESS_INSULT_SET.has(l) ? mask(w) : w;
   });
 }
 var TOPIC_STOP = new Set("the a an and or of to in on for is it that this i you we be are was with as at by from so if but not do can me my your our just what how all also now like then there they them these those one some any more much very really thing things something everything get got make made want need see know think going go let lets let's okay ok yes no up out into about will would should could have has had been being he she his her him its it's i'm don't can't isn't doesn't which who when where why here same other only even still well right good way time new use using done try give take put come look".split(" "));
@@ -1221,6 +1286,9 @@ var QUOTE_SUBAGENT_TOP = 5;
 var QUOTE_LAST_PER_PROJECT = 3;
 var EXCERPT_EDGE = 4;
 function deriveStory(prompts, events, interrupts, options) {
+  for (const p of prompts.slice(options.from ?? 0)) {
+    if (p.kind === "human" && p.at === null) p.f = featurize({ text: p.text, typed: options.typed });
+  }
   const human = prompts.filter((p) => p.kind === "human" && p.at !== null).sort((a, b) => a.at - b.at);
   if (!human.length) return { vocab: null, topics: null };
   const fresh = new Set(prompts.slice(options.from ?? 0));
@@ -1307,13 +1375,334 @@ function turnWeights(human, events, out) {
 var round1 = (x) => Math.round(x * 10) / 10;
 var usageWeight = (input, output, cacheRead, cacheWrite) => input + 5 * output + 1.25 * cacheWrite + 0.1 * cacheRead;
 
+// packages/core/src/sources/grok.ts
+import fs2 from "node:fs";
+import path from "node:path";
+
+// packages/core/src/audit-sqlite.ts
+import os from "node:os";
+
+// packages/core/src/sqlite-driver.ts
+import { createRequire } from "node:module";
+var require_ = createRequire(import.meta.url);
+
+// packages/core/src/audit-sqlite.ts
+var MAX_DISK_BYTES = 4 * 1024 * 1024 * 1024;
+var BUFFER_BYTES = 1024 * 1024;
+var DISK_HEADROOM = 32 * 1024 * 1024;
+var nativeBigEndian = os.endianness() === "BE";
+
+// packages/core/src/records/scrub.ts
+var REC_MASK = /\[REDACTED:([a-z-]+)\]/g;
+var MOD_MASK = /‹redacted:([a-z-]+):[0-9a-f]{8}›/g;
+function scrub(s) {
+  if (!s) return s;
+  const pre = s.includes("[REDACTED:") ? s.replace(REC_MASK, "\u2039redacted:$1:00000000\u203A") : s;
+  const out = redactText(elideBinary(pre));
+  return out.includes("\u2039redacted:") ? out.replace(MOD_MASK, "[REDACTED:$1]") : out;
+}
+
+// packages/core/src/sources/lines.ts
+import fs from "node:fs";
+var CHUNK = 4 * 1024 * 1024;
+var MAX_LINE = 512 * 1024 * 1024;
+function forEachLine(file, onLine, limit = MAX_LINE, onOversize) {
+  const fd = fs.openSync(file, "r");
+  let zst = null;
+  try {
+    zst = isZstd(fd) ? zstdStream(fd, file, null) : null;
+    let buffer = Buffer.allocUnsafe(CHUNK);
+    let filled = 0, position = 0, lineNo = 0, skipping = false;
+    for (; ; ) {
+      if (filled === buffer.length) {
+        if (buffer.length >= limit) {
+          skipping = true;
+          filled = 0;
+          onOversize?.();
+        } else {
+          const bigger = Buffer.allocUnsafe(buffer.length * 2);
+          buffer.copy(bigger, 0, 0, filled);
+          buffer = bigger;
+        }
+      }
+      const n = zst ? zst.read(buffer, filled, buffer.length - filled) : fs.readSync(fd, buffer, filled, buffer.length - filled, position);
+      position += n;
+      const end = filled + n;
+      let start = 0;
+      for (; ; ) {
+        const nl = buffer.indexOf(10, start);
+        if (nl < 0 || nl >= end) break;
+        lineNo++;
+        if (skipping) skipping = false;
+        else onLine(buffer.subarray(start, nl), lineNo);
+        start = nl + 1;
+      }
+      if (n === 0) {
+        if (start < end) {
+          lineNo++;
+          if (!skipping) onLine(buffer.subarray(start, end), lineNo);
+        }
+        break;
+      }
+      buffer.copyWithin(0, start, end);
+      filled = end - start;
+    }
+  } finally {
+    zst?.close();
+    fs.closeSync(fd);
+  }
+}
+
+// packages/core/src/sources/grok.ts
+var row = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : null;
+var string = (v) => typeof v === "string" && v.length ? v : null;
+var id = (v) => typeof v === "string" && /^[a-z0-9_-]{1,128}$/i.test(v) ? v : null;
+var num2 = (v) => typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : 0;
+var parts = (v) => Array.isArray(v) ? v.map(row).filter((p) => p !== null) : [];
+var parse = (v) => {
+  try {
+    return row(JSON.parse(v));
+  } catch {
+    return null;
+  }
+};
+var MARKER_TAIL = Math.max(...EXCLUSION_MARKERS.map((marker) => marker.length)) - 1;
+var asText = (v) => typeof v === "string" ? v : v == null ? "" : JSON.stringify(v);
+var localPath = (v) => v && /^(?:\/|[a-z]:[\\/]|\\\\)/i.test(v) ? v : null;
+var stat = (file) => {
+  try {
+    const s = fs2.lstatSync(file);
+    return s.isFile() ? s : null;
+  } catch {
+    return null;
+  }
+};
+function smallText(file) {
+  const s = stat(file);
+  if (!s || s.size > 1024 * 1024) return "";
+  try {
+    return fs2.readFileSync(file, "utf8");
+  } catch {
+    return "";
+  }
+}
+function grokBuildStat(file) {
+  const update = stat(file);
+  if (!update) return null;
+  const dir = path.dirname(file);
+  const inputs = [update, stat(path.join(dir, "summary.json")), stat(path.join(path.dirname(dir), ".cwd"))];
+  return {
+    size: inputs.reduce((n, s) => n + (s?.size ?? 0), 0),
+    mtimeMs: Math.max(...inputs.map((s) => s ? Math.max(s.mtimeMs, s.ctimeMs) : 0))
+  };
+}
+var asIso = (v, scale) => {
+  const ms = typeof v === "number" ? v * scale : NaN;
+  return Number.isFinite(ms) && ms > 0 && ms <= 864e13 ? new Date(ms).toISOString() : null;
+};
+function workspaceOf(dir) {
+  const root = path.dirname(dir);
+  try {
+    const decoded = localPath(decodeURIComponent(path.basename(root)));
+    if (decoded) return decoded;
+  } catch {
+  }
+  return localPath(smallText(path.join(root, ".cwd")).trim());
+}
+function acpText(v) {
+  const c = row(v);
+  if (c?.type === "text") return string(c.text) ?? "";
+  if (c?.type === "image" || c?.type === "image_url") return "[image]";
+  return "";
+}
+function buildUsage(usage, key, at, fallbackModel, fallbackInferred, inherited) {
+  const models = Object.entries(row(usage.modelUsage) ?? {}).flatMap(([model, value]) => {
+    const u = row(value);
+    return u ? [[model, u]] : [];
+  });
+  return (models.length ? models : [[fallbackModel, usage]]).flatMap(([model, u], i) => {
+    const fullInput = num2(u.inputTokens);
+    const cacheRead = Math.min(fullInput, num2(u.cachedReadTokens));
+    const cacheWrite = Math.min(fullInput - cacheRead, num2(u.cacheCreationTokens));
+    const input = fullInput - cacheRead - cacheWrite, output = num2(u.outputTokens);
+    if (fullInput + output === 0) return [];
+    const ticks = num2(u.costUsdTicks);
+    return [{
+      key: `${key}:${model ?? i}`,
+      at,
+      model,
+      input,
+      output,
+      cacheRead,
+      cacheWrite,
+      reasoning: Math.min(output, num2(u.reasoningTokens)),
+      modelCalls: num2(u.modelCalls),
+      inherited,
+      inferredModel: models.length === 0 && !!model && fallbackInferred,
+      ...!usage.usageIsIncomplete && !usage.costIsPartial && !u.costIsPartial && ticks ? { reportedCostUsd: ticks / 1e10 } : {}
+    }];
+  });
+}
+function readGrokBuild(file, declaredParent = null, transcript = true, maxText = 4e4) {
+  const dir = path.dirname(file);
+  const summary = parse(smallText(path.join(dir, "summary.json")));
+  const info = row(summary?.info);
+  const nativeId = id(info?.id) ?? id(path.basename(dir));
+  if (!nativeId) return null;
+  const kind2 = string(summary?.session_kind);
+  const child = kind2?.startsWith("subagent") || !!declaredParent;
+  const forksFrom = id(summary?.parent_session_id);
+  const parent = (child ? declaredParent ?? forksFrom : forksFrom) ?? null;
+  const forkedAt = clock(summary?.forked_at) ?? (forksFrom && !child ? clock(summary?.created_at) : null);
+  const session = {
+    harness: "grok",
+    id: nativeId,
+    project: localPath(string(info?.cwd)) ?? workspaceOf(dir),
+    title: string(summary?.generated_title) ?? string(summary?.session_summary),
+    start: clock(summary?.created_at),
+    end: clock(summary?.updated_at),
+    parent,
+    parentKind: child ? "subagent" : parent ? "fork" : null,
+    forksFrom,
+    sources: [file],
+    turns: [],
+    usage: [],
+    billedChildren: [],
+    spawns: [],
+    automated: kind2 === "headless",
+    malformed: 0
+  };
+  const tools = /* @__PURE__ */ new Map();
+  const spawned = /* @__PURE__ */ new Map();
+  const finished = /* @__PURE__ */ new Map();
+  const seen = /* @__PURE__ */ new Set();
+  const occurrences = /* @__PURE__ */ new Map();
+  let pending = null;
+  let hasPromptIndex = false;
+  let markerTail = "";
+  let lastModel = null;
+  let activity = false;
+  const flush = () => {
+    if (pending?.turn.text.trim()) {
+      pending.turn.text = scrub(pending.turn.text);
+      session.turns.push(pending.turn);
+    }
+    pending = null;
+    markerTail = "";
+  };
+  forEachLine(file, (line, n) => {
+    if (!line.length) return;
+    const raw = parse(line.toString("utf8"));
+    if (!raw) {
+      session.malformed++;
+      return;
+    }
+    const params = raw.method === "session/update" || raw.method === "_x.ai/session/update" ? row(raw.params) : raw.method === void 0 ? raw : null;
+    const u = row(params?.update);
+    if (!u || params?.sessionId !== nativeId) return;
+    activity = true;
+    const meta = row(params._meta);
+    const eventId = string(meta?.eventId);
+    if (eventId && seen.has(eventId)) return;
+    if (eventId) seen.add(eventId);
+    const agentAt = asIso(meta?.agentTimestampMs, 1);
+    const at = agentAt ?? asIso(raw.timestamp, 1e3);
+    if (at && (!session.start || !forkedAt && at < session.start)) session.start = at;
+    if (at && (!session.end || at > session.end)) session.end = at;
+    const inherited = !!forksFrom && (eventId && /-\d+$/.test(eventId) && !eventId.startsWith(nativeId + "-") || at && forkedAt && at < forkedAt);
+    const ref = `${file}:${n}`;
+    const type = u.sessionUpdate;
+    if (type === "user_message_chunk" || transcript && type === "agent_message_chunk") {
+      const role = type === "user_message_chunk" ? "USER" : "ASSISTANT";
+      const index = row(u._meta)?.promptIndex;
+      if (role === "USER" && typeof index === "number") hasPromptIndex = true;
+      const effectiveRole = role === "USER" && (child || hasPromptIndex && typeof index !== "number") ? "SYSTEM" : role;
+      if (pending && (pending.turn.role !== effectiveRole || pending.index !== index)) flush();
+      const text = acpText(u.content);
+      if (role === "USER" && !session.excluded) {
+        const body = markerTail + text;
+        session.excluded = hasExclusionMarker(body);
+        markerTail = body.slice(-MARKER_TAIL);
+      }
+      if (!pending) {
+        const fingerprint = digest(JSON.stringify([type, index ?? null, text, at]));
+        const count2 = (occurrences.get(fingerprint) ?? 0) + 1;
+        occurrences.set(fingerprint, count2);
+        pending = { index, turn: { role: effectiveRole, ts: at, text: "", ref, key: eventId ?? `${fingerprint}:${count2}`, inherited: !!inherited } };
+      }
+      if (pending.turn.text.length < maxText) pending.turn.text += text.slice(0, maxText - pending.turn.text.length);
+      return;
+    }
+    flush();
+    if (type === "tool_call") {
+      const toolId = string(u.toolCallId);
+      if (!toolId || tools.has(toolId)) return;
+      const turn = {
+        role: "TOOL",
+        ts: at,
+        text: transcript ? scrub(asText(u.rawInput)) : "",
+        tool: scrub(string(u.title) ?? string(u.kind) ?? "tool"),
+        ref,
+        inherited: !!inherited,
+        key: eventId ?? toolId
+      };
+      tools.set(toolId, turn);
+      session.turns.push(turn);
+    } else if (type === "tool_call_update" && transcript) {
+      const turn = tools.get(string(u.toolCallId) ?? "");
+      if (turn) {
+        const output = asText(u.rawOutput) || parts(u.content).map((c) => acpText(c.content)).join("\n");
+        if (output) {
+          turn.output = scrub(output);
+          turn.outRef = ref;
+        }
+      }
+    } else if (type === "subagent_spawned" && !inherited) {
+      const childId = id(u.child_session_id), prompt = string(u.parent_prompt_id);
+      if (childId) {
+        session.spawns.push(at ?? "");
+        if (at && prompt) spawned.set(childId, { at, prompt });
+      }
+    } else if (type === "subagent_finished" && !inherited && at) {
+      const childId = id(u.child_session_id);
+      if (childId) finished.set(childId, at);
+    } else if (type === "response_started") {
+      lastModel = string(u.model) ?? lastModel;
+    } else if (type === "turn_completed") {
+      const prompt = string(u.prompt_id);
+      const usage = row(u.usage);
+      if (usage) {
+        const entries = buildUsage(usage, eventId ?? (prompt && at ? `${prompt}@${at}` : prompt) ?? String(n), at, lastModel ?? string(summary?.current_model_id), !lastModel, !!inherited);
+        session.usage.push(...entries);
+        if (!usage.usageIsIncomplete && at && prompt && !inherited && entries.length > 0) {
+          for (const [childId, spawn] of spawned) {
+            const through = finished.get(childId);
+            if (spawn.prompt === prompt && through && through <= at) {
+              session.billedChildren.push({ id: childId, from: spawn.at, through, billedAt: at });
+              spawned.delete(childId);
+              finished.delete(childId);
+            }
+          }
+        }
+      }
+      lastModel = null;
+    }
+  }, 16 * 1024 * 1024, () => {
+    session.malformed++;
+  });
+  flush();
+  if (!activity) return null;
+  if (!session.title) session.title = session.turns.find((t) => t.role === "USER")?.text.slice(0, 200) ?? null;
+  return session;
+}
+
 // packages/core/src/analytics/copy-prune.ts
-import { createHash as createHash2 } from "node:crypto";
+import { createHash as createHash3 } from "node:crypto";
 var HEAD = 4096;
 var TAIL = 4096;
 var SNIFF = 64 * 1024;
 var CLASSIFY_MAX_BYTES = 512 * 1024 * 1024;
-var sha1 = (b) => createHash2("sha1").update(b).digest("base64");
+var sha1 = (b) => createHash3("sha1").update(b).digest("base64");
 var StreamHashes = class {
   head = Buffer.allocUnsafe(HEAD);
   headLength = 0;
@@ -1336,7 +1725,7 @@ var StreamHashes = class {
       if (end <= from) continue;
       const stop = end - from;
       const prior = TAIL - stop;
-      const digest2 = createHash2("sha1");
+      const digest2 = createHash3("sha1");
       if (prior > 0) digest2.update(this.window.subarray(Math.max(0, this.windowLength - prior), this.windowLength));
       digest2.update(chunk.subarray(Math.max(0, -prior), stop));
       this.at.push([end, digest2.digest("base64")]);
@@ -1354,7 +1743,7 @@ var StreamHashes = class {
 };
 
 // packages/core/src/analytics/extract.ts
-var FACTS_VERSION = 14;
+var FACTS_VERSION = 16;
 var MAX_PROMPT_CHARS = 4e3;
 var isRec = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 var str = (v) => typeof v === "string" && v.length > 0 ? v : null;
@@ -1370,9 +1759,9 @@ function time(v) {
 function textOf(content) {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
-  const parts = [];
-  for (const block of content) if (isRec(block) && typeof block.text === "string") parts.push(block.text);
-  return parts.join("\n");
+  const parts2 = [];
+  for (const block of content) if (isRec(block) && typeof block.text === "string") parts2.push(block.text);
+  return parts2.join("\n");
 }
 var INJECTED_HEADERS = [
   [/^<task-notification>/, "task_notification"],
@@ -1424,7 +1813,7 @@ function makeBuilder(file, harness, size, mtimeMs) {
       file,
       size,
       mtimeMs,
-      sessionId: path.basename(file.replace(/\.zst$/, ""), ".jsonl"),
+      sessionId: path2.basename(file.replace(/\.zst$/, ""), ".jsonl"),
       parentId: null,
       child: false,
       project: null,
@@ -1466,7 +1855,7 @@ function addUsage(b, u) {
   touch(b, u.at);
   answered(b, u.model, u.provider);
 }
-function addPrompt(b, key, at, project, kind2, reason, text) {
+function addPrompt(b, key, at, project, kind2, reason, text, inherited = false) {
   if (b.seenPrompts.has(key)) return;
   b.seenPrompts.add(key);
   if (kind2 === "human" && hasExclusionMarker(text)) b.facts.excluded = true;
@@ -1479,6 +1868,7 @@ function addPrompt(b, key, at, project, kind2, reason, text) {
     reason,
     text: kind2 === "human" ? clean(text.length > MAX_PROMPT_CHARS ? text.slice(0, MAX_PROMPT_CHARS) : text) : "",
     ...kind2 === "human" && hasSensitiveTopic(text) ? { exw: 1 } : {},
+    ...inherited ? { inherited } : {},
     before: b.currentModel,
     beforeProvider: b.currentProvider,
     after: null,
@@ -1488,7 +1878,7 @@ function addPrompt(b, key, at, project, kind2, reason, text) {
   if (kind2 === "human") b.pending.push(prompt);
   touch(b, at);
 }
-var SUBAGENT_DIR = `${path.sep}subagents${path.sep}`;
+var SUBAGENT_DIR = `${path2.sep}subagents${path2.sep}`;
 var IMAGE_SOURCE = '"type":"base64","data":"';
 var IMAGE_RESULT = '"file":{"base64":"';
 var NON_BASE64 = /[^a-zA-Z0-9+/=]/;
@@ -1548,7 +1938,7 @@ function claudeLine(b, line, subagentPath, sessions, archive = false) {
       if (!b.sidechainFile) {
         f.parentId = sid;
         f.child = true;
-        f.sessionId = `${sid}:${path.basename(f.file, ".jsonl")}`;
+        f.sessionId = `${sid}:${path2.basename(f.file, ".jsonl")}`;
       }
     } else if (!sessions.size) f.sessionId = sid;
   }
@@ -1561,9 +1951,9 @@ function claudeLine(b, line, subagentPath, sessions, archive = false) {
     if (model === "<synthetic>") return;
     const cc = isRec(u.cache_creation) ? u.cache_creation : null;
     const write = cc ? int(cc.ephemeral_5m_input_tokens) + int(cc.ephemeral_1h_input_tokens) : int(u.cache_creation_input_tokens);
-    const id = str(m.id), request = str(r.requestId), session = sid ?? f.file;
+    const id2 = str(m.id), request = str(r.requestId), session = sid ?? f.file;
     const fact = {
-      key: id ? request ? `c:${id}:${request}` : `c:${id}::${session}:${String(r.timestamp)}` : null,
+      key: id2 ? request ? `c:${id2}:${request}` : `c:${id2}::${session}:${String(r.timestamp)}` : null,
       at,
       model,
       provider: null,
@@ -1576,7 +1966,7 @@ function claudeLine(b, line, subagentPath, sessions, archive = false) {
     };
     if (r.isSidechain === true) fact.sidechain = true;
     if (!request) fact.requestless = true;
-    if (id) fact.replayKey = `${id}:${session}`;
+    if (id2) fact.replayKey = `${id2}:${session}`;
     if (u.speed === "fast") fact.tier = "fast";
     addUsage(b, fact);
     if (at !== null) {
@@ -1651,7 +2041,7 @@ function codexLine(b, bytes, start, end, s) {
   if (n !== 0 && !CODEX_INTERESTING_HEAD.test(head)) return;
   const line = bytes.subarray(start, end);
   const f = b.facts;
-  const parse = () => {
+  const parse2 = () => {
     try {
       const v = JSON.parse(line.toString("utf8"));
       if (isRec(v)) return v;
@@ -1661,7 +2051,7 @@ function codexLine(b, bytes, start, end, s) {
     return null;
   };
   if (n === 0 && head.includes("session_meta")) {
-    const r = parse();
+    const r = parse2();
     if (!r) return;
     const p = isRec(r.payload) ? r.payload : {};
     f.sessionId = str(p.id) ?? str(p.session_id) ?? f.sessionId;
@@ -1680,7 +2070,7 @@ function codexLine(b, bytes, start, end, s) {
     return;
   }
   if (head.includes('"token_count"')) {
-    const r = parse();
+    const r = parse2();
     const p = r && isRec(r.payload) ? r.payload : null;
     const info = p && isRec(p.info) ? p.info : null;
     if (!r || !info) return;
@@ -1703,7 +2093,7 @@ function codexLine(b, bytes, start, end, s) {
     return;
   }
   if (head.includes('"turn_context"')) {
-    const p = parse()?.payload;
+    const p = parse2()?.payload;
     if (isRec(p)) {
       b.currentModel = str(p.model) ?? b.currentModel;
       if (typeof p.cwd === "string") f.project = p.cwd;
@@ -1711,7 +2101,7 @@ function codexLine(b, bytes, start, end, s) {
     return;
   }
   if (head.includes("thread_settings_applied")) {
-    const p = parse()?.payload;
+    const p = parse2()?.payload;
     const settings = isRec(p) && isRec(p.thread_settings) ? p.thread_settings : null;
     if (settings && "service_tier" in settings) {
       const v = settings.service_tier;
@@ -1720,7 +2110,7 @@ function codexLine(b, bytes, start, end, s) {
     return;
   }
   if (head.includes('"task_started"')) {
-    const p = parse()?.payload;
+    const p = parse2()?.payload;
     s.imported = isRec(p) && String(p.turn_id ?? "").startsWith("external-import");
     if (!s.imported) {
       s.inTurn = true;
@@ -1729,7 +2119,7 @@ function codexLine(b, bytes, start, end, s) {
     return;
   }
   if (head.includes('"UserMessage"') && head.includes("item_completed")) {
-    const r = parse();
+    const r = parse2();
     const p = r && isRec(r.payload) ? r.payload : null;
     if (!r || !p) return;
     const item = isRec(p.item) ? p.item : {};
@@ -1744,14 +2134,14 @@ function codexLine(b, bytes, start, end, s) {
     return;
   }
   if (head.includes('"role":"user"') && head.includes('"response_item"')) {
-    const r = parse();
+    const r = parse2();
     if (!r) return;
     const p = isRec(r.payload) ? r.payload : {};
     s.responsePrompts.push({ key: null, at: time(r.timestamp), text: textOf(p.content), imported: s.imported, project: f.project, inTurn: s.inTurn });
     return;
   }
   if (head.includes('"event_msg"') && line.subarray(0, 400).includes('"type":"user_message"')) {
-    const r = parse();
+    const r = parse2();
     if (!r) return;
     const p = isRec(r.payload) ? r.payload : {};
     s.itemPrompts.push({ key: null, at: time(r.timestamp), text: typeof p.message === "string" ? p.message : "", imported: s.imported, project: f.project, inTurn: s.inTurn });
@@ -1759,10 +2149,10 @@ function codexLine(b, bytes, start, end, s) {
   }
   if (codexToolOrAbort(b, head)) return;
   if (head.includes('"token_usage_record"')) {
-    const r = parse();
+    const r = parse2();
     const p = r && isRec(r.payload) ? r.payload : null;
-    const id = p ? str(p.response_id) : null;
-    if (r && p && id && isRec(p.usage) && !s.records.has(id)) s.records.set(id, { at: time(r.timestamp), usage: p.usage, model: b.currentModel, tier: s.tier });
+    const id2 = p ? str(p.response_id) : null;
+    if (r && p && id2 && isRec(p.usage) && !s.records.has(id2)) s.records.set(id2, { at: time(r.timestamp), usage: p.usage, model: b.currentModel, tier: s.tier });
     return;
   }
   if (head.includes('"type":"compacted"')) {
@@ -1792,18 +2182,18 @@ function codexToolOrAbort(b, head) {
 }
 function finishCodex(b, s) {
   const f = b.facts;
-  for (const id of s.compacted) {
-    const record = s.records.get(id);
+  for (const id2 of s.compacted) {
+    const record = s.records.get(id2);
     const d = record ? tuple(record.usage) : null;
     if (!record || !d || !(d[0] || d[1] || d[2] || d[3])) continue;
     const overlaps = s.deltas.has(d.join(","));
-    if (s.compactionDone.has(id)) {
+    if (s.compactionDone.has(id2)) {
       if (overlaps) throw new ResumeMismatch();
       continue;
     }
     if (overlaps) continue;
-    s.compactionDone.add(id);
-    const fact = codexFact(record.model, record.tier, record.at, d, `codex-compaction:${id}`);
+    s.compactionDone.add(id2);
+    const fact = codexFact(record.model, record.tier, record.at, d, `codex-compaction:${id2}`);
     fact.compaction = true;
     f.usage.push(fact);
     touch(b, record.at);
@@ -1863,7 +2253,7 @@ function piLine(b, line) {
     f.project = str(r.cwd);
     const parent = str(r.parentSession);
     if (parent) {
-      const base = path.basename(parent.replace(/\\/g, "/")).replace(/\.jsonl$/, "");
+      const base = path2.basename(parent.replace(/\\/g, "/")).replace(/\.jsonl$/, "");
       f.forkedFrom = base.includes("_") ? base.slice(base.lastIndexOf("_") + 1) : base;
     }
     touch(b, at);
@@ -1903,32 +2293,105 @@ function piLine(b, line) {
     addPrompt(b, `pi:${String(r.id)}@${String(r.timestamp ?? "")}`, at, f.project, c.kind, c.reason, c.text);
   }
 }
-var CHUNK = 4 * 1024 * 1024;
-var MAX_LINE = 256 * 1024 * 1024;
+function grokFacts(s, size, mtimeMs, options) {
+  const b = makeBuilder(s.sources[0], s.harness, size, mtimeMs);
+  const f = b.facts;
+  f.sessionId = s.id;
+  f.project = s.project;
+  f.title = s.title && clean(s.title);
+  f.startedAt = s.start;
+  f.automated = !!s.automated;
+  f.excluded = !!s.excluded;
+  f.child = s.parentKind === "subagent";
+  f.parentId = f.child ? s.parent : null;
+  f.forkedFrom = s.forksFrom;
+  f.grokParent = options.grokParent;
+  f.malformed = s.malformed;
+  f.grokBilledChildren = s.billedChildren?.map((c) => ({ id: c.id, from: Date.parse(c.from), through: Date.parse(c.through), billedAt: Date.parse(c.billedAt) }));
+  touch(b, time(s.start));
+  touch(b, time(s.end));
+  const events = [
+    ...s.turns.map((t) => ({ at: time(t.ts), turn: t })),
+    ...s.usage.map((u) => ({ at: time(u.at), usage: u }))
+  ].sort((a, b2) => (a.at ?? 0) - (b2.at ?? 0) || Number("usage" in a) - Number("usage" in b2));
+  for (const e of events) {
+    const at = e.at;
+    if ("turn" in e) {
+      const t = e.turn;
+      if (t.role === "USER") {
+        const c = classifyText(t.text);
+        addPrompt(b, t.key, at, f.project, c.kind, c.reason, c.text, t.inherited);
+      } else if (t.role === "TOOL" && at !== null) {
+        b.events.push({ at, tools: 1, subs: 0, weight: 0 });
+      }
+      continue;
+    }
+    const u = e.usage;
+    const model = u.model && clean(u.model);
+    const provider = model && /^(?:(?:xai|x-ai)\/)?grok(?:-|$)/i.test(model) ? "xai" : null;
+    const fact = {
+      key: u.key,
+      at,
+      model,
+      provider,
+      input: u.input,
+      output: u.output,
+      cacheRead: u.cacheRead,
+      cacheWrite: u.cacheWrite,
+      cacheWrite1h: 0,
+      reasoning: u.reasoning,
+      inferredModel: u.inferredModel,
+      reportedCostUsd: u.reportedCostUsd,
+      inherited: u.inherited,
+      aggregateUsage: u.modelCalls !== 1,
+      unlinkedUsage: s.harness === "grok-cli"
+    };
+    if (fact.unlinkedUsage) {
+      f.usage.push(fact);
+      touch(b, at);
+    } else addUsage(b, fact);
+    if (at !== null) b.events.push({ at, tools: 0, subs: u.source === "task" ? 1 : 0, weight: usageWeight(u.input, u.output, u.cacheRead, u.cacheWrite) });
+  }
+  for (const ts of s.spawns ?? []) {
+    const at = time(ts);
+    if (at !== null) b.events.push({ at, tools: 0, subs: 1, weight: 0 });
+  }
+  b.events.sort((a, b2) => a.at - b2.at);
+  finishStory(b, f.harness, options);
+  return f;
+}
+var CHUNK2 = 4 * 1024 * 1024;
+var MAX_LINE2 = 256 * 1024 * 1024;
 var sharedBuffer = null;
 var RESUME_RECENT_MS = 48 * 36e5;
 function extractFile(file, requested, options = {}, previous) {
-  const fd = fs.openSync(file, "r");
+  if (requested === "grok") {
+    const stat2 = grokBuildStat(file);
+    const session = stat2 && readGrokBuild(file, options.grokParent, false);
+    if (!session || !stat2) throw new Error("grok_transcript_unreadable");
+    return grokFacts(session, stat2.size, stat2.mtimeMs, options);
+  }
+  const fd = fs3.openSync(file, "r");
   let zst = null;
   try {
-    const stat = fs.fstatSync(fd);
+    const stat2 = fs3.fstatSync(fd);
     const hashes = options.checks?.length ? new StreamHashes(options.checks) : null;
     zst = isZstd(fd) ? zstdStream(fd, file, hashes) : null;
     const harness = requested === "auto" ? sniffHarness(zst ? zst.peek(64 * 1024) : headBytes(fd, 64 * 1024)) : requested;
     if (!harness) throw new Error("unrecognised_archive_source");
     if (zst && previous) throw new ResumeMismatch();
-    let b = makeBuilder(file, harness, stat.size, stat.mtimeMs);
+    let b = makeBuilder(file, harness, stat2.size, stat2.mtimeMs);
     if (options.archive) b.facts.archived = true;
     let codex = newCodexState();
     let position = 0, firstNew = 0;
     const subagent = file.includes(SUBAGENT_DIR), sessions = /* @__PURE__ */ new Set();
     if (previous) {
       const r = previous.resume;
-      if (!r || previous.excluded || r.dev !== stat.dev || r.ino !== stat.ino || r.offset > stat.size || r.offset < 1 || tailHash(fd, r.offset) !== r.tail) throw new ResumeMismatch();
+      if (!r || previous.excluded || r.dev !== stat2.dev || r.ino !== stat2.ino || r.offset > stat2.size || r.offset < 1 || tailHash(fd, r.offset) !== r.tail) throw new ResumeMismatch();
       const nl = Buffer.alloc(1);
-      fs.readSync(fd, nl, 0, 1, r.offset - 1);
+      fs3.readSync(fd, nl, 0, 1, r.offset - 1);
       if (nl[0] !== 10) throw new ResumeMismatch();
-      b = resumeBuilder(previous, r, stat);
+      b = resumeBuilder(previous, r, stat2);
       if (r.codex) codex = { ...structuredClone(r.codex), itemPrompts: [], responsePrompts: [] };
       for (const sid of r.sessions ?? []) sessions.add(sid);
       position = r.offset;
@@ -1936,7 +2399,7 @@ function extractFile(file, requested, options = {}, previous) {
     }
     const archive = !!options.archive;
     const onLine = harness === "claude" ? (bytes, start, end) => claudeLine(b, bytes.subarray(start, end), subagent, sessions, archive) : harness === "codex" ? (bytes, start, end) => codexLine(b, bytes, start, end, codex) : (bytes, start, end) => piLine(b, bytes.subarray(start, end));
-    let buffer = sharedBuffer ??= Buffer.allocUnsafe(CHUNK);
+    let buffer = sharedBuffer ??= Buffer.allocUnsafe(CHUNK2);
     let filled = 0, skipping = false, base = position, endsWithNewline = true;
     for (; ; ) {
       if (filled === buffer.length) {
@@ -1946,7 +2409,7 @@ function extractFile(file, requested, options = {}, previous) {
           base += filled;
           filled = 0;
           codex.lineNo++;
-        } else if (buffer.length >= MAX_LINE) {
+        } else if (buffer.length >= MAX_LINE2) {
           skipping = true;
           base += filled;
           filled = 0;
@@ -1955,10 +2418,10 @@ function extractFile(file, requested, options = {}, previous) {
           const bigger = Buffer.allocUnsafe(buffer.length * 2);
           buffer.copy(bigger, 0, 0, filled);
           buffer = bigger;
-          if (bigger.length <= 4 * CHUNK) sharedBuffer = bigger;
+          if (bigger.length <= 4 * CHUNK2) sharedBuffer = bigger;
         }
       }
-      const n = zst ? zst.read(buffer, filled, buffer.length - filled) : fs.readSync(fd, buffer, filled, buffer.length - filled, previous ? position : null);
+      const n = zst ? zst.read(buffer, filled, buffer.length - filled) : fs3.readSync(fd, buffer, filled, buffer.length - filled, previous ? position : null);
       position += n;
       const end = filled + n;
       const bytes = end === buffer.length ? buffer : buffer.subarray(0, end);
@@ -1985,11 +2448,11 @@ function extractFile(file, requested, options = {}, previous) {
     if (harness === "codex") finishCodex(b, codex);
     if (hashes) b.facts.copyHashes = hashes.result();
     if (harness === "claude" && !subagent && sessions.size) b.facts.sessionIds = [...sessions];
-    b.facts.size = stat.size;
-    b.facts.mtimeMs = stat.mtimeMs;
+    b.facts.size = stat2.size;
+    b.facts.mtimeMs = stat2.mtimeMs;
     finishStory(b, harness, options, firstNew);
     delete b.facts.resume;
-    if (!zst && !options.archive && endsWithNewline && !b.facts.excluded && Date.now() - stat.mtimeMs < RESUME_RECENT_MS) {
+    if (!zst && !options.archive && endsWithNewline && !b.facts.excluded && Date.now() - stat2.mtimeMs < RESUME_RECENT_MS) {
       const events = new Float64Array(b.events.length * 4);
       b.events.forEach((e, i) => {
         events[i * 4] = e.at;
@@ -2001,8 +2464,8 @@ function extractFile(file, requested, options = {}, previous) {
       b.facts.resume = {
         offset: base,
         tail: tailHash(fd, base),
-        dev: stat.dev,
-        ino: stat.ino,
+        dev: stat2.dev,
+        ino: stat2.ino,
         model: b.currentModel,
         provider: b.currentProvider,
         events,
@@ -2014,13 +2477,13 @@ function extractFile(file, requested, options = {}, previous) {
     return b.facts;
   } finally {
     zst?.close();
-    fs.closeSync(fd);
+    fs3.closeSync(fd);
   }
 }
 var ZSTD_MAGIC = 4247762216;
 function headBytes(fd, max) {
   const buffer = Buffer.alloc(max);
-  const n = fs.readSync(fd, buffer, 0, max, 0);
+  const n = fs3.readSync(fd, buffer, 0, max, 0);
   return buffer.subarray(0, n);
 }
 function isZstd(fd) {
@@ -2053,7 +2516,7 @@ function chunkedZstd(fd) {
       while (!closed && !atEnd && written < length) {
         if (!available && !drain) {
           inOffset = 0;
-          available = fs.readSync(fd, input, 0, input.length, null);
+          available = fs3.readSync(fd, input, 0, input.length, null);
           if (!available) {
             atEnd = true;
             break;
@@ -2124,7 +2587,7 @@ function decompressZstd(file) {
   zstdMode ??= zstdSupport();
   if (zstdMode === "node") {
     try {
-      return zlib.zstdDecompressSync(fs.readFileSync(file));
+      return zlib.zstdDecompressSync(fs3.readFileSync(file));
     } catch {
       throw new Error("zstd_corrupt");
     }
@@ -2147,18 +2610,18 @@ function sniffHarness(head) {
   if (text.includes('"sessionId"') && /"type"\s*:\s*"(?:user|assistant|summary|system)"/.test(text)) return "claude";
   return null;
 }
-function resumeBuilder(previous, r, stat) {
+function resumeBuilder(previous, r, stat2) {
   const facts = {
     ...previous,
-    size: stat.size,
-    mtimeMs: stat.mtimeMs,
+    size: stat2.size,
+    mtimeMs: stat2.mtimeMs,
     usage: [...previous.usage],
     prompts: previous.prompts.map((p) => ({ ...p })),
     ...previous.sessionIds ? { sessionIds: [...previous.sessionIds] } : {},
     ...previous.story ? { story: { vocab: null, topics: null } } : {}
   };
   delete facts.resume;
-  const b = makeBuilder(previous.file, previous.harness, stat.size, stat.mtimeMs);
+  const b = makeBuilder(previous.file, previous.harness, stat2.size, stat2.mtimeMs);
   b.facts = facts;
   b.currentModel = r.model;
   b.currentProvider = r.provider;
@@ -2198,16 +2661,16 @@ function tailHash(fd, offset) {
   const start = Math.max(0, offset - TAIL2), buffer = Buffer.alloc(offset - start);
   let read = 0;
   while (read < buffer.length) {
-    const n = fs.readSync(fd, buffer, read, buffer.length - read, start + read);
+    const n = fs3.readSync(fd, buffer, read, buffer.length - read, start + read);
     if (!n) break;
     read += n;
   }
-  return createHash3("sha256").update(buffer.subarray(0, read)).digest("hex");
+  return createHash4("sha256").update(buffer.subarray(0, read)).digest("hex");
 }
 var TAIL2 = 4096;
 
 // packages/core/src/analytics/scan-pool.ts
-var readFacts = (job) => stripText(extractFile(job.file, job.harness, { timezone: job.timezone, ...job.archive ? { archive: true } : {}, ...job.checks?.length ? { checks: job.checks } : {} }));
+var readFacts = (job) => stripText(extractFile(job.file, job.harness, { timezone: job.timezone, grokParent: job.grokParent, ...job.archive ? { archive: true } : {}, ...job.checks?.length ? { checks: job.checks } : {} }));
 var errorCode = (error) => error instanceof Error && /^[a-z][a-z0-9_]{0,63}$/.test(error.message) ? error.message : "source_unreadable";
 function runScanWorker() {
   if (!parentPort) throw new Error("scan_worker_requires_parent");

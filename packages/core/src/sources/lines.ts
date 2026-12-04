@@ -10,7 +10,7 @@ const CHUNK = 4 * 1024 * 1024;
 const MAX_LINE = 512 * 1024 * 1024;
 
 /** Calls `onLine(bytes, lineNo)` for every line (1-based numbers, blank lines included in the count). */
-export function forEachLine(file: string, onLine: (line: Buffer, lineNo: number) => void): void {
+export function forEachLine(file: string, onLine: (line: Buffer, lineNo: number) => void, limit = MAX_LINE, onOversize?: () => void): void {
   const fd = fs.openSync(file, 'r');
   let zst: ZstdStream | null = null;
   try {
@@ -19,7 +19,7 @@ export function forEachLine(file: string, onLine: (line: Buffer, lineNo: number)
     let filled = 0, position = 0, lineNo = 0, skipping = false;
     for (;;) {
       if (filled === buffer.length) {
-        if (buffer.length >= MAX_LINE) { skipping = true; filled = 0; }
+        if (buffer.length >= limit) { skipping = true; filled = 0; onOversize?.(); }
         else { const bigger = Buffer.allocUnsafe(buffer.length * 2); buffer.copy(bigger, 0, 0, filled); buffer = bigger; }
       }
       const n = zst ? zst.read(buffer, filled, buffer.length - filled) : fs.readSync(fd, buffer, filled, buffer.length - filled, position);

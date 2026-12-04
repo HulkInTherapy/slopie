@@ -5,19 +5,587 @@ const require = __potsherdCreateRequire(import.meta.url);
 import { Worker, parentPort } from "node:worker_threads";
 
 // packages/core/src/sources/sessions.ts
-import path2 from "node:path";
+import path4 from "node:path";
 
-// packages/core/src/sources/lines.ts
-import fs2 from "node:fs";
+// packages/core/src/sources/grok.ts
+import fs4 from "node:fs";
+import path3 from "node:path";
 
-// packages/core/src/analytics/extract.ts
+// packages/core/src/audit-sqlite.ts
 import fs from "node:fs";
-import zlib from "node:zlib";
-import { execFileSync } from "node:child_process";
+import os from "node:os";
 import path from "node:path";
+import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { performance } from "node:perf_hooks";
+
+// packages/core/src/sqlite-driver.ts
+import { createRequire } from "node:module";
+var NoSqliteError = class extends Error {
+  constructor(tried2) {
+    super(
+      "no sqlite driver on this machine, so nothing that reads the index can run \u2014 audit, guard and doctor still work"
+    );
+    this.tried = tried2;
+    this.name = "NoSqliteError";
+  }
+  fix = "npm install better-sqlite3   # or use Node 22.5 or newer";
+};
+var require_ = createRequire(import.meta.url);
+var cached;
+var tried = [];
+function driver() {
+  if (cached !== void 0) return cached;
+  const forced = process.env["POTSHERD_SQLITE"];
+  const order = forced === "node" ? ["node:sqlite"] : forced === "better-sqlite3" ? ["better-sqlite3"] : ["better-sqlite3", "node:sqlite"];
+  for (const kind of order) {
+    const d = kind === "better-sqlite3" ? loadBetterSqlite() : loadNodeSqlite();
+    if (d) {
+      cached = d;
+      return d;
+    }
+  }
+  cached = null;
+  return null;
+}
+function openDatabase(file, opts = {}) {
+  const d = driver();
+  if (!d) throw new NoSqliteError([...tried]);
+  return d.open(file, opts);
+}
+function loadBetterSqlite() {
+  try {
+    const mod = require_("better-sqlite3");
+    const Ctor = mod.default ?? mod;
+    return {
+      kind: "better-sqlite3",
+      openSnapshot: (bytes) => new Ctor(bytes, { readonly: true }),
+      open: (file, o) => new Ctor(file, {
+        ...o.readonly ? { readonly: true } : {},
+        ...o.fileMustExist ? { fileMustExist: true } : {}
+      })
+    };
+  } catch (err) {
+    tried.push(`better-sqlite3: ${err?.message ?? String(err)}`);
+    return null;
+  }
+}
+var quieted = false;
+function quietExperimentalSqliteWarning() {
+  if (quieted || process.env["POTSHERD_SQLITE_WARN"] === "1") return;
+  quieted = true;
+  const existing = process.listeners("warning");
+  process.removeAllListeners("warning");
+  process.on("warning", (w) => {
+    if (w?.name === "ExperimentalWarning" && /\bSQLite\b/.test(w.message ?? "")) return;
+    for (const fn of existing) fn(w);
+  });
+}
+function loadNodeSqlite() {
+  try {
+    quietExperimentalSqliteWarning();
+    const mod = require_("node:sqlite");
+    return {
+      kind: "node:sqlite",
+      open: (file, o) => wrap(
+        new mod.DatabaseSync(file, {
+          ...o.readonly ? { readOnly: true } : {},
+          // `open: true` is the default; naming it makes the readOnly line
+          // above read as the only difference between the two cases.
+          open: true,
+          // Loadable extensions are refused at *construction* unless this is
+          // set, and `enableLoadExtension(true)` afterwards then throws
+          // "Cannot enable extension loading because it was disabled at
+          // database creation". Without it migration 4 declines and this
+          // driver silently has no vector search — where in fact
+          // `sqlite-vec` loads into `node:sqlite` perfectly well, verified
+          // on the reference machine.
+          //
+          // It enables the API, not a load: `vec.ts` is the only caller and
+          // it passes `sqlite-vec`'s own `getLoadablePath()`. No path from a
+          // transcript, a config file or an argument reaches `loadExtension`.
+          allowExtension: true,
+          // FIX-H2, and it is a **Node version** difference, not a platform
+          // one. From v24.19.0 `node:sqlite` turns `SQLITE_DBCONFIG_DEFENSIVE`
+          // **on** by default; v24.9.0 did not. Under defensive mode
+          // `PRAGMA writable_schema = ON` is **accepted and silently ignored**
+          // — it reads back as 0 — and the `DELETE FROM sqlite_master` that
+          // migration 10 needs is then refused outright:
+          //
+          //   node v24.9.0    writable_schema -> 1   delete -> 1 row
+          //   node v24.19.0   writable_schema -> 0   delete -> table sqlite_master may not be modified
+          //
+          // So the schema rewrite is impossible on a connection opened the
+          // ordinary way, and there is no runtime toggle: `defensive` can only
+          // be set here. The key is written only when the caller has asked, so
+          // every other connection keeps Node's own default — the surgery is
+          // one connection, on one database, once. On a Node that predates the
+          // option it is an unknown key and is ignored, which is exactly right:
+          // those builds are not defensive in the first place.
+          ...o.schemaWritable ? { defensive: false } : {}
+        })
+      )
+    };
+  } catch (err) {
+    tried.push(`node:sqlite: ${err?.message ?? String(err)}`);
+    return null;
+  }
+}
+function wrap(db) {
+  let depth = 0;
+  const shim = {
+    prepare(sql) {
+      const st = db.prepare(sql);
+      st.setAllowBareNamedParameters?.(true);
+      return st;
+    },
+    exec(sql) {
+      db.exec(sql);
+      return shim;
+    },
+    close() {
+      db.close();
+    },
+    pragma(source) {
+      try {
+        return db.prepare(`PRAGMA ${source}`).all();
+      } catch {
+        db.exec(`PRAGMA ${source}`);
+        return [];
+      }
+    },
+    transaction(fn) {
+      const make = (begin) => (...args) => {
+        const parentDepth = depth;
+        const name = `potsherd_sp_${parentDepth}`;
+        db.exec(parentDepth === 0 ? begin : `SAVEPOINT ${name}`);
+        depth = parentDepth + 1;
+        try {
+          const out = fn(...args);
+          db.exec(parentDepth === 0 ? "COMMIT" : `RELEASE ${name}`);
+          depth = parentDepth;
+          return out;
+        } catch (error) {
+          try {
+            db.exec(parentDepth === 0 ? "ROLLBACK" : `ROLLBACK TO ${name}`);
+            if (parentDepth > 0) db.exec(`RELEASE ${name}`);
+          } catch {
+          } finally {
+            depth = parentDepth;
+          }
+          throw error;
+        }
+      };
+      const variants = { default: make("BEGIN"), deferred: make("BEGIN"), immediate: make("BEGIN IMMEDIATE"), exclusive: make("BEGIN EXCLUSIVE") };
+      for (const variant of Object.values(variants)) Object.assign(variant, variants);
+      return variants.default;
+    },
+    loadExtension(path5) {
+      db.enableLoadExtension?.(true);
+      if (!db.loadExtension) throw new Error("this sqlite cannot load extensions");
+      db.loadExtension(path5);
+    },
+    // 5. **`function()` registers an application-defined function.** Both
+    //    drivers spell it the same way and both take the arity from
+    //    `impl.length`; only the forwarding was missing. `vec.ts` is the sole
+    //    caller and it is not optional there — `match()` and
+    //    `potsherd_vec_distance()` are what make `vec_exchanges` searchable
+    //    without a native extension, so a driver that cannot register them has
+    //    no vector search at all. It stays a shim method rather than a call-site
+    //    branch for the same reason as the other four: no query in the codebase
+    //    should know which driver it is on.
+    function(name, options, impl) {
+      if (!db.function) throw new Error("this sqlite cannot register functions");
+      db.function(name, options, impl);
+    },
+    get inTransaction() {
+      return depth > 0;
+    }
+  };
+  return shim;
+}
+
+// packages/core/src/audit-sqlite.ts
+var MAX_DISK_BYTES = 4 * 1024 * 1024 * 1024;
+var BUFFER_BYTES = 1024 * 1024;
+var DISK_HEADROOM = 32 * 1024 * 1024;
+var fingerprint = (s) => [s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].join(":");
+var same = (a, b) => a.database === b.database && a.wal === b.wal && a.journal === b.journal && a.shm === b.shm;
+function optionalStat(file) {
+  try {
+    return fs.lstatSync(file, { bigint: true });
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+}
+var nativeBigEndian = os.endianness() === "BE";
+function checksum(bytes, start, length, bigEndian, seed = [0, 0]) {
+  let s0 = seed[0], s1 = seed[1];
+  for (let i = start; i < start + length; i += 8) {
+    const a = bigEndian ? bytes.readUInt32BE(i) : bytes.readUInt32LE(i), b = bigEndian ? bytes.readUInt32BE(i + 4) : bytes.readUInt32LE(i + 4);
+    s0 = s0 + a + s1 >>> 0;
+    s1 = s1 + b + s0 >>> 0;
+  }
+  return [s0, s1];
+}
+var native32 = (bytes, offset) => nativeBigEndian ? bytes.readUInt32BE(offset) : bytes.readUInt32LE(offset);
+function readShm(file) {
+  const stat2 = optionalStat(file);
+  if (!stat2?.isFile() || stat2.size < 96n) throw new Error("audit_sqlite_wal_index_unavailable");
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  try {
+    const header = Buffer.alloc(96);
+    let offset = 0;
+    while (offset < 96) {
+      const n = fs.readSync(fd, header, offset, 96 - offset, offset);
+      if (!n) throw new Error("audit_sqlite_wal_index_unavailable");
+      offset += n;
+    }
+    const current = fs.fstatSync(fd, { bigint: true });
+    if (current.dev !== stat2.dev || current.ino !== stat2.ino || current.size !== stat2.size) throw new Error("audit_sqlite_snapshot_stale");
+    const sum = checksum(header, 0, 40, nativeBigEndian);
+    if (!header.subarray(0, 48).equals(header.subarray(48, 96)) || native32(header, 0) !== 3007e3 || native32(header, 4) !== 0 || header[12] !== 1 || sum[0] !== native32(header, 40) || sum[1] !== native32(header, 44)) throw new Error("audit_sqlite_wal_index_unavailable");
+    return { identity: [stat2.dev, stat2.ino, stat2.size, createHash("sha256").update(header).digest("hex")].join(":"), header };
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+function inspect(file, maxBytes) {
+  const journal = optionalStat(file + "-journal");
+  if (journal && journal.size > 0n) throw new Error("audit_sqlite_rollback_journal_unavailable");
+  const database = fs.lstatSync(file, { bigint: true }), wal = optionalStat(file + "-wal");
+  if (!database.isFile() || wal && !wal.isFile() || journal && !journal.isFile()) throw new Error("audit_sqlite_format_unavailable");
+  const databaseBytes = Number(database.size), walBytes = wal ? Number(wal.size) : 0;
+  if (!Number.isSafeInteger(databaseBytes) || !Number.isSafeInteger(walBytes) || databaseBytes < 100 || databaseBytes + walBytes > maxBytes) throw new Error("audit_sqlite_snapshot_byte_limit");
+  const shm = walBytes > 0 ? readShm(file + "-shm") : null;
+  return { database: fingerprint(database), wal: wal ? fingerprint(wal) : null, journal: journal ? fingerprint(journal) : null, databaseBytes, walBytes, shm: shm?.identity ?? null, shmHeader: shm?.header ?? null };
+}
+function deadline(maxMs) {
+  const start = performance.now();
+  return () => {
+    if (performance.now() - start > maxMs) throw new Error("audit_sqlite_snapshot_time_limit");
+  };
+}
+function stream(file, size, identity, buffer, check, destination) {
+  check();
+  let fd;
+  try {
+    fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  } catch (error) {
+    if (error.code === "ENOENT") throw new Error("audit_sqlite_snapshot_stale");
+    throw error;
+  }
+  let out;
+  try {
+    if (fingerprint(fs.fstatSync(fd, { bigint: true })) !== identity) throw new Error("audit_sqlite_snapshot_stale");
+    if (destination) out = fs.openSync(destination, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 384);
+    const header = Buffer.alloc(Math.min(size, 100)), hash = createHash("sha256");
+    let offset = 0;
+    while (offset < size) {
+      check();
+      const n = fs.readSync(fd, buffer, 0, Math.min(buffer.length, size - offset), offset);
+      if (!n) throw new Error("audit_sqlite_snapshot_stale");
+      const chunk = buffer.subarray(0, n);
+      hash.update(chunk);
+      if (offset < header.length) chunk.copy(header, offset, 0, Math.min(n, header.length - offset));
+      if (out !== void 0) {
+        let written = 0;
+        while (written < n) {
+          check();
+          const count = fs.writeSync(out, buffer, written, n - written, offset + written);
+          if (!count) throw new Error("audit_sqlite_snapshot_copy_unavailable");
+          written += count;
+        }
+      }
+      offset += n;
+    }
+    if (out !== void 0) fs.fsyncSync(out);
+    check();
+    if (fingerprint(fs.fstatSync(fd, { bigint: true })) !== identity) throw new Error("audit_sqlite_snapshot_stale");
+    return { header, hash: hash.digest("hex") };
+  } finally {
+    fs.closeSync(fd);
+    if (out !== void 0) fs.closeSync(out);
+  }
+}
+function capture(file, maxBytes, check, buffer, directory) {
+  check();
+  const identity = inspect(file, maxBytes), copy = directory ? path.join(directory, "snapshot.db") : void 0;
+  const database = stream(file, identity.databaseBytes, identity.database, buffer, check, copy), wal = identity.wal === null ? null : stream(file + "-wal", identity.walBytes, identity.wal, buffer, check, copy ? copy + "-wal" : void 0);
+  if (!same(identity, inspect(file, maxBytes))) throw new Error("audit_sqlite_snapshot_stale");
+  check();
+  const hash = createHash("sha256").update(JSON.stringify([identity.database, identity.wal, identity.journal, identity.shm])).update(database.hash).update(wal === null ? "absent" : wal.hash).digest("hex");
+  check();
+  return { identity, databaseHeader: database.header, walHeader: wal?.header ?? null, hash };
+}
+function requireDiskRoom(identity) {
+  const free = fs.statfsSync(os.tmpdir(), { bigint: true });
+  if (free.bavail * free.bsize < BigInt(identity.databaseBytes + identity.walBytes + DISK_HEADROOM)) {
+    throw new Error("audit_sqlite_snapshot_disk_limit");
+  }
+}
+function capturePointInTime(file, directory, maxBytes, check, buffer) {
+  const initial = inspect(file, maxBytes);
+  requireDiskRoom(initial);
+  const copy = path.join(directory, "snapshot.db");
+  let cloned = false;
+  if (process.platform === "darwin") {
+    cloned = spawnSync("/bin/cp", ["-c", file, copy], { stdio: "ignore", timeout: 2e4 }).status === 0;
+    if (!cloned) fs.rmSync(copy, { force: true });
+  } else {
+    try {
+      fs.copyFileSync(file, copy, fs.constants.COPYFILE_FICLONE_FORCE | fs.constants.COPYFILE_EXCL);
+      cloned = true;
+    } catch (error) {
+      const code = error.code;
+      if (!["ENOTSUP", "EXDEV", "ENOSYS", "EINVAL", "ENOTTY"].includes(code ?? "")) throw error;
+      fs.rmSync(copy, { force: true });
+    }
+  }
+  let database = cloned ? null : stream(file, initial.databaseBytes, initial.database, buffer, check, copy);
+  const identity = inspect(file, maxBytes);
+  if (initial.database !== identity.database) throw new Error("audit_sqlite_snapshot_stale");
+  const wal = identity.wal === null ? null : stream(file + "-wal", identity.walBytes, identity.wal, buffer, check, copy + "-wal");
+  if (!same(identity, inspect(file, maxBytes))) throw new Error("audit_sqlite_snapshot_stale");
+  if (!database) {
+    fs.chmodSync(copy, 384);
+    const stat2 = fs.lstatSync(copy, { bigint: true });
+    if (!stat2.isFile() || stat2.size !== BigInt(identity.databaseBytes)) throw new Error("audit_sqlite_snapshot_stale");
+    database = stream(copy, identity.databaseBytes, fingerprint(stat2), buffer, check);
+  }
+  const hash = createHash("sha256").update(JSON.stringify([identity.database, identity.wal, identity.journal, identity.shm])).update(database.hash).update(wal === null ? "absent" : wal.hash).digest("hex");
+  return { identity, databaseHeader: database.header, walHeader: wal?.header ?? null, hash };
+}
+function validateEnvelope(captured) {
+  const db = captured.databaseHeader, wal = captured.walHeader;
+  if (db.subarray(0, 16).toString("binary") !== "SQLite format 3\0") throw new Error("audit_sqlite_format_unavailable");
+  if (!captured.identity.walBytes) return;
+  if (!wal || wal.length < 32) throw new Error("audit_sqlite_wal_header_unavailable");
+  const magic = wal.readUInt32BE(0), version = wal.readUInt32BE(4), pageSize = wal.readUInt32BE(8), databasePageSize = db.readUInt16BE(16) === 1 ? 65536 : db.readUInt16BE(16);
+  if (magic !== 931071618 && magic !== 931071619 || version !== 3007e3 || pageSize < 512 || pageSize > 65536 || (pageSize & pageSize - 1) !== 0 || pageSize !== databasePageSize) throw new Error("audit_sqlite_wal_header_unavailable");
+  if ((captured.identity.walBytes - 32) % (pageSize + 24) !== 0) throw new Error("audit_sqlite_wal_incomplete_tail");
+}
+function validateCommittedWal(captured, walFile, buffer, check) {
+  if (!captured.identity.walBytes) return 0;
+  const wal = captured.walHeader, shm = captured.identity.shmHeader;
+  const bigEndian = wal.readUInt32BE(0) === 931071619, pageSize = wal.readUInt32BE(8), rawShmPage = nativeBigEndian ? shm.readUInt16BE(14) : shm.readUInt16LE(14), shmPage = rawShmPage === 1 ? 65536 : rawShmPage;
+  let sum = checksum(wal, 0, 24, bigEndian);
+  const mxFrame = native32(shm, 16), nPage = native32(shm, 20), committedBytes = 32 + mxFrame * (pageSize + 24);
+  const fail = () => {
+    throw new Error("audit_sqlite_wal_integrity_unavailable");
+  };
+  if (sum[0] !== wal.readUInt32BE(24) || sum[1] !== wal.readUInt32BE(28) || shm[13] !== Number(bigEndian) || shmPage !== pageSize || !shm.subarray(32, 40).equals(wal.subarray(16, 24)) || committedBytes > captured.identity.walBytes) fail();
+  const fd = fs.openSync(walFile, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  try {
+    for (let frame = 1; frame <= mxFrame; frame++) {
+      check();
+      const length = pageSize + 24, position = 32 + (frame - 1) * length;
+      let offset = 0;
+      while (offset < length) {
+        const n = fs.readSync(fd, buffer, offset, length - offset, position + offset);
+        if (!n) fail();
+        offset += n;
+      }
+      if (buffer.readUInt32BE(0) === 0 || !buffer.subarray(8, 16).equals(wal.subarray(16, 24))) fail();
+      sum = checksum(buffer, 0, 8, bigEndian, sum);
+      sum = checksum(buffer, 24, pageSize, bigEndian, sum);
+      if (sum[0] !== buffer.readUInt32BE(16) || sum[1] !== buffer.readUInt32BE(20)) fail();
+      if (frame === mxFrame && (buffer.readUInt32BE(4) === 0 || buffer.readUInt32BE(4) !== nPage || sum[0] !== native32(shm, 24) || sum[1] !== native32(shm, 28))) fail();
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+  check();
+  return committedBytes;
+}
+function openAuditSqliteSnapshot(file, maxBytes = MAX_DISK_BYTES, options = {}) {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 100 || maxBytes > MAX_DISK_BYTES) throw new Error("invalid audit SQLite byte limit");
+  const initial = inspect(file, maxBytes);
+  const maxCaptureMs = options.maxCaptureMs ?? Math.min(6e4, Math.max(2e4, Math.ceil((initial.databaseBytes + initial.walBytes) / (1024 * 1024 * 1024)) * 2e4));
+  if (!Number.isFinite(maxCaptureMs) || maxCaptureMs < 1 || maxCaptureMs > 6e4) throw new Error("invalid audit SQLite time limit");
+  const check = deadline(maxCaptureMs);
+  check();
+  if (!options.pointInTime) requireDiskRoom(initial);
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "slopie-audit-sqlite-"));
+  let db;
+  try {
+    fs.chmodSync(directory, 448);
+    const buffer = Buffer.allocUnsafe(BUFFER_BYTES);
+    const captured = options.pointInTime ? capturePointInTime(file, directory, maxBytes, check, buffer) : capture(file, maxBytes, check, buffer, directory);
+    validateEnvelope(captured);
+    if (!options.pointInTime) {
+      const confirmed = capture(file, maxBytes, check, buffer);
+      if (captured.hash !== confirmed.hash || !same(captured.identity, confirmed.identity)) throw new Error("audit_sqlite_snapshot_stale");
+    }
+    const copy = path.join(directory, "snapshot.db");
+    const committedBytes = validateCommittedWal(captured, copy + "-wal", buffer, check);
+    if (captured.identity.walBytes) fs.truncateSync(copy + "-wal", committedBytes);
+    db = openDatabase(copy, { readonly: true, fileMustExist: true });
+    db.pragma("temp_store = MEMORY");
+    db.pragma("query_only = ON");
+    db.prepare("SELECT count(*) FROM sqlite_schema").get();
+    for (const name of fs.readdirSync(directory)) fs.chmodSync(path.join(directory, name), 384);
+    check();
+    const assertCurrent = () => {
+      const now = capture(file, maxBytes, deadline(maxCaptureMs), Buffer.allocUnsafe(BUFFER_BYTES));
+      if (now.hash !== captured.hash || !same(now.identity, captured.identity)) throw new Error("audit_sqlite_snapshot_stale");
+    };
+    const assertIdentityCurrent = () => {
+      if (!same(inspect(file, maxBytes), captured.identity)) throw new Error("audit_sqlite_snapshot_stale");
+    };
+    if (!options.pointInTime) assertIdentityCurrent();
+    check();
+    const handle = db, rawClose = handle.close.bind(handle);
+    let closed = false;
+    handle.close = () => {
+      if (!closed) {
+        closed = true;
+        try {
+          rawClose();
+        } finally {
+          fs.rmSync(directory, { recursive: true, force: true });
+        }
+      }
+      return handle;
+    };
+    return { db, hash: captured.hash, assertCurrent, assertIdentityCurrent };
+  } catch (error) {
+    try {
+      db?.close();
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+    const code = error.code;
+    if (code?.startsWith("SQLITE_") || code === "ERR_SQLITE_ERROR") throw new Error("audit_sqlite_snapshot_corrupt", { cause: error });
+    throw error;
+  }
+}
+
+// packages/core/src/markers.ts
+var SUMMARIZER_CONTEXT_MARKER = "Context: This summary will be shown in a list to help users and Claude choose which conversations are relevant";
+var POTSHERD_CARD_MARKER = "<INSTRUCTIONS-TO-POTSHERD>DO NOT INDEX THIS CHAT</INSTRUCTIONS-TO-POTSHERD>";
+var EXCLUSION_MARKERS = [
+  "<INSTRUCTIONS-TO-EPISODIC-MEMORY>DO NOT INDEX THIS CHAT</INSTRUCTIONS-TO-EPISODIC-MEMORY>",
+  "Only use NO_INSIGHTS_FOUND",
+  SUMMARIZER_CONTEXT_MARKER,
+  POTSHERD_CARD_MARKER
+];
+function hasExclusionMarker(text) {
+  return EXCLUSION_MARKERS.some((marker) => text.includes(marker));
+}
+
+// packages/core/src/redact-elide.ts
+function emptyElisions() {
+  return { binaryParts: 0, charsElided: 0 };
+}
+var MIN_PAYLOAD = 512;
+var BASE64_MAGIC = [
+  ["iVBORw0KGgo", "image/png", "89 50 4E 47 0D 0A 1A 0A"],
+  ["/9j/", "image/jpeg", "FF D8 FF (JFIF/Exif SOI)"],
+  ["R0lGODdh", "image/gif", "GIF87a"],
+  ["R0lGODlh", "image/gif", "GIF89a"],
+  ["Qk0", "image/bmp", '42 4D ("BM")'],
+  ["SUkqAA", "image/tiff", "49 49 2A 00 (little-endian TIFF)"],
+  ["TU0AK", "image/tiff", "4D 4D 00 2A (big-endian TIFF)"],
+  ["AAABAA", "image/x-icon", "00 00 01 00 (ICO)"],
+  ["UklGR", "application/octet-stream", '52 49 46 46 ("RIFF" \u2014 webp/wav/avi)'],
+  ["JVBERi0", "application/pdf", '25 50 44 46 2D ("%PDF-")'],
+  ["UEsDB", "application/zip", '50 4B 03 04 ("PK\\x03\\x04" \u2014 zip/docx/xlsx)'],
+  ["H4sI", "application/gzip", "1F 8B 08"],
+  ["SUQz", "audio/mpeg", '49 44 33 ("ID3")'],
+  ["T2dnU", "application/ogg", '4F 67 67 53 ("OggS")'],
+  ["d09GRg", "font/woff", '77 4F 46 46 ("wOFF")'],
+  ["d09GMg", "font/woff2", '77 4F 46 32 ("wOF2")'],
+  ["AAEAAA", "font/ttf", "00 01 00 00 (TrueType)"],
+  ["T1RUTw", "font/otf", '4F 54 54 4F ("OTTO")']
+];
+var B64_RUN = `(?:[A-Za-z0-9+/=]|\\\\/)`;
+var B64_BODY = `${B64_RUN}{40,}(?:[\\r\\n \\t]+${B64_RUN}{40,})*`;
+var DATA_URI = new RegExp(
+  `data:([a-zA-Z0-9.+-]+/[a-zA-Z0-9.+-]+)?(?:;[a-zA-Z0-9.+=-]+)*;base64,${B64_BODY}`,
+  "g"
+);
+var CONTENT_BLOCK = new RegExp(
+  `"(?:data|image_data|b64_json|base64)"\\s*:\\s*"(${B64_BODY})"`,
+  "g"
+);
+var MEDIA_HINT = /"(?:media_?type|mime_?type|mimeType)"\s*:\s*"([a-zA-Z0-9.+-]+\/[a-zA-Z0-9.+-]+)"|"type"\s*:\s*"base64"/gi;
+var HINT_WINDOW = 200;
+var MAGIC_PREFIXES = BASE64_MAGIC.map(([p]) => p.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")).join("|");
+var BARE_RUN = new RegExp(
+  `(?<![A-Za-z0-9+/=])(?:${MAGIC_PREFIXES})${B64_BODY}`,
+  "g"
+);
+function magicOf(payload) {
+  const head = payload.slice(0, 32).replace(/\\\//g, "/").replace(/\s+/g, "");
+  for (const [prefix, mime] of BASE64_MAGIC) if (head.startsWith(prefix)) return mime;
+  return void 0;
+}
+function mimeNear(text, start, end) {
+  const from = Math.max(0, start - HINT_WINDOW);
+  const window = text.slice(from, start) + text.slice(end, Math.min(text.length, end + HINT_WINDOW));
+  const rx = new RegExp(MEDIA_HINT.source, MEDIA_HINT.flags);
+  let m;
+  let sawBase64 = false;
+  while ((m = rx.exec(window)) !== null) {
+    if (m[1]) return m[1];
+    sawBase64 = true;
+  }
+  return sawBase64 ? "application/octet-stream" : void 0;
+}
+function collect(re, text, group, decide, out) {
+  const rx = new RegExp(re.source, re.flags);
+  let m;
+  while ((m = rx.exec(text)) !== null) {
+    const payload = group === 0 ? m[0] : m[group];
+    if (payload === void 0 || payload.length === 0) {
+      rx.lastIndex += 1;
+      continue;
+    }
+    const start = m.index + (group === 0 ? 0 : m[0].indexOf(payload));
+    const end = start + payload.length;
+    const mime = decide(payload, start, end);
+    if (mime === void 0) continue;
+    out.push({ start, end, mime });
+  }
+}
+function elideBinary(text, tally = emptyElisions()) {
+  if (typeof text !== "string" || text.length < MIN_PAYLOAD) return text ?? "";
+  if (!/[A-Za-z0-9+/]{64}/.test(text)) return text;
+  const spans = [];
+  const big = (payload) => payload.length >= MIN_PAYLOAD;
+  collect(DATA_URI, text, 0, (payload) => {
+    if (!big(payload)) return void 0;
+    const m = /^data:([a-zA-Z0-9.+-]+\/[a-zA-Z0-9.+-]+)?/.exec(payload);
+    return m?.[1] ?? "application/octet-stream";
+  }, spans);
+  collect(CONTENT_BLOCK, text, 1, (payload, start, end) => {
+    if (!big(payload)) return void 0;
+    const hint = mimeNear(text, start, end);
+    if (hint === void 0) return void 0;
+    return magicOf(payload) ?? hint;
+  }, spans);
+  collect(BARE_RUN, text, 0, (payload) => big(payload) ? magicOf(payload) : void 0, spans);
+  if (spans.length === 0) return text;
+  spans.sort((a, b) => a.start - b.start || b.end - a.end);
+  const out = [];
+  let cursor = 0;
+  for (const s of spans) {
+    if (s.start < cursor) continue;
+    out.push(text.slice(cursor, s.start));
+    const n = s.end - s.start;
+    out.push(`\u2039elided:${s.mime}:${n} bytes\u203A`);
+    tally.binaryParts += 1;
+    tally.charsElided += n;
+    cursor = s.end;
+  }
+  out.push(text.slice(cursor));
+  return out.join("");
+}
 
 // packages/core/src/redact.ts
-import { createHash } from "node:crypto";
+import { createHash as createHash2 } from "node:crypto";
 
 // packages/core/src/theme.ts
 var ANSI_RE = new RegExp("\\u001b\\[[0-9;]*m", "g");
@@ -124,10 +692,10 @@ function entropyCandidateAllowed(token) {
   if (looksLikeAlphabetConstant(token)) return false;
   return true;
 }
-function regexRule(id, type, source, re, opts = {}) {
+function regexRule(id2, type, source, re, opts = {}) {
   const group = opts.group ?? 0;
   return {
-    id,
+    id: id2,
     type,
     source,
     scan(text) {
@@ -436,121 +1004,12 @@ var RULES = [
   highEntropyRule
 ];
 
-// packages/core/src/redact-elide.ts
-function emptyElisions() {
-  return { binaryParts: 0, charsElided: 0 };
-}
-var MIN_PAYLOAD = 512;
-var BASE64_MAGIC = [
-  ["iVBORw0KGgo", "image/png", "89 50 4E 47 0D 0A 1A 0A"],
-  ["/9j/", "image/jpeg", "FF D8 FF (JFIF/Exif SOI)"],
-  ["R0lGODdh", "image/gif", "GIF87a"],
-  ["R0lGODlh", "image/gif", "GIF89a"],
-  ["Qk0", "image/bmp", '42 4D ("BM")'],
-  ["SUkqAA", "image/tiff", "49 49 2A 00 (little-endian TIFF)"],
-  ["TU0AK", "image/tiff", "4D 4D 00 2A (big-endian TIFF)"],
-  ["AAABAA", "image/x-icon", "00 00 01 00 (ICO)"],
-  ["UklGR", "application/octet-stream", '52 49 46 46 ("RIFF" \u2014 webp/wav/avi)'],
-  ["JVBERi0", "application/pdf", '25 50 44 46 2D ("%PDF-")'],
-  ["UEsDB", "application/zip", '50 4B 03 04 ("PK\\x03\\x04" \u2014 zip/docx/xlsx)'],
-  ["H4sI", "application/gzip", "1F 8B 08"],
-  ["SUQz", "audio/mpeg", '49 44 33 ("ID3")'],
-  ["T2dnU", "application/ogg", '4F 67 67 53 ("OggS")'],
-  ["d09GRg", "font/woff", '77 4F 46 46 ("wOFF")'],
-  ["d09GMg", "font/woff2", '77 4F 46 32 ("wOF2")'],
-  ["AAEAAA", "font/ttf", "00 01 00 00 (TrueType)"],
-  ["T1RUTw", "font/otf", '4F 54 54 4F ("OTTO")']
-];
-var B64_RUN = `(?:[A-Za-z0-9+/=]|\\\\/)`;
-var B64_BODY = `${B64_RUN}{40,}(?:[\\r\\n \\t]+${B64_RUN}{40,})*`;
-var DATA_URI = new RegExp(
-  `data:([a-zA-Z0-9.+-]+/[a-zA-Z0-9.+-]+)?(?:;[a-zA-Z0-9.+=-]+)*;base64,${B64_BODY}`,
-  "g"
-);
-var CONTENT_BLOCK = new RegExp(
-  `"(?:data|image_data|b64_json|base64)"\\s*:\\s*"(${B64_BODY})"`,
-  "g"
-);
-var MEDIA_HINT = /"(?:media_?type|mime_?type|mimeType)"\s*:\s*"([a-zA-Z0-9.+-]+\/[a-zA-Z0-9.+-]+)"|"type"\s*:\s*"base64"/gi;
-var HINT_WINDOW = 200;
-var MAGIC_PREFIXES = BASE64_MAGIC.map(([p]) => p.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")).join("|");
-var BARE_RUN = new RegExp(
-  `(?<![A-Za-z0-9+/=])(?:${MAGIC_PREFIXES})${B64_BODY}`,
-  "g"
-);
-function magicOf(payload) {
-  const head = payload.slice(0, 32).replace(/\\\//g, "/").replace(/\s+/g, "");
-  for (const [prefix, mime] of BASE64_MAGIC) if (head.startsWith(prefix)) return mime;
-  return void 0;
-}
-function mimeNear(text, start, end) {
-  const from = Math.max(0, start - HINT_WINDOW);
-  const window = text.slice(from, start) + text.slice(end, Math.min(text.length, end + HINT_WINDOW));
-  const rx = new RegExp(MEDIA_HINT.source, MEDIA_HINT.flags);
-  let m;
-  let sawBase64 = false;
-  while ((m = rx.exec(window)) !== null) {
-    if (m[1]) return m[1];
-    sawBase64 = true;
-  }
-  return sawBase64 ? "application/octet-stream" : void 0;
-}
-function collect(re, text, group, decide, out) {
-  const rx = new RegExp(re.source, re.flags);
-  let m;
-  while ((m = rx.exec(text)) !== null) {
-    const payload = group === 0 ? m[0] : m[group];
-    if (payload === void 0 || payload.length === 0) {
-      rx.lastIndex += 1;
-      continue;
-    }
-    const start = m.index + (group === 0 ? 0 : m[0].indexOf(payload));
-    const end = start + payload.length;
-    const mime = decide(payload, start, end);
-    if (mime === void 0) continue;
-    out.push({ start, end, mime });
-  }
-}
-function elideBinary(text, tally = emptyElisions()) {
-  if (typeof text !== "string" || text.length < MIN_PAYLOAD) return text ?? "";
-  if (!/[A-Za-z0-9+/]{64}/.test(text)) return text;
-  const spans = [];
-  const big = (payload) => payload.length >= MIN_PAYLOAD;
-  collect(DATA_URI, text, 0, (payload) => {
-    if (!big(payload)) return void 0;
-    const m = /^data:([a-zA-Z0-9.+-]+\/[a-zA-Z0-9.+-]+)?/.exec(payload);
-    return m?.[1] ?? "application/octet-stream";
-  }, spans);
-  collect(CONTENT_BLOCK, text, 1, (payload, start, end) => {
-    if (!big(payload)) return void 0;
-    const hint = mimeNear(text, start, end);
-    if (hint === void 0) return void 0;
-    return magicOf(payload) ?? hint;
-  }, spans);
-  collect(BARE_RUN, text, 0, (payload) => big(payload) ? magicOf(payload) : void 0, spans);
-  if (spans.length === 0) return text;
-  spans.sort((a, b) => a.start - b.start || b.end - a.end);
-  const out = [];
-  let cursor = 0;
-  for (const s of spans) {
-    if (s.start < cursor) continue;
-    out.push(text.slice(cursor, s.start));
-    const n = s.end - s.start;
-    out.push(`\u2039elided:${s.mime}:${n} bytes\u203A`);
-    tally.binaryParts += 1;
-    tally.charsElided += n;
-    cursor = s.end;
-  }
-  out.push(text.slice(cursor));
-  return out.join("");
-}
-
 // packages/core/src/redact.ts
 var OPEN = "\u2039";
 var CLOSE = "\u203A";
 var MASK_RE = new RegExp(`${OPEN}redacted:[a-z-]+:[0-9a-f]{8}${CLOSE}`, "g");
 function secretDigest(secret) {
-  return createHash("sha256").update(secret, "utf8").digest("hex").slice(0, 8);
+  return createHash2("sha256").update(secret, "utf8").digest("hex").slice(0, 8);
 }
 function redact(text) {
   if (typeof text !== "string" || text.length === 0) return { text: text ?? "", hits: [] };
@@ -607,6 +1066,30 @@ function claim(claimed, s) {
   const end = Math.min(s.end, claimed.length);
   for (let i = Math.max(0, s.start); i < end; i++) claimed[i] = 1;
 }
+
+// packages/core/src/records/scrub.ts
+var REC_MASK = /\[REDACTED:([a-z-]+)\]/g;
+var MOD_MASK = /‹redacted:([a-z-]+):[0-9a-f]{8}›/g;
+function scrub(s) {
+  if (!s) return s;
+  const pre = s.includes("[REDACTED:") ? s.replace(REC_MASK, "\u2039redacted:$1:00000000\u203A") : s;
+  const out = redactText(elideBinary(pre));
+  return out.includes("\u2039redacted:") ? out.replace(MOD_MASK, "[REDACTED:$1]") : out;
+}
+
+// packages/core/src/analytics/source.ts
+import { createHash as createHash3 } from "node:crypto";
+var digest = (value) => createHash3("sha256").update(value).digest("hex");
+var clock = (value) => typeof value === "string" && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null;
+
+// packages/core/src/sources/lines.ts
+import fs3 from "node:fs";
+
+// packages/core/src/analytics/extract.ts
+import fs2 from "node:fs";
+import zlib from "node:zlib";
+import { execFileSync } from "node:child_process";
+import path2 from "node:path";
 
 // packages/core/src/analytics/profanity.ts
 var ENGLISH_EXPLICIT_LEXICON = Object.freeze(["fuck", "fucked", "fucking", "shit", "shitty", "bullshit", "asshole", "bastard"]);
@@ -695,7 +1178,6 @@ var TICS = [
   "okay so"
 ];
 var CLAUSE_FINAL = /* @__PURE__ */ new Set(["and all", "and stuff", "or something", "and everything", "all of that", "and all that"]);
-var esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 var TIC_BY_FIRST = /* @__PURE__ */ new Map();
 TICS.forEach((phrase, index) => {
   const first = phrase.split(" ")[0];
@@ -703,9 +1185,39 @@ TICS.forEach((phrase, index) => {
   list.push({ phrase, index, final: CLAUSE_FINAL.has(phrase) });
   TIC_BY_FIRST.set(first, list);
 });
-var ADDRESS = ["dude", "bro", "buddy", "babe", "baby", "my friend", "man", "mate", "boss", "sir", "brother", "bhai", "yaar", "chief", "champ", "my guy", "darling", "love"];
-var ADDRESS_GATE = new RegExp("\\b(" + ADDRESS.map(esc).join("|") + ")\\b", "g");
+var AGENT_NAMES = ["claude", "codex", "gpt", "chatgpt", "opus", "sonnet", "haiku", "fable", "gemini", "grok", "cursor", "pi", "copilot"];
+var PET_NAMES = [
+  "bro",
+  "buddy",
+  "dude",
+  "man",
+  "mate",
+  "boss",
+  "chief",
+  "king",
+  "homie",
+  "sir",
+  "fam",
+  "my guy",
+  "my friend",
+  "friend",
+  "babe",
+  "baby",
+  "love",
+  "darling",
+  "bestie",
+  "bae",
+  "legend",
+  "champ",
+  "brother",
+  "bruh",
+  "chat"
+];
+var ADDRESS_INSULTS = ["idiot", "dumbass", "stupid", "moron", "clown", "bozo", "asshole", "jerk", "dumb", "bastard"];
+var ADDRESS = [...AGENT_NAMES, ...PET_NAMES, ...ADDRESS_INSULTS];
+var ADDRESS_GATE = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}_'@.-])(${ADDRESS.join("|")})(?![\\p{L}\\p{M}\\p{N}_'@-]|\\.[\\p{L}\\p{N}])`, "gu");
 var ADDRESS_INDEX = new Map(ADDRESS.map((a, i) => [a, i]));
+var ADDRESS_INSULT_SET = new Set(ADDRESS_INSULTS);
 var TOPIC_STOP = new Set("the a an and or of to in on for is it that this i you we be are was with as at by from so if but not do can me my your our just what how all also now like then there they them these those one some any more much very really thing things something everything get got make made want need see know think going go let lets let's okay ok yes no up out into about will would should could have has had been being he she his her him its it's i'm don't can't isn't doesn't which who when where why here same other only even still well right good way time new use using done try give take put come look".split(" "));
 
 // packages/core/src/analytics/copy-prune.ts
@@ -713,7 +1225,7 @@ var SNIFF = 64 * 1024;
 var CLASSIFY_MAX_BYTES = 512 * 1024 * 1024;
 
 // packages/core/src/analytics/extract.ts
-var SUBAGENT_DIR = `${path.sep}subagents${path.sep}`;
+var SUBAGENT_DIR = `${path2.sep}subagents${path2.sep}`;
 var LARGE_IMAGE = 16 * 1024;
 var CHUNK = 4 * 1024 * 1024;
 var MAX_LINE = 256 * 1024 * 1024;
@@ -721,7 +1233,7 @@ var RESUME_RECENT_MS = 48 * 36e5;
 var ZSTD_MAGIC = 4247762216;
 function headBytes(fd, max) {
   const buffer = Buffer.alloc(max);
-  const n = fs.readSync(fd, buffer, 0, max, 0);
+  const n = fs2.readSync(fd, buffer, 0, max, 0);
   return buffer.subarray(0, n);
 }
 function isZstd(fd) {
@@ -754,7 +1266,7 @@ function chunkedZstd(fd) {
       while (!closed && !atEnd && written < length) {
         if (!available && !drain) {
           inOffset = 0;
-          available = fs.readSync(fd, input, 0, input.length, null);
+          available = fs2.readSync(fd, input, 0, input.length, null);
           if (!available) {
             atEnd = true;
             break;
@@ -825,7 +1337,7 @@ function decompressZstd(file) {
   zstdMode ??= zstdSupport();
   if (zstdMode === "node") {
     try {
-      return zlib.zstdDecompressSync(fs.readFileSync(file));
+      return zlib.zstdDecompressSync(fs2.readFileSync(file));
     } catch {
       throw new Error("zstd_corrupt");
     }
@@ -843,8 +1355,8 @@ function decompressZstd(file) {
 // packages/core/src/sources/lines.ts
 var CHUNK2 = 4 * 1024 * 1024;
 var MAX_LINE2 = 512 * 1024 * 1024;
-function forEachLine(file, onLine) {
-  const fd = fs2.openSync(file, "r");
+function forEachLine(file, onLine, limit = MAX_LINE2, onOversize) {
+  const fd = fs3.openSync(file, "r");
   let zst = null;
   try {
     zst = isZstd(fd) ? zstdStream(fd, file, null) : null;
@@ -852,16 +1364,17 @@ function forEachLine(file, onLine) {
     let filled = 0, position = 0, lineNo = 0, skipping = false;
     for (; ; ) {
       if (filled === buffer.length) {
-        if (buffer.length >= MAX_LINE2) {
+        if (buffer.length >= limit) {
           skipping = true;
           filled = 0;
+          onOversize?.();
         } else {
           const bigger = Buffer.allocUnsafe(buffer.length * 2);
           buffer.copy(bigger, 0, 0, filled);
           buffer = bigger;
         }
       }
-      const n = zst ? zst.read(buffer, filled, buffer.length - filled) : fs2.readSync(fd, buffer, filled, buffer.length - filled, position);
+      const n = zst ? zst.read(buffer, filled, buffer.length - filled) : fs3.readSync(fd, buffer, filled, buffer.length - filled, position);
       position += n;
       const end = filled + n;
       let start = 0;
@@ -885,7 +1398,7 @@ function forEachLine(file, onLine) {
     }
   } finally {
     zst?.close();
-    fs2.closeSync(fd);
+    fs3.closeSync(fd);
   }
 }
 function forEachRecord(file, onRecord) {
@@ -901,6 +1414,323 @@ function forEachRecord(file, onRecord) {
     }
     onRecord(value, lineNo);
   });
+}
+
+// packages/core/src/sources/grok.ts
+var row = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : null;
+var string = (v) => typeof v === "string" && v.length ? v : null;
+var id = (v) => typeof v === "string" && /^[a-z0-9_-]{1,128}$/i.test(v) ? v : null;
+var num2 = (v) => typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : 0;
+var parts = (v) => Array.isArray(v) ? v.map(row).filter((p) => p !== null) : [];
+var parse = (v) => {
+  try {
+    return row(JSON.parse(v));
+  } catch {
+    return null;
+  }
+};
+var MARKER_TAIL = Math.max(...EXCLUSION_MARKERS.map((marker) => marker.length)) - 1;
+var asText = (v) => typeof v === "string" ? v : v == null ? "" : JSON.stringify(v);
+var localPath = (v) => v && /^(?:\/|[a-z]:[\\/]|\\\\)/i.test(v) ? v : null;
+var stat = (file) => {
+  try {
+    const s = fs4.lstatSync(file);
+    return s.isFile() ? s : null;
+  } catch {
+    return null;
+  }
+};
+function smallText(file) {
+  const s = stat(file);
+  if (!s || s.size > 1024 * 1024) return "";
+  try {
+    return fs4.readFileSync(file, "utf8");
+  } catch {
+    return "";
+  }
+}
+var asIso = (v, scale) => {
+  const ms = typeof v === "number" ? v * scale : NaN;
+  return Number.isFinite(ms) && ms > 0 && ms <= 864e13 ? new Date(ms).toISOString() : null;
+};
+function workspaceOf(dir) {
+  const root = path3.dirname(dir);
+  try {
+    const decoded = localPath(decodeURIComponent(path3.basename(root)));
+    if (decoded) return decoded;
+  } catch {
+  }
+  return localPath(smallText(path3.join(root, ".cwd")).trim());
+}
+function acpText(v) {
+  const c = row(v);
+  if (c?.type === "text") return string(c.text) ?? "";
+  if (c?.type === "image" || c?.type === "image_url") return "[image]";
+  return "";
+}
+function buildUsage(usage, key, at, fallbackModel, fallbackInferred, inherited) {
+  const models = Object.entries(row(usage.modelUsage) ?? {}).flatMap(([model, value]) => {
+    const u = row(value);
+    return u ? [[model, u]] : [];
+  });
+  return (models.length ? models : [[fallbackModel, usage]]).flatMap(([model, u], i) => {
+    const fullInput = num2(u.inputTokens);
+    const cacheRead = Math.min(fullInput, num2(u.cachedReadTokens));
+    const cacheWrite = Math.min(fullInput - cacheRead, num2(u.cacheCreationTokens));
+    const input = fullInput - cacheRead - cacheWrite, output = num2(u.outputTokens);
+    if (fullInput + output === 0) return [];
+    const ticks = num2(u.costUsdTicks);
+    return [{
+      key: `${key}:${model ?? i}`,
+      at,
+      model,
+      input,
+      output,
+      cacheRead,
+      cacheWrite,
+      reasoning: Math.min(output, num2(u.reasoningTokens)),
+      modelCalls: num2(u.modelCalls),
+      inherited,
+      inferredModel: models.length === 0 && !!model && fallbackInferred,
+      ...!usage.usageIsIncomplete && !usage.costIsPartial && !u.costIsPartial && ticks ? { reportedCostUsd: ticks / 1e10 } : {}
+    }];
+  });
+}
+function readGrokBuild(file, declaredParent = null, transcript = true, maxText = 4e4) {
+  const dir = path3.dirname(file);
+  const summary = parse(smallText(path3.join(dir, "summary.json")));
+  const info = row(summary?.info);
+  const nativeId = id(info?.id) ?? id(path3.basename(dir));
+  if (!nativeId) return null;
+  const kind = string(summary?.session_kind);
+  const child = kind?.startsWith("subagent") || !!declaredParent;
+  const forksFrom = id(summary?.parent_session_id);
+  const parent = (child ? declaredParent ?? forksFrom : forksFrom) ?? null;
+  const forkedAt = clock(summary?.forked_at) ?? (forksFrom && !child ? clock(summary?.created_at) : null);
+  const session = {
+    harness: "grok",
+    id: nativeId,
+    project: localPath(string(info?.cwd)) ?? workspaceOf(dir),
+    title: string(summary?.generated_title) ?? string(summary?.session_summary),
+    start: clock(summary?.created_at),
+    end: clock(summary?.updated_at),
+    parent,
+    parentKind: child ? "subagent" : parent ? "fork" : null,
+    forksFrom,
+    sources: [file],
+    turns: [],
+    usage: [],
+    billedChildren: [],
+    spawns: [],
+    automated: kind === "headless",
+    malformed: 0
+  };
+  const tools = /* @__PURE__ */ new Map();
+  const spawned = /* @__PURE__ */ new Map();
+  const finished = /* @__PURE__ */ new Map();
+  const seen = /* @__PURE__ */ new Set();
+  const occurrences = /* @__PURE__ */ new Map();
+  let pending = null;
+  let hasPromptIndex = false;
+  let markerTail = "";
+  let lastModel = null;
+  let activity = false;
+  const flush = () => {
+    if (pending?.turn.text.trim()) {
+      pending.turn.text = scrub(pending.turn.text);
+      session.turns.push(pending.turn);
+    }
+    pending = null;
+    markerTail = "";
+  };
+  forEachLine(file, (line, n) => {
+    if (!line.length) return;
+    const raw = parse(line.toString("utf8"));
+    if (!raw) {
+      session.malformed++;
+      return;
+    }
+    const params = raw.method === "session/update" || raw.method === "_x.ai/session/update" ? row(raw.params) : raw.method === void 0 ? raw : null;
+    const u = row(params?.update);
+    if (!u || params?.sessionId !== nativeId) return;
+    activity = true;
+    const meta = row(params._meta);
+    const eventId = string(meta?.eventId);
+    if (eventId && seen.has(eventId)) return;
+    if (eventId) seen.add(eventId);
+    const agentAt = asIso(meta?.agentTimestampMs, 1);
+    const at = agentAt ?? asIso(raw.timestamp, 1e3);
+    if (at && (!session.start || !forkedAt && at < session.start)) session.start = at;
+    if (at && (!session.end || at > session.end)) session.end = at;
+    const inherited = !!forksFrom && (eventId && /-\d+$/.test(eventId) && !eventId.startsWith(nativeId + "-") || at && forkedAt && at < forkedAt);
+    const ref = `${file}:${n}`;
+    const type = u.sessionUpdate;
+    if (type === "user_message_chunk" || transcript && type === "agent_message_chunk") {
+      const role = type === "user_message_chunk" ? "USER" : "ASSISTANT";
+      const index = row(u._meta)?.promptIndex;
+      if (role === "USER" && typeof index === "number") hasPromptIndex = true;
+      const effectiveRole = role === "USER" && (child || hasPromptIndex && typeof index !== "number") ? "SYSTEM" : role;
+      if (pending && (pending.turn.role !== effectiveRole || pending.index !== index)) flush();
+      const text = acpText(u.content);
+      if (role === "USER" && !session.excluded) {
+        const body = markerTail + text;
+        session.excluded = hasExclusionMarker(body);
+        markerTail = body.slice(-MARKER_TAIL);
+      }
+      if (!pending) {
+        const fingerprint2 = digest(JSON.stringify([type, index ?? null, text, at]));
+        const count = (occurrences.get(fingerprint2) ?? 0) + 1;
+        occurrences.set(fingerprint2, count);
+        pending = { index, turn: { role: effectiveRole, ts: at, text: "", ref, key: eventId ?? `${fingerprint2}:${count}`, inherited: !!inherited } };
+      }
+      if (pending.turn.text.length < maxText) pending.turn.text += text.slice(0, maxText - pending.turn.text.length);
+      return;
+    }
+    flush();
+    if (type === "tool_call") {
+      const toolId = string(u.toolCallId);
+      if (!toolId || tools.has(toolId)) return;
+      const turn = {
+        role: "TOOL",
+        ts: at,
+        text: transcript ? scrub(asText(u.rawInput)) : "",
+        tool: scrub(string(u.title) ?? string(u.kind) ?? "tool"),
+        ref,
+        inherited: !!inherited,
+        key: eventId ?? toolId
+      };
+      tools.set(toolId, turn);
+      session.turns.push(turn);
+    } else if (type === "tool_call_update" && transcript) {
+      const turn = tools.get(string(u.toolCallId) ?? "");
+      if (turn) {
+        const output = asText(u.rawOutput) || parts(u.content).map((c) => acpText(c.content)).join("\n");
+        if (output) {
+          turn.output = scrub(output);
+          turn.outRef = ref;
+        }
+      }
+    } else if (type === "subagent_spawned" && !inherited) {
+      const childId = id(u.child_session_id), prompt = string(u.parent_prompt_id);
+      if (childId) {
+        session.spawns.push(at ?? "");
+        if (at && prompt) spawned.set(childId, { at, prompt });
+      }
+    } else if (type === "subagent_finished" && !inherited && at) {
+      const childId = id(u.child_session_id);
+      if (childId) finished.set(childId, at);
+    } else if (type === "response_started") {
+      lastModel = string(u.model) ?? lastModel;
+    } else if (type === "turn_completed") {
+      const prompt = string(u.prompt_id);
+      const usage = row(u.usage);
+      if (usage) {
+        const entries = buildUsage(usage, eventId ?? (prompt && at ? `${prompt}@${at}` : prompt) ?? String(n), at, lastModel ?? string(summary?.current_model_id), !lastModel, !!inherited);
+        session.usage.push(...entries);
+        if (!usage.usageIsIncomplete && at && prompt && !inherited && entries.length > 0) {
+          for (const [childId, spawn] of spawned) {
+            const through = finished.get(childId);
+            if (spawn.prompt === prompt && through && through <= at) {
+              session.billedChildren.push({ id: childId, from: spawn.at, through, billedAt: at });
+              spawned.delete(childId);
+              finished.delete(childId);
+            }
+          }
+        }
+      }
+      lastModel = null;
+    }
+  }, 16 * 1024 * 1024, () => {
+    session.malformed++;
+  });
+  flush();
+  if (!activity) return null;
+  if (!session.title) session.title = session.turns.find((t) => t.role === "USER")?.text.slice(0, 200) ?? null;
+  return session;
+}
+function readGrokCli(file, visit, options = {}) {
+  const { db } = openAuditSqliteSnapshot(file, options.maxStoreBytes);
+  try {
+    const sessions = db.prepare("SELECT id, title, cwd_at_start, created_at, updated_at FROM sessions" + (options.sessionId ? " WHERE id = ?" : "") + " ORDER BY id");
+    const messages = db.prepare("SELECT seq, role, CASE WHEN length(CAST(message_json AS BLOB)) <= 16777216 THEN message_json END AS message_json, created_at FROM messages WHERE session_id = ? ORDER BY seq");
+    const usage = db.prepare("SELECT id, source, model, input_tokens, output_tokens, created_at FROM usage_events WHERE session_id = ? ORDER BY id");
+    const transcript = options.transcript !== false;
+    for (const s of sessions.iterate(...options.sessionId ? [options.sessionId] : [])) {
+      const sid = id(s.id);
+      if (!sid) continue;
+      const session = {
+        harness: "grok-cli",
+        id: sid,
+        project: localPath(string(s.cwd_at_start)),
+        title: string(s.title),
+        start: clock(s.created_at),
+        end: clock(s.updated_at),
+        sources: [file],
+        parent: null,
+        parentKind: null,
+        turns: [],
+        usage: [],
+        malformed: 0
+      };
+      const tools = /* @__PURE__ */ new Map();
+      for (const r of messages.iterate(sid)) {
+        if (r.role === "system" || !transcript && r.role === "tool") continue;
+        const m = parse(string(r.message_json) ?? "");
+        if (!m || m.role !== r.role) {
+          session.malformed++;
+          continue;
+        }
+        const ts = clock(r.created_at), ref = `${file}#messages/${sid}/${r.seq}`;
+        const content = parts(m.content);
+        if (r.role === "user" || transcript && r.role === "assistant") {
+          const body = typeof m.content === "string" ? m.content : content.map(acpText).join("");
+          if (r.role === "user" && hasExclusionMarker(body)) session.excluded = true;
+          if (body.trim()) session.turns.push({ key: `${sid}:${r.seq}`, role: r.role === "user" ? "USER" : "ASSISTANT", ts, text: scrub(body), ref });
+        }
+        if (r.role === "assistant" || r.role === "tool") {
+          for (const part of content) {
+            const call = string(part.toolCallId);
+            if (!call) continue;
+            if (part.type === "tool-call") {
+              const turn = {
+                key: call,
+                role: "TOOL",
+                ts,
+                tool: scrub(string(part.toolName) ?? "tool"),
+                text: transcript ? scrub(asText(part.input)) : "",
+                ref
+              };
+              tools.set(call, turn);
+              session.turns.push(turn);
+            } else if (transcript && part.type === "tool-result") {
+              const turn = tools.get(call);
+              if (turn) {
+                turn.output = scrub(asText(row(part.output)?.value ?? part.output));
+                turn.outRef = ref;
+              }
+            }
+          }
+        }
+      }
+      for (const r of usage.iterate(sid)) {
+        const input = num2(r.input_tokens), output = num2(r.output_tokens);
+        if (input + output > 0) session.usage.push({
+          key: `${sid}:${r.id}`,
+          at: clock(r.created_at),
+          model: string(r.model),
+          input,
+          output,
+          cacheRead: 0,
+          cacheWrite: 0,
+          reasoning: 0,
+          source: string(r.source) ?? void 0
+        });
+      }
+      if (session.turns.length || session.usage.length) visit(session);
+    }
+  } finally {
+    db.close();
+  }
 }
 
 // packages/core/src/sources/text.ts
@@ -1028,7 +1858,7 @@ function parseClaude(file, subParent = null, lim = {}) {
   if (sub) {
     s.parent = sub;
     s.parentKind = "subagent";
-    s.id = path2.basename(file, ".jsonl");
+    s.id = path4.basename(file, ".jsonl");
   }
   const turns = s.turns;
   const pending = /* @__PURE__ */ new Map();
@@ -1118,7 +1948,7 @@ function parseClaude(file, subParent = null, lim = {}) {
       }
     }
   });
-  if (!s.id) s.id = path2.basename(file, ".jsonl");
+  if (!s.id) s.id = path4.basename(file, ".jsonl");
   s.title = s.title || aiTitle;
   for (const t of turns) delete t.mid;
   return s;
@@ -1288,8 +2118,8 @@ function parsePi(file) {
     if (o["id"]) byId.set(pyStr(o["id"]), o);
   });
   if (!s.id) {
-    const parts = path2.basename(file, ".jsonl").split("_");
-    s.id = parts[parts.length - 1] ?? "";
+    const parts2 = path4.basename(file, ".jsonl").split("_");
+    s.id = parts2[parts2.length - 1] ?? "";
   }
   let chain = entries;
   if (entries.length && entries.some((e) => "parentId" in e)) {
@@ -1361,20 +2191,28 @@ function shrink(s, lim) {
   }
   return s;
 }
-function readSession(file, harness, subParent, lim = {}) {
+function readSession(file, harness, subParent, lim = {}, sessionId) {
   if (harness === "claude") return parseClaude(file, subParent, lim);
   if (harness === "codex") return parseCodex(file, lim);
-  return shrink(parsePi(file), lim);
-}
-
-// packages/core/src/records/scrub.ts
-var REC_MASK = /\[REDACTED:([a-z-]+)\]/g;
-var MOD_MASK = /‹redacted:([a-z-]+):[0-9a-f]{8}›/g;
-function scrub(s) {
-  if (!s) return s;
-  const pre = s.includes("[REDACTED:") ? s.replace(REC_MASK, "\u2039redacted:$1:00000000\u203A") : s;
-  const out = redactText(elideBinary(pre));
-  return out.includes("\u2039redacted:") ? out.replace(MOD_MASK, "[REDACTED:$1]") : out;
+  if (harness === "grok") {
+    const session = readGrokBuild(file, subParent, true, lim.text);
+    if (!session) return null;
+    const hasInherited = session.turns.some((t) => t.inherited);
+    session.turns = session.turns.filter((t) => !t.inherited);
+    if (hasInherited && session.parentKind === "fork") {
+      session.title = session.turns.find((t) => t.role === "USER")?.text.slice(0, 200) ?? session.title;
+    }
+    return shrink(session, lim);
+  }
+  if (harness === "grok-cli" && sessionId) {
+    let session = null;
+    readGrokCli(file, (s) => {
+      if (!s.excluded) session = shrink(s, lim);
+    }, { sessionId });
+    return session;
+  }
+  if (harness === "pi") return shrink(parsePi(file), lim);
+  return null;
 }
 
 // packages/core/src/records/format.ts
@@ -1431,11 +2269,11 @@ function recSession(s, sidecar = false) {
 }
 
 // packages/core/src/records/deleg.ts
-import { createHash as createHash2 } from "node:crypto";
+import { createHash as createHash4 } from "node:crypto";
 var PREFIX = /^\s*Act as the [\w -]{1,40}? sub-agent for this task\.\s*/i;
 var FIRST_USERS = 3;
 function delegKey(task) {
-  return createHash2("sha1").update(task.replace(/\s+/g, " ").trim().slice(0, 400)).digest("hex").slice(0, 16);
+  return createHash4("sha1").update(task.replace(/\s+/g, " ").trim().slice(0, 400)).digest("hex").slice(0, 16);
 }
 function field(input, name) {
   try {
@@ -1488,6 +2326,7 @@ function parseJob(job) {
     const lim = job.sidecar ? { output: 3e4 } : {};
     const s = readSession(job.file, harness, job.sub, lim);
     if (!s || !s.id) return { file: job.file, status: "none" };
+    if (s.excluded) return { file: job.file, status: "excluded", id: s.id };
     return { file: job.file, status: "ok", session: recSession(s, job.sidecar), deleg: delegOf(s), refs: refsOf(s) };
   } catch (e) {
     return { file: job.file, status: "err", err: `${job.file}: ${e instanceof Error ? e.message : String(e)}`.slice(0, 500) };

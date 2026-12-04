@@ -157,8 +157,7 @@ function highlights(rows: readonly StoryRow[], drafts: Map<string, Draft>): Stor
   const tic = drafts.get('verbal_tics');
   const catchphrase = tic ? (() => { const e = Object.entries(tic.numbers) as [string, number][]; return {phrase: e[0]![0], count: e[0]![1], runnersUp: e.slice(1).map(([phrase, count]) => ({phrase, count}))}; })()
     : n >= 100 && ranked.length ? {phrase: ranked[0]!.phrase, count: ranked[0]!.count, runnersUp: ranked.slice(1, 3).map(({phrase, count}) => ({phrase, count}))} : null;
-  const pet = drafts.get('pet_names');
-  const petName = pet ? (() => { const e = Object.entries(pet.numbers) as [string, number][]; return {term: e[0]![0], count: e[0]![1], others: e.slice(1, 4).map(([term, count]) => ({term, count}))}; })() : null;
+  const petName = drafts.get('pet_names')?.petName ?? null;
   const lines = new Map<string, number>();
   for (const r of rows) if (r.f.sl && r.f.sl.replace(/[^\p{L}\p{N}]/gu, '').length >= 2) lines.set(r.f.sl, (lines.get(r.f.sl) ?? 0) + 1);
   const topLine = [...lines].sort((a, b) => b[1] - a[1])[0];

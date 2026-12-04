@@ -6,8 +6,8 @@
  * `textContent` on the page; nothing here is HTML.
  */
 import type {AuditSnapshot} from '../../../core/src/analytics/contracts.js';
-import type {AuditStory, StoryCard} from '../../../core/src/analytics/story-contracts.js';
-import {modelName} from '../audit-ui/format.js';
+import type {AuditStory, PetNameKind, StoryCard} from '../../../core/src/analytics/story-contracts.js';
+import {harnessName, modelName} from '../audit-ui/format.js';
 import {hx} from '../audit-ui/gfx/color.js';
 import {zonedYearStart} from './window.js';
 import {COPY, line, type Line} from './copy.js';
@@ -84,6 +84,8 @@ export interface WrappedData {
   generatedAt: string;
   /** Set when the window opens before the first log line (the year started before the logs did). */
   logsStart: string | null;
+  sourceNames?: string[];
+  apps?: AuditSnapshot['apps'];
   totals: {prompts: number; sessions: number; activeDays: number; projects: number};
   tokens: {value: number; short: string; novels: number; tier: number};
   /** The ladder, lowest first; the hidden top tier's name travels only when it is reached. */
@@ -102,6 +104,7 @@ export interface WrappedData {
   /** Always present when there are prompts (counted from every prompt, not from a detector that may not fire). */
   manners: {fbombs: number; thanks: number; ratio: number | null; nemesis: string | null; softSpot: string | null} | null;
   talk: {phrase: string | null; phraseCount: number; runnersUp: {phrase: string; count: number}[]; petName: string | null; petCount: number;
+    petKind: PetNameKind | null; petShare: number; petOthers: readonly {term: string; count: number}[];
     nudge: string | null; nudgeCount: number} | null;
   priciest: {usd: number; timesMedian: number; day: string; model: string | null; quote: string | null} | null;
   projects: {top: {name: string; prompts: number}[]; total: number; gotAway: {name: string; idleDays: number; prompts: number} | null} | null;
@@ -118,6 +121,8 @@ export interface WrappedData {
   copy: Record<string, Line[]>;
   /** The three most surprising facts, safe for a public image: counts and fixed labels only, never anything typed. */
   facts: string[];
+  /** The same facts as share-card chips: a value over a short fixed label. */
+  chips: {v: string; l: string}[];
 }
 
 export interface WrappedOptions {
@@ -144,6 +149,11 @@ export function shortNumber(n: number): string {
   return Math.round(n).toString();
 }
 export const usd = (n: number) => '$' + (n >= 10 ? int(n) : n.toFixed(2));
+
+export function wrappedBillUsd(measuredUsd: number): number | null {
+  const exact = Math.round(measuredUsd * 100) / 100;
+  return exact > 0.5 ? exact : null;
+}
 const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const numOf = (c: StoryCard | null, k: string): number | null => (c && fin(c.numbers[k]) ? c.numbers[k] as number : null);
 const strOf = (c: StoryCard | null, k: string): string | null => { const v = c?.numbers[k]; return typeof v === 'string' && v ? v : null; };
@@ -236,8 +246,9 @@ export function wrappedModel(snapshot: AuditSnapshot, o: WrappedOptions = {}): W
   const monthsActive = new Set([...(spend?.monthly ?? []).filter(m => inYear(m.month) && m.prompts > 0).map(m => m.month),
     ...sortedDays.filter(d => (byDay.get(d) ?? 0) > 0).map(d => d.slice(0, 7))]).size;
   const activeMonths = Math.max(1, monthsActive);
-  const bill = spend && spend.measuredUsd > 0.5 ? {usd: Math.round(spend.measuredUsd), exact: Math.round(spend.measuredUsd * 100) / 100, activeMonths,
-    multiple: Math.round(spend.measuredUsd / (PLAN_USD * activeMonths) * 10) / 10, monthly} : null;
+  const exact = spend ? wrappedBillUsd(spend.measuredUsd) : null;
+  const bill = exact === null ? null : {usd: Math.round(exact), exact, activeMonths,
+    multiple: Math.round(exact / (PLAN_USD * activeMonths) * 10) / 10, monthly};
 
   // ── clock
   const hours = [...(story?.rhythm.hours ?? new Array<number>(24).fill(0))];
@@ -290,6 +301,7 @@ export function wrappedModel(snapshot: AuditSnapshot, o: WrappedOptions = {}): W
     phrase: phrases[0]?.phrase ?? null, phraseCount: phrases[0]?.count ?? 0,
     runnersUp: phrases.slice(1, 3),
     petName: h?.petName?.term ?? null, petCount: h?.petName?.count ?? 0,
+    petKind: h?.petName?.kind ?? null, petShare: h?.petName?.share ?? 0, petOthers: h?.petName?.others ?? [],
     nudge: strOf(cont, 'word'), nudgeCount: numOf(cont, 'count') ?? 0,
   } : null;
 
@@ -360,6 +372,10 @@ export function wrappedModel(snapshot: AuditSnapshot, o: WrappedOptions = {}): W
     name: cleanName(o.name),
     generatedAt: (o.now ?? new Date()).toISOString(),
     logsStart,
+    ...(snapshot.apps?.length ? {apps: snapshot.apps} : {}),
+    ...(snapshot.apps?.length || snapshot.sources.some(s => (s.harness === 'grok' || s.harness === 'grok-cli') && s.conversations > 0) ? {
+      sourceNames: [...new Set([...snapshot.sources.filter(s => s.conversations > 0).map(s => harnessName(s.harness)), ...(snapshot.apps ?? []).map(app => app.name)])],
+    } : {}),
     totals: {prompts: t?.prompts ?? 0, sessions: t?.sessions ?? 0, activeDays, projects: t?.projects ?? 0},
     tokens: {value: tokens, short: shortNumber(tokens), novels: Math.round(tokens / 120_000), tier},
     tiers: TIERS.map((x, i) => ({id: x.id, name: x.hidden && tier < i ? '???' : x.name, min: x.min, minShort: x.min ? shortNumber(x.min) : '0', hidden: !!x.hidden})),
@@ -369,10 +385,11 @@ export function wrappedModel(snapshot: AuditSnapshot, o: WrappedOptions = {}): W
     clock: datedPrompts === 0 ? null : {hours, peakHour: story?.rhythm.peakHour ?? null, persona, lateNightPct: late, after10Pct, beforeNinePct,
       angriestHour: numOf(owl, 'angriest_hour') ?? numOf(owl, 'angriestHour'), calmestHour: numOf(owl, 'calmest_hour') ?? numOf(owl, 'calmestHour')},
     models, eras, manners, talk, priciest, projects, managing, verdict, first, last, lengths, personality,
-    facts: [],
+    facts: [], chips: [],
     copy: {},
   };
-  data.facts = factsOf(data);
+  const fx = factsOf(data);
+  data.facts = fx.facts; data.chips = fx.chips;
   data.copy = copyOf(data);
   return data;
 }
@@ -462,19 +479,23 @@ function personalityOf(s: PersonalitySignals, x: {late: number | null; after10Pc
     rarity: pick.rarity, score: pick.score, legendary: !!P.legendary, scene: P.scene};
 }
 
-/** Public-safe facts for the share card, most surprising first. Numbers only: no names, no quotes. */
-function factsOf(d: WrappedData): string[] {
-  const out: [number, string][] = [];
-  if (d.manners?.ratio && d.manners.fbombs > d.manners.thanks && d.manners.ratio >= 1.5) out.push([90, `${d.manners.ratio} f-bombs per thank-you`]);
-  else if (d.manners && d.manners.thanks > d.manners.fbombs * 2 && d.manners.thanks >= 10) out.push([70, `${int(d.manners.thanks)} thank-yous, ${int(d.manners.fbombs)} f-bombs`]);
-  if (d.priciest && d.priciest.usd >= 5) out.push([85, `one prompt cost ${usd(d.priciest.usd)}`]);
-  if (d.managing && d.managing.total >= 50) out.push([80, `${int(d.managing.total)} subagents launched`]);
-  if (d.clock && d.clock.lateNightPct !== null && d.clock.lateNightPct >= 25) out.push([75, `${Math.round(d.clock.lateNightPct)}% of days ended after 1am`]);
-  if (d.calendar.streak >= 10) out.push([70, `a ${d.calendar.streak}-day streak`]);
-  if (d.talk && d.talk.nudgeCount >= 20) out.push([65, `${int(d.talk.nudgeCount)} one-word nudges to keep going`]);
-  if (d.calendar.activeDays > 0) out.push([50, `${d.calendar.activeDays} days at the keyboard`]);
-  out.push([40, `${int(d.totals.prompts)} prompts`]);
-  return out.sort((a, b) => b[0] - a[0]).slice(0, 3).map(([, s]) => s);
+/**
+ * Public-safe facts for the share card, most surprising first. Numbers only: no names, no quotes. Each is a
+ * sentence (facts) and the same fact as a chip, a value over a short fixed label (chips), for the card.
+ */
+function factsOf(d: WrappedData): {facts: string[]; chips: {v: string; l: string}[]} {
+  const out: [number, string, string, string][] = [];
+  if (d.manners?.ratio && d.manners.fbombs > d.manners.thanks && d.manners.ratio >= 1.5) out.push([90, `${d.manners.ratio} f-bombs per thank-you`, `${d.manners.ratio}`, 'f-bombs per thanks']);
+  else if (d.manners && d.manners.thanks > d.manners.fbombs * 2 && d.manners.thanks >= 10) out.push([70, `${int(d.manners.thanks)} thank-yous, ${int(d.manners.fbombs)} f-bombs`, int(d.manners.thanks), 'thank-yous']);
+  if (d.priciest && d.priciest.usd >= 5) out.push([85, `one prompt cost ${usd(d.priciest.usd)}`, usd(d.priciest.usd), 'priciest prompt']);
+  if (d.managing && d.managing.total >= 50) out.push([80, `${int(d.managing.total)} subagents launched`, int(d.managing.total), 'subagents']);
+  if (d.clock && d.clock.lateNightPct !== null && d.clock.lateNightPct >= 25) out.push([75, `${Math.round(d.clock.lateNightPct)}% of days ended after 1am`, `${Math.round(d.clock.lateNightPct)}%`, 'days past 1am']);
+  if (d.calendar.streak >= 10) out.push([70, `a ${d.calendar.streak}-day streak`, String(d.calendar.streak), 'day streak']);
+  if (d.talk && d.talk.nudgeCount >= 20) out.push([65, `${int(d.talk.nudgeCount)} one-word nudges to keep going`, int(d.talk.nudgeCount), 'one-word nudges']);
+  if (d.calendar.activeDays > 0) out.push([50, `${d.calendar.activeDays} days at the keyboard`, String(d.calendar.activeDays), 'days at it']);
+  out.push([40, `${int(d.totals.prompts)} prompts`, int(d.totals.prompts), 'prompts']);
+  const top = out.sort((a, b) => b[0] - a[0]).slice(0, 3);
+  return {facts: top.map(f => f[1]), chips: top.map(f => ({v: f[2], l: f[3]}))};
 }
 
 /** The pre-written post (lowercase voice). `multiple` comes from the plan the user picks on the page. */
@@ -539,6 +560,11 @@ export function copyOf(d: WrappedData): Record<string, Line[]> {
     out['manners'] = v.map(x => line(x, {r, f: int(f), t: int(t)}));
   }
 
+  if (d.talk?.petName && d.talk.petCount > 0) {
+    const T = d.talk, kind = T.petKind ?? 'pet', N = C.nickname;
+    out['nickname'] = [line(kind === 'name' ? N.name : kind === 'insult' ? N.insult : N.pet, {term: T.petName!, n: int(T.petCount), times: T.petCount === 1 ? 'time' : 'times'}),
+      line(kind === 'name' ? N.nameQuip : kind === 'insult' ? N.insultQuip : N.petQuip)];
+  }
   if (d.talk && (d.talk.phrase || d.talk.nudge)) {
     const T = d.talk;
     out['talk'] = T.phrase

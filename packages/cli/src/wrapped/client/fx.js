@@ -58,10 +58,9 @@ var FX = (function () {
     rain: function (ms) {
       if (reduced || !cardVisible()) return;
       if (!g) size();
-      loadImg('mascot-mini', function (img) {
-        if (!cardVisible()) return;
-        var src = img;
-        if (!src) { src = document.createElement('canvas'); src.width = src.height = 64; drawBlob(src.getContext('2d'), 64, false); }
+      loadImg('mascot-hero', function (img) {
+        if (!cardVisible() || !img) return;
+        var src = document.createElement('canvas'); src.width = src.height = 72; src.getContext('2d').drawImage(img, 0, 0, 72, 72); // one small sprite, not 400 big draws
         var r = rng(38), n = Math.round((ms || 4000) / 40);
         for (var i = 0; i < n; i++) parts.push({ img: src, x: r() * w, y: -20 - r() * h * 1.2, vx: (r() - .5) * .4, vy: 1.4 + r() * 1.8, s: 14 + r() * 18, rot: (r() - .5), vr: (r() - .5) * .04, ph: r() * 6, life: 0, ttl: (ms || 4000) + 1500 });
         run();

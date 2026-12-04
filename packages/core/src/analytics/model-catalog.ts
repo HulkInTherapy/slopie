@@ -1,9 +1,21 @@
 import {createHash} from 'node:crypto';
 import {pricingSnapshot} from './model-pricing-snapshot.js';
+import {xaiPrices} from './xai-pricing.js';
 import type {PricingBasis} from './launch-contracts.js';
 export interface CatalogEntry {provider:string;id:string;canonical:string|null;rates:Readonly<Record<string,number>>;tiers?:readonly {threshold:number;rates:Readonly<Record<string,number>>}[];}
 export interface ModelCatalog {basis:PricingBasis;models:readonly CatalogEntry[];}
-export const bundledModelCatalog:ModelCatalog=pricingSnapshot;
+export function withXaiPricing(catalog: ModelCatalog): ModelCatalog {
+  const supplemental = new Map(xaiPrices.map(price => [price.id, price]));
+  const models = catalog.models.map(entry => {
+    if (entry.provider !== 'xai') return entry;
+    const price = supplemental.get(entry.id);
+    supplemental.delete(entry.id);
+    return price ?? entry;
+  });
+  models.push(...supplemental.values());
+  return {basis: {...catalog.basis, sha256: createHash('sha256').update(JSON.stringify(models)).digest('hex')}, models};
+}
+export const bundledModelCatalog: ModelCatalog = withXaiPricing(pricingSnapshot);
 const valid=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v)&&v>=0;
 /** External refreshed snapshots must pass validation before replacing the offline basis. */
 export function validateModelCatalog(value:unknown):value is ModelCatalog {

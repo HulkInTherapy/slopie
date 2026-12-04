@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {describe, expect, it} from 'vitest';
 import {assetKeysFor, CSP, renderWrappedPage, scriptJson} from '../../packages/cli/src/wrapped/page.js';
@@ -20,6 +21,9 @@ function hostileData(): WrappedData {
     talk: {phrase: HOSTILE[0]!, phraseCount: 9, runnersUp: [{phrase: HOSTILE[2]!, count: 3}], petName: HOSTILE[1]!, petCount: 2, nudge: HOSTILE[5]!, nudgeCount: 4},
   };
 }
+const INTENTS = ['https://x.com/intent/post?text=', 'https://www.linkedin.com/feed/?shareActive=true&text='];
+/** page.css as written. Read from disk: under vitest a `?raw` stylesheet import arrives empty, so the rendered <style> holds only the fonts. */
+const PAGE_CSS = readFileSync(new URL('../../packages/cli/src/wrapped/page.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 const dataBlock = (html: string) => /<script type="application\/json" id="wrapped-data">([\s\S]*?)<\/script>/.exec(html)![1]!;
 
 describe('the Wrapped page', () => {
@@ -32,16 +36,23 @@ describe('the Wrapped page', () => {
     expect(html).toContain('<meta name="referrer" content="no-referrer">');
   });
 
-  it('never fetches: no http(s) URL anywhere, no network API in the runtime', () => {
-    const clean = renderWrappedPage(wrappedModel(storySnapshot(), {year: 2026, name: 'Robin'}));
+  it('never fetches: no http(s) URL but the two post intents, no network API in the runtime', () => {
+    const page = renderWrappedPage(wrappedModel(storySnapshot(), {year: 2026, name: 'Robin'}));
+    // the only network addresses: the X and LinkedIn composers, opened in a new tab on a click
+    expect(page.match(/https?:\/\/[^\s'"]*/gi)).toEqual(INTENTS);
+    expect(CLIENT).toContain(`var INTENT = { x: '${INTENTS[0]}', linkedin: '${INTENTS[1]}' };`);
+    expect((CLIENT.match(/INTENT\[/g) ?? []).length).toBe(1); // read once, inside postTo (a click handler)
+    const clean = INTENTS.reduce((h, u) => h.replace(u, ''), page);
     expect(clean).not.toMatch(/https?:\/\//i);
     expect(clean).not.toMatch(/\/\/[a-z0-9-]+\.[a-z]{2,}\//i);
     expect(clean).not.toMatch(/<(link|iframe|object|embed|base|form)\b/i);
     expect(clean).not.toMatch(/\bsrc=["']?(?!data:)/i);
-    for (const api of ['fetch(', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'sendBeacon', 'import(', 'Worker(', 'navigator.share', 'window.open', 'location.href =', 'location.assign']) expect(CLIENT, api).not.toContain(api);
+    for (const api of ['fetch(', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'sendBeacon', 'import(', 'Worker(', 'window.open', 'location.href =', 'location.assign', '.src = url']) expect(CLIENT, api).not.toContain(api);
     // fonts, and the grain: an feTurbulence SVG (its xmlns is a namespace id, percent-encoded; nothing is fetched)
     const css = clean.match(/<style>([\s\S]*?)<\/style>/)![1]!;
-    expect([...css.matchAll(/url\(([^)]*)\)/g)].every(m => m[1]!.startsWith('data:font/woff2;base64,'))).toBe(true);
+    expect(PAGE_CSS.length).toBeGreaterThan(20_000); // the real stylesheet, not an empty import
+    expect([...(css + PAGE_CSS).matchAll(/url\(([^)]*)\)/g)].every(m => m[1]!.startsWith('data:font/woff2;base64,'))).toBe(true);
+    expect(PAGE_CSS).not.toMatch(/@import|https?:/i);
     // the runtime sets url() only from embedded data: URIs (assets, a canvas) or an in-SVG fragment
     expect([...CLIENT.matchAll(/url\(([^)]*)\)?/g)].map(m => m[1])).toEqual(["' + (ASSET['grain-tile'] || c.toDataURL('image/png'", "' + src + '", '#orb']);
     expect(Object.values(JSON.parse(dataBlock(clean)).assets as Record<string, string>).every(v => /^data:image\/(webp|png);base64,/.test(v))).toBe(true);
@@ -120,7 +131,8 @@ describe('the Wrapped page', () => {
   });
 
   it('nothing is heavier than 600 and nothing is italic in the stylesheet', () => {
-    const css = renderWrappedPage(wrappedModel(storySnapshot(), {year: 2026, name: 'Robin'})).match(/<style>([\s\S]*?)<\/style>/)![1]!.replace(/url\([^)]*\)/g, '');
+    const css = (renderWrappedPage(wrappedModel(storySnapshot(), {year: 2026, name: 'Robin'})).match(/<style>([\s\S]*?)<\/style>/)![1]! + PAGE_CSS).replace(/url\([^)]*\)/g, '');
+    expect(css.match(/font:\s*\d{3}\b/g)!.length).toBeGreaterThan(20); // it really read the rules
     for (const m of css.matchAll(/font(?:-weight)?:\s*(\d{3})\b/g)) expect(Number(m[1]), m[0]).toBeLessThanOrEqual(600);
     for (const m of css.matchAll(/"wght"\s*(\d+)/g)) expect(Number(m[1]), m[0]).toBeLessThanOrEqual(600);
     expect(css).not.toMatch(/italic/);
@@ -129,5 +141,106 @@ describe('the Wrapped page', () => {
   it('parses copy markup before it substitutes values, so a typed phrase never becomes markup', () => {
     expect(line("you said *'{phrase}'* {n} times.", {phrase: '*boom* ~x~ {n}', n: 3})).toEqual([['you said ', ''], ["'*boom* ~x~ {n}'", 'em'], [' 3 times.', '']]);
     expect(plain(line('~squiggle~ and *accent*'))).toBe('squiggle and accent');
+  });
+  it('share images: ink and labels clear 4.5:1 on the paper and on the stats panel, in both themes', () => {
+    const hex = (c: string) => c.match(/^#(..)(..)(..)$/)!.slice(1).map(x => parseInt(x, 16));
+    const lum = (rgb: number[]) => { const [r, g, b] = rgb.map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r! + .7152 * g! + .0722 * b!; };
+    const ratio = (a: string, b: string) => { const [x, y] = [lum(hex(a)), lum(hex(b))].sort((p, q) => q - p); return (x! + .05) / (y! + .05); };
+    for (const dark of [false, true]) {
+      const t = runInNewContext(fnSource('sharePal') + '\nsharePal()', {isDark: () => dark}) as Record<string, string>;
+      for (const bg of [t['paper']!, t['paper2']!, t['panelSolid']!, t['chipSolid']!]) {
+        expect(ratio(t['ink']!, bg), `${dark} ink on ${bg}`).toBeGreaterThanOrEqual(4.5);
+        expect(ratio(t['label']!, bg), `${dark} label on ${bg}`).toBeGreaterThanOrEqual(4.5);
+      }
+      expect(ratio(t['onAcc']!, t['acc']!), `${dark} pill`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('share images: each stat gets its own column with a shared auto-fit size, and decoration avoids every filled box', () => {
+    const body = fnSource('renderShare');
+    expect(body).toMatch(/var cw = \(w - gap \* \(stats\.length - 1\)\) \/ stats\.length/);
+    expect(body).toContain('sz = Math.min(sz, fitSize(st[0]');
+    expect(body).toContain('function free(x, y, rad)');
+    expect(fnSource('shareKeys')).not.toContain('scene'); // no illustration behind the numbers
+  });
+
+  it('share images: the emblem is the hero and the facts are one compact row of chips', () => {
+    const body = fnSource('renderShare');
+    // the facts: value over label chips, each value and label row on one shared auto-fit size; no sentence list
+    expect(body).toContain('function chipRow(x, y, w, big, lab, gap)');
+    expect(body).toContain('vs = Math.min(vs, fitSize(c.v');
+    expect(body).toContain('ls = Math.min(ls, fitSize(c.l.toUpperCase()');
+    expect(body).not.toMatch(/factList|D\.facts/);
+    // story: the emblem takes what the layout leaves (400–560 px, was 280); wide: 480 px (was 290)
+    expect(body).toContain('var es = clamp(room - 60, 400, 560)');
+    expect(body).toContain('emblemAt(L + 300, 104 + hh * .8 + 238, 480)');
+    const d = wrappedModel(storySnapshot(), {year: 2026, name: 'Robin'});
+    expect(d.chips.length).toBe(d.facts.length);
+    for (const c of d.chips) { expect(c.v).toMatch(/^[\d$.,%]+$/); expect(c.l).toMatch(/^[a-z -]+$/); expect(c.l.length).toBeLessThanOrEqual(20); }
+  });
+
+  it.each([true, false])('opens an intent during the click and handles refused clipboard writes (PNG=%s)', async hasBlob => {
+    const png = hasBlob ? new Blob(['synthetic PNG']) : null;
+    const opened: string[] = [], signals: string[] = [];
+    const visible = 'my post includes a +, an & and a ×';
+    let active = true;
+    let fallback: () => void;
+    const done = new Promise<void>(resolve => { fallback = resolve; });
+    class Item { constructor(readonly data: Record<string, Promise<Blob>>) {} }
+    const navigator = {clipboard: {write: ([item]: Item[]) => {
+      expect(active).toBe(true);
+      expect(item?.data['image/png']).toBeInstanceOf(Promise);
+      return Promise.reject(new Error('clipboard denied'));
+    }}};
+    const postTo = runInNewContext(fnSource('postTo') + '\npostTo', {
+      INTENT: {linkedin: INTENTS[1]}, post: () => visible, storyBlob: () => Promise.resolve(png),
+      navigator, window: {ClipboardItem: Item}, ClipboardItem: Item,
+      magic: () => ({copied: () => signals.push('copied'), saved: () => { signals.push('saved'); fallback(); }, failed: () => { signals.push('failed'); fallback(); }}),
+      openTab: (url: string) => { expect(active).toBe(true); opened.push(url); },
+      fileName: () => 'story.png', saveBlob: (blob: Blob) => { expect(blob).toBe(png); signals.push('download'); },
+    }) as (platform: string) => void;
+    postTo('linkedin');
+    active = false;
+    expect([...new URL(opened[0]!).searchParams]).toEqual([['shareActive', 'true'], ['text', visible]]);
+    await done;
+    expect(signals).toEqual(hasBlob ? ['download', 'saved'] : ['failed']);
+    expect(fnSource('openShare')).toContain('if (canShareFiles)');
+  });
+
+  it('reports copy failure when clipboard access throws and the fallback returns false', () => {
+    const notices: string[] = [];
+    const node = {style: {}, select() {}, remove() {}};
+    const copyPost = runInNewContext(fnSource('copyPost') + '\ncopyPost', {
+      post: () => 'visible text', navigator: {get clipboard() { throw new Error('unavailable'); }}, el: () => node,
+      document: {execCommand: () => false, body: {appendChild() {}}}, toast: (notice: string) => notices.push(notice),
+    }) as () => void;
+    copyPost();
+    expect(notices).toEqual(['copy failed']);
+  });
+
+  it('performance: nothing re-renders a large layer every frame (no backdrop-filter, blend modes or paint-bound animations)', () => {
+    const css = PAGE_CSS;
+    expect(css).not.toMatch(/backdrop-filter/);
+    expect(css).not.toMatch(/mix-blend-mode/);
+    expect(css).not.toMatch(/@property/);
+    const keyframes: string[] = [];
+    for (let i = css.indexOf('@keyframes'); i >= 0; i = css.indexOf('@keyframes', i + 1)) {
+      let depth = 0, j = css.indexOf('{', i);
+      for (; j < css.length; j++) { if (css[j] === '{') depth++; else if (css[j] === '}' && --depth === 0) break; }
+      keyframes.push(css.slice(i, j + 1));
+    }
+    expect(keyframes.length).toBeGreaterThan(5);
+    for (const k of keyframes) expect(k, k.slice(0, 40)).not.toMatch(/filter|box-shadow|background-position|stroke-width|mask-position|--[\w-]+\s*:/);
+    expect(CLIENT).not.toMatch(/filter:\s*'blur/); // no Web Animations blur either
+  });
+
+  it('the subagents slide: a phyllotaxis field, one dot per subagent up to 1,000, drawn once then turned on the compositor', () => {
+    const g = fnSource('galaxy');
+    expect(g).toContain('CAP = 1000');
+    expect(g).toContain('2.399963229728653'); // the golden angle
+    expect(g).toContain("'each dot = ' + per + ' subagents'");
+    expect(g).toContain("V.spin.animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }]");
+    expect(g).toContain('if (el >= BLOOM) { finish(); return false; }'); // the per-frame loop ends after the bloom
+    expect(CLIENT).not.toContain('function team(');
   });
 });

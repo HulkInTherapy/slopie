@@ -26,7 +26,11 @@ export type Harness =
   | 'opencode'
   | 'copilot'
   /** Antigravity: read-only metadata (records + audit), no L0 adapter (prompts are encrypted). */
-  | 'antigravity';
+  | 'antigravity'
+  /** Grok sources support audit and records without a setup or L0 adapter. */
+  | 'grok'
+  | 'grok-cli'
+  | 't3code';
 
 /** Every harness potsherd knows about, in the order `doctor` reports them. */
 export const HARNESSES: readonly Harness[] = [

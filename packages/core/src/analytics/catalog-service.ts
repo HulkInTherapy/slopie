@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {DerivedCache,type DerivedCacheBinding} from './derived-cache.js';
-import {bundledModelCatalog,validateModelCatalog,type ModelCatalog,type CatalogEntry} from './model-catalog.js';
+import {bundledModelCatalog,withXaiPricing,validateModelCatalog,type ModelCatalog,type CatalogEntry} from './model-catalog.js';
 const SOURCE='https://models.dev/api.json?type=all';
 const binding:DerivedCacheBinding={sourceId:'models-dev-public-catalog',sourceIdentity:SOURCE,contentHash:'validated-public-catalog-v1',currentness:'public-last-valid-v1',privacyPolicy:'public-no-userdata',forgetEpoch:'not-applicable',normalizationVersion:'models-dev-reduced-v1'};
 const object=(v:unknown):v is Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v);
@@ -13,7 +13,7 @@ export function reducePublicCatalog(raw:unknown,retrievedAt=new Date().toISOStri
    models.push(entry);if(models.length>20000)throw new Error('catalog_entries_limit');}}
  const result:ModelCatalog={basis:{source:SOURCE,retrievedAt,sha256:createHash('sha256').update(JSON.stringify(models)).digest('hex')},models};if(!models.length||!validateModelCatalog(result))throw new Error('catalog_validation_failed');return result;
 }
-export function cachedPublicCatalog(cache:DerivedCache|null):ModelCatalog{return cache?.read('public-catalog',binding,validateModelCatalog)??bundledModelCatalog;}
+export function cachedPublicCatalog(cache:DerivedCache|null):ModelCatalog{const saved=cache?.read('public-catalog',binding,validateModelCatalog);return saved?withXaiPricing(saved):bundledModelCatalog;}
 /** Saves only for future reports; an active report retains its chosen price basis. */
 export async function refreshPublicCatalog(cache:DerivedCache|null,current:ModelCatalog,signal:AbortSignal,transport=globalThis.fetch):Promise<boolean>{
  if(!cache||Date.now()-Date.parse(current.basis.retrievedAt)<86400000||signal.aborted)return false;

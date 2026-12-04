@@ -1,6 +1,6 @@
 # Slopie
 
-**Your 2026, Wrapped, for coding agents.** One command reads the session history that Claude Code, Codex, Cursor and pi already keep on your disk, plays a short trailer in your terminal, and opens your year as a page in your browser.
+**Your 2026, Wrapped, for coding agents.** One command reads the session history that Claude Code, Codex, T3 Code, Grok Build, Cursor and other agents already keep on your disk, plays a short trailer in your terminal, and opens your year as a page in your browser.
 
 ```sh
 npx slopie
@@ -24,16 +24,16 @@ A 15-second trailer in the terminal (tokens, your bill at API prices, your verdi
 - **Top models.** The five models that did the most work, numbered like a top-songs list, and how much longer your prompts got from January to December.
 - **Manners and talk.** F-bombs per thank-you, the model you swear at and the one you're sweetest to, your catchphrase, what you call your agent, how often you typed "continue".
 - **The priciest sentence.** One prompt, its cost and how many times your median it was. The sentence itself stays hidden unless you reveal it.
-- **Projects and your team.** Where your year went, the one that got away, and every subagent you launched as a tiny slopie flying into orbit.
+- **Projects and your team.** Where your year went, the one that got away, and the subagents you launched as dots in a sunflower, grouped by month.
 - **Your personality.** One of eight, dealt as a card: the boss, the night owl, the hothead, the sweetheart, the architect, the speedrunner, the collector or the machine, with a rarity (common to epic) from how far past a typical year you are. Three legendary ones (the overlord, the vampire, the volcano) take rare combinations. Each has its emblem, a one-liner that quotes one of your own numbers, four traits and a four-letter code (night or day, salty or polite, boss or hands-on, long or quick prompts).
 
 <img alt="Four Wrapped slides on a phone: tokens and the tier ladder, the year calendar, manners, the personality card" src="https://raw.githubusercontent.com/HulkInTherapy/slopie/main/docs/images/wrapped-phone.jpg" width="100%">
 
-**Share it.** Save a 1080×1920 story image or a 1600×900 wide image (light or dark, following the page), or copy a pre-written post. Project names and prompt text never go on an image.
+**Share it.** Save a 1080×1920 story image or a 1600×900 wide image (light or dark, following the page), copy a pre-written post, or open an X or LinkedIn composer with the post filled in. Slopie copies the story image for you to paste and falls back to a download if clipboard access fails. Project names and prompt text stay off the share images and post.
 
 <img alt="The 1080×1920 share card: the 2026 hero, the personality emblem and name, the tier, rarity and code, tokens, the bill, three facts and a mini calendar" src="https://raw.githubusercontent.com/HulkInTherapy/slopie/main/docs/images/wrapped-story.jpg" width="300">
 
-Keys: `←`/`→` move, `space` pauses (or hold). On a phone, tap either side or swipe.
+`←`/`→` move and `space` pauses. On a phone, tap either side or swipe, or press and hold to pause. The sound button controls the procedural soundtrack, which starts after you begin the story.
 
 | | |
 |---|---|
@@ -42,19 +42,20 @@ Keys: `←`/`→` move, `space` pauses (or hold). On a phone, tap either side or
 | `slopie wrapped --no-open` | write the page without opening a browser |
 | `slopie audit --terminal` | the terminal story instead (also the fallback over SSH or with no display) |
 | `slopie audit --plain` · `--json` | text and the raw numbers, unchanged, for scripts |
-| `slopie wrapped --json` | the page's data: counts and labels only (project names with `--private`) |
+| `slopie wrapped --json` | the page's data: counts and labels, with project aliases |
 
-The year is the calendar year in your timezone. If your logs start later than January 1 (Claude Code deletes transcripts after 30 days unless `cleanupPeriodDays` is set), the page says when they start. It takes about 20 seconds the first time on a large history, then a few seconds.
+The year is the calendar year in your timezone. If your logs start later than January 1 (Claude Code deletes transcripts after 30 days unless `cleanupPeriodDays` is set), the page says when they start. The first run scans your history. Later runs reuse cached transcript summaries.
 
 ## Private by default
 
-Everything runs on your machine. The page is one file, `~/.slopie/wrapped/2026/index.html` (mode 0600), with its fonts embedded and a Content Security Policy that allows no network access at all, so it cannot load or send anything. Your name comes from `git config user.name` and you can edit it on the page.
+Everything runs on your machine. The page is one file, `~/.slopie/wrapped/2026/index.html` (mode 0600), with its fonts embedded and a Content Security Policy that allows no network access at all, so the page loads without network access. The share buttons open an external composer with the displayed post text when clicked. Your name comes from `git config user.name` and you can edit it on the page.
 
 The audit makes no network requests unless you pass `--online`, which lets a free hosted model (OpenCode Zen / TypeSafe Jev) polish the terminal story's wording. Even then it sends only aggregates and a few filtered short quotes, never your prompts, and you see a notice before each request.
 
 ## How the numbers are made
 
-- **Supported agents:** Claude Code, Codex (including compressed `.jsonl.zst` sessions and archives), Claude Desktop agent sessions, pi, OpenCode, Cursor/Gemini/Copilot prompts, and Antigravity (chats, days, titles, agent messages and plans; its prompts are encrypted by Antigravity, so they are not read).
+- **Supported agents:** Claude Code, Codex (including compressed `.jsonl.zst` sessions and archives), Claude Desktop agent sessions, pi, OpenCode, Grok Build, Superagent Grok CLI, Cursor/Gemini/Copilot prompts, and Antigravity (chats, days, titles, agent messages and plans; its prompts are encrypted by Antigravity, so they are not read).
+- **T3 Code:** Wrapped and audit credit the app and list its models by provider. Sync adds T3 thread titles, model options and delegation links to searchable records. Slopie prefers native transcripts, including configured Claude and Codex homes, and uses local T3 messages and recorded usage for sessions without readable native history.
 - **Each session counts once.** Copies, forks, resumes and archives of a session are deduplicated per session lineage, and divergent tails are merged. Codex sessions imported from Claude Code and `codex exec` automation runs aren't counted as chats.
 - **Spend has three parts, never added together:**
   - *measured*, from recorded token usage;
@@ -80,7 +81,7 @@ slopie sync        # every session -> ~/.slopie/records (about a minute the firs
 slopie setup       # give Claude Code, Codex and pi the one slopie skill
 ```
 
-- **Records.** `~/.slopie/records/<harness>/<project>/<date>_<session>.txt` holds one file per session: Claude Code (including Desktop agent sessions), Codex (including `.jsonl.zst` and archived sessions) and pi. Every line carries its turn tag and time (`t12 USER 2026-08-20 20:26 | …`). Tool output is shortened, with a pointer to the raw line. Subagents are named after their parent. Sessions the harness deleted keep their record, and prompts that survive only in `history.jsonl` get a prompt-only record. `INDEX.tsv` has one line per session. Records sync on `slopie sync`, in the background of `slopie` / `slopie audit`, and from the session-start hook.
+- **Records.** `~/.slopie/records/<harness>/<project>/<date>_<session>.txt` holds one file per session: Claude Code (including Desktop agent sessions), Codex (including `.jsonl.zst` and archived sessions), pi, Antigravity, Grok Build, Superagent Grok CLI and T3 Code. Every line carries its turn tag and time (`t12 USER 2026-08-20 20:26 | …`). Tool output is shortened, with a pointer to the raw line. Subagents are named after their parent. Sessions the harness deleted keep their record, and prompts that survive only in `history.jsonl` get a prompt-only record. `INDEX.tsv` has one line per session. Records sync on `slopie sync`, in the background of `slopie` / `slopie audit`, and from the session-start hook.
 - **One skill, `slopie`.** Every integration installs exactly one: a Claude Code skill, a block in Codex's `AGENTS.md`, a pi skill (plus a small extension). Its body teaches the record format, how to answer, and how to search. `slopie setup --note` prints it for any other agent. After a resume or compaction, the session-start hook prints this session's record path and the exact command to read its end.
 - **One command, `slopie search`.** A fast lookup over the same records, backed by a local SQLite full-text index built by `sync`. Every reply ends with the exact next command.
   ```sh

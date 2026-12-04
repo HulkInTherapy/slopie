@@ -47,7 +47,9 @@ export interface RecTurn {
 }
 
 export interface RecSession {
-  harness: Session['harness'] | 'antigravity';
+  harness: Session['harness'] | 'antigravity' | 't3code';
+  client?: 'T3 Code';
+  modelOptions?: (import('../sources/t3code.js').T3ModelOptions & {provider: string; model: string})[];
   id: string;
   project: string | null;
   title: string | null;
@@ -120,6 +122,8 @@ export function render(s: RecSession, h: Header): string {
   out.push(`## session ${s.harness}:${s.id}`);
   out.push(`## project: ${s.project || '?'}`);
   out.push(`## title: ${s.title || ''}`);
+  if (s.client) out.push(`## client: ${s.client}`);
+  if (s.modelOptions?.length) out.push(`## model options: ${JSON.stringify(s.modelOptions)}`);
   out.push(`## time: ${s.start || '?'} -> ${s.end || '?'}   turns: ${s.turns.length}`);
   out.push(`## parent: ${s.parent ? relation(s.parentKind, s.parent) : 'none'}`);
   out.push(`## children: ${kids || 'none'}`);

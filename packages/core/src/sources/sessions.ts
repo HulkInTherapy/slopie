@@ -13,10 +13,12 @@
  *   - Fields are capped at parse time (bounded memory); the original length is kept beside them.
  */
 import path from 'node:path';
+import {readGrokBuild, readGrokCli} from './grok.js';
 import {forEachRecord, headOf} from './lines.js';
 import {cpLen, cpSlice, pyDumps, pyStr, pyStrip} from './text.js';
 
-export type Harness = 'claude' | 'codex' | 'pi';
+export const TRANSCRIPT_HARNESSES = ['claude', 'codex', 'pi', 'grok', 'grok-cli'] as const;
+export type Harness = typeof TRANSCRIPT_HARNESSES[number];
 export type Role = 'USER' | 'ASSISTANT' | 'TOOL' | 'SYSTEM';
 
 export interface Turn {
@@ -45,6 +47,7 @@ export interface Session {
   parentKind: string | null;
   sources: string[];
   turns: Turn[];
+  excluded?: boolean;
 }
 
 export interface ReadLimits {
@@ -460,8 +463,25 @@ export function sniff(file: string): Harness | 'unknown' {
 }
 
 /** Reads one native file as a normalised session (null when it holds none). */
-export function readSession(file: string, harness: Harness, subParent: string | null, lim: ReadLimits = {}): Session | null {
+export function readSession(file: string, harness: Harness, subParent: string | null, lim: ReadLimits = {}, sessionId?: string): Session | null {
   if (harness === 'claude') return parseClaude(file, subParent, lim);
   if (harness === 'codex') return parseCodex(file, lim);
-  return shrink(parsePi(file), lim);
+  if (harness === 'grok') {
+    const session = readGrokBuild(file, subParent, true, lim.text);
+    if (!session) return null;
+    const hasInherited = session.turns.some(t => t.inherited);
+    session.turns = session.turns.filter(t => !t.inherited);
+    if (hasInherited && session.parentKind === 'fork') {
+      // Grok copies the parent's summary and generated title into the fork, too.
+      session.title = session.turns.find(t => t.role === 'USER')?.text.slice(0, 200) ?? session.title;
+    }
+    return shrink(session, lim);
+  }
+  if (harness === 'grok-cli' && sessionId) {
+    let session: Session | null = null;
+    readGrokCli(file, s => { if (!s.excluded) session = shrink(s, lim); }, {sessionId});
+    return session;
+  }
+  if (harness === 'pi') return shrink(parsePi(file), lim);
+  return null;
 }

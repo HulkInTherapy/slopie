@@ -54,12 +54,12 @@ describe('story in the audit pipeline', () => {
     const {dirs, options, write} = home();
     const file = path.join(dirs.claude, 'projects', 'p', 's1.jsonl');
     const first = 'Check the Synthetic Widget';
-    const last = 'Ship the final Synthetic Widget';
+    const last = 'Ship the final Synthetic Widget, Codex';
     const genuine = [user('first', first, 20), user('last', last, 21)];
     write(file, genuine);
     const baseline = (await run(options)).launch!.story!;
 
-    const body = ' thank you, fuck, repeat this phrase over and over';
+    const body = ' thank you, fuck, repeat this phrase over and over\nHey boss, test the widget';
     const relays = [
       'Delegated task node:delegated-task:command%3Asynthetic (test) [completed]:' + body,
       '[T3 Code: the agent in T3 thread "11111111-2222-4333-8444-555555555555" sent this message, not the user.]\n' + body,
@@ -79,12 +79,20 @@ describe('story in the audit pipeline', () => {
       ...relays.map((text, i) => user(`after-${i}`, text, 30 + i)),
     ]);
     write(path.join(dirs.claude, 'history.jsonl'), relays.map((display, i) => ({display, timestamp: at(50 + i), sessionId: 'history-only'})));
+    for (const [name, source] of [['child', {subagent: {thread_spawn: {parent_thread_id: 'synthetic-parent'}}}], ['exec', 'exec']] as const) {
+      write(path.join(dirs.codex, 'sessions', `rollout-synthetic-${name}.jsonl`), [
+        {timestamp: at(0), type: 'session_meta', payload: {id: `synthetic-${name}`, cwd: '/work/synthetic-app', source}},
+        ...[1, 2, 3].map(i => ({timestamp: at(i), type: 'event_msg', payload: {type: 'item_completed',
+          item: {type: 'UserMessage', id: `${name}-${i}`, content: [{type: 'input_text', text: 'Hey boss, check the widget'}]}}})),
+      ]);
+    }
     const snapshot = await run({...options, derivedCacheDir: path.join(dirs.cache, 'relays')});
     const story = snapshot.launch!.story!;
     expect(snapshot.metrics.humanPrompts.value).toBe(2);
     expect(story.totals).toMatchObject({prompts: 2, words: baseline.totals.words});
     expect(story.swearTimeline).toEqual(baseline.swearTimeline);
     expect(story.highlights.catchphrase).toEqual(baseline.highlights.catchphrase);
+    expect(story.highlights.petName).toEqual({term: 'codex', kind: 'name', count: 1, share: 50, others: []});
     expect(story.highlights.firstPrompt).toMatchObject({at: at(20), quote: first});
     expect(story.highlights.latestPrompt).toMatchObject({at: at(21), quote: last});
   });

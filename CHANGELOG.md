@@ -2,6 +2,13 @@
 
 Public releases use package versions. Internal development phase numbers are planning milestones, not product versions. This public release consolidates a development snapshot; the original private development branches are preserved separately.
 
+## 1.9.12 (2026-12-05)
+
+- T3 Code activity now appears by provider and model in Wrapped and audit. Sync and search include T3 titles, model options and delegation links, with native transcripts preferred and T3 projections used as a fallback.
+- Wrapped, audit, sync and search now read Grok Build and Superagent Grok CLI history locally. Grok Build contributes its recorded prompts, tools, model usage and subagent links. Superagent contributes its saved conversations and session usage.
+- Added xAI reference prices, including cached input and long-context rates where published.
+- Wrapped adds an interactive mascot, a procedural soundtrack, a nickname slide using a fixed vocabulary, and a month-by-month subagent galaxy. Redesigned share cards can be saved or pasted into X and LinkedIn composers. The terminal trailer's live token and cost counter no longer counts resumed, forked or replayed sessions twice, and ends on the same totals as the page.
+
 ## 1.9.11 (2026-12-04)
 
 ### Wrapped v3: frost

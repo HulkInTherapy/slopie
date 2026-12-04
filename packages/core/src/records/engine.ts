@@ -77,7 +77,7 @@ export interface FindResult {
 }
 
 interface S {
-  key: string; harness: string; id: string; project: string | null; title: string | null; start: string | null; end: string | null;
+  key: string; harness: string; client?: string | null; id: string; project: string | null; title: string | null; start: string | null; end: string | null;
   n_turns: number; parent: string | null; parent_kind: string | null; children: string; archive_only: number; sources: string; best: string | null;
   rel: string; first_user: string | null; last_assistant: string | null;
 }
@@ -166,7 +166,7 @@ export class Engine {
   // ------------------------------------------------------------ helpers
   resolve(sid: string | undefined | null): {s: S | null; err: string | null} {
     let id = (sid ?? '').trim();
-    if (id.split(':').length === 2 && ['claude', 'codex', 'pi', 'antigravity'].includes(id.split(':')[0]!)) id = id.split(':')[1]!;
+    if (id.split(':').length === 2 && ['claude', 'codex', 'pi', 'antigravity', 'grok', 'grok-cli', 't3code'].includes(id.split(':')[0]!)) id = id.split(':')[1]!;
     if (!id) return {s: null, err: 'session is required'};
     let hits = [...this.sessions.values()].filter(s => s.id === id || s.key.endsWith(':' + id));
     if (!hits.length && id.length >= 6) hits = [...this.sessions.values()].filter(s => s.id.startsWith(id) || s.key.split(':').slice(1).join(':').startsWith(id));
@@ -188,7 +188,7 @@ export class Engine {
       const p = (o.project === '.' ? process.cwd() : o.project ?? '').toLowerCase().replace(/\/+$/, '');
       for (const s of this.sessions.values()) {
         if (p && !projectMatches(s.project, p)) continue;
-        if (o.harness && s.harness !== o.harness) continue;
+        if (o.harness && s.harness !== o.harness && !(o.harness === 't3code' && s.client === 'T3 Code')) continue;
         if (!inc && s.parent_kind === 'subagent') continue;
         keys.add(s.key);
       }
@@ -244,7 +244,7 @@ export class Engine {
       par = ` · ${relation(s.parent_kind, s.parent)}${pt}` + (s.parent_kind === 'subagent' ? ' (the user worked in the parent thread)' : s.parent_kind === 'delegated' ? ' (that thread dispatched and tracked this task)' : '');
     }
     const arch = s.archive_only ? ' · [deleted from harness; recovered from archive]' : '';
-    return `${s.harness} ${s.id} · ${s.project || '?'} · ${shortTs(s.start)} → ${shortTs(s.end)} · ${s.n_turns} turns · "${(s.title ?? '').trim().slice(0, 80)}"${par}${arch}`;
+    return `${s.harness} ${s.id} · ${s.project || '?'} · ${shortTs(s.start)} → ${shortTs(s.end)} · ${s.n_turns} turns · "${(s.title ?? '').trim().slice(0, 80)}"${s.client === 'T3 Code' ? ' · via T3 Code' : ''}${par}${arch}`;
   }
 
   // ------------------------------------------------------------ search
@@ -449,7 +449,7 @@ export class Engine {
           emit(parent, '');
           const c = kids[0];
           if (c && shown < k) {
-            lines.push(`    ↳ ${c.s.parent_kind === 'delegated' ? 'delegated' : 'subagent'}: ${ttl(c.s) || c.s.id} (t${c.row.n}) · ${c.s.harness} ${c.s.id} · ${c.s.n_turns} turns${tag(c)}`);
+            lines.push(`    ↳ ${c.s.parent_kind ?? 'child'}: ${ttl(c.s) || c.s.id} (t${c.row.n}) · ${c.s.harness} ${c.s.id} · ${c.s.n_turns} turns${tag(c)}`);
             emit(c, '    ');
           }
           if (kids.length > 1) lines.push(`    +${kids.length - 1} more child threads matched: ${this.call({parent: parent.s.id})}`);
@@ -725,8 +725,8 @@ export class Engine {
     let why = s.best ? 'its raw source is gone' : 'it has no raw source (prompt history only)';
     if (s.best && fs.existsSync(s.best)) {
       try {
-        const sub = s.harness === 'claude' && s.parent_kind === 'subagent' ? s.parent : null;
-        const parsed = readSession(s.best, s.harness as Harness, sub, {text: Number.MAX_SAFE_INTEGER, output: Number.MAX_SAFE_INTEGER});
+        const sub = s.parent_kind === 'subagent' ? s.parent : null;
+        const parsed = readSession(s.best, s.harness as Harness, sub, {text: Number.MAX_SAFE_INTEGER, output: Number.MAX_SAFE_INTEGER}, s.id);
         // Raw, uncapped text: grepHits scrubs every field it matches before a snippet is cut from it.
         if (parsed && parsed.turns.length >= s.n_turns) return {turns: parsed.turns, partial: null};
         why = 'its raw source no longer matches the record';

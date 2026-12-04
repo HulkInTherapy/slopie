@@ -14,6 +14,7 @@ export interface ScanJob {
   harness: NativeHarness | 'auto';
   /** A potsherd archive copy. */
   archive?: boolean;
+  grokParent?: string;
   /** Bytes, used to schedule the largest files first. */
   size: number;
   /** Time zone for story counters. */
@@ -23,7 +24,7 @@ export interface ScanJob {
 }
 
 /** Facts as they leave a reader: story fields kept, prompt text dropped. */
-export const readFacts = (job: ScanJob): SourceFacts => stripText(extractFile(job.file, job.harness, {timezone: job.timezone, ...(job.archive ? {archive: true} : {}), ...(job.checks?.length ? {checks: job.checks} : {})}));
+export const readFacts = (job: ScanJob): SourceFacts => stripText(extractFile(job.file, job.harness, {timezone: job.timezone, grokParent: job.grokParent, ...(job.archive ? {archive: true} : {}), ...(job.checks?.length ? {checks: job.checks} : {})}));
 
 export type ScanResult = {job: ScanJob; facts: SourceFacts} | {job: ScanJob; error: string};
 

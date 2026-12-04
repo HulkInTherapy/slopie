@@ -8,6 +8,7 @@
  */
 
 import {highEntropyRule} from '../redact-rules.js';
+import type {PetNameKind} from './story-contracts.js';
 
 export const STORY_FEATURES_VERSION = 1;
 
@@ -133,20 +134,60 @@ export function ticsIn(low: string): number[] {
   return [...found].sort((a, b) => a - b);
 }
 
-export const ADDRESS = ['dude', 'bro', 'buddy', 'babe', 'baby', 'my friend', 'man', 'mate', 'boss', 'sir', 'brother', 'bhai', 'yaar', 'chief', 'champ', 'my guy', 'darling', 'love'] as const;
-const ADDRESS_GATE = new RegExp('\\b(' + ADDRESS.map(esc).join('|') + ')\\b', 'g');
+const AGENT_NAMES = ['claude', 'codex', 'gpt', 'chatgpt', 'opus', 'sonnet', 'haiku', 'fable', 'gemini', 'grok', 'cursor', 'pi', 'copilot'] as const;
+const PET_NAMES = ['bro', 'buddy', 'dude', 'man', 'mate', 'boss', 'chief', 'king', 'homie', 'sir', 'fam', 'my guy', 'my friend', 'friend',
+  'babe', 'baby', 'love', 'darling', 'bestie', 'bae', 'legend', 'champ', 'brother', 'bruh', 'chat'] as const;
+const ADDRESS_INSULTS = ['idiot', 'dumbass', 'stupid', 'moron', 'clown', 'bozo', 'asshole', 'jerk', 'dumb', 'bastard'] as const;
+export const ADDRESS = [...AGENT_NAMES, ...PET_NAMES, ...ADDRESS_INSULTS] as const;
+const ADDRESS_GATE = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}_'@.-])(${ADDRESS.join('|')})(?![\\p{L}\\p{M}\\p{N}_'@-]|\\.[\\p{L}\\p{N}])`, 'gu');
 const ADDRESS_INDEX = new Map<string, number>(ADDRESS.map((a, i) => [a, i]));
-const VOCATIVE_BEFORE = /(?:^|[,.!?]\s*|\b(?:hey|yo|ok|okay|thanks|no|come on)\s+)$/;
-/** Indices of ADDRESS terms used vocatively: at a clause start or end, after hey/yo/ok/thanks, or before punctuation. */
-export function addressIn(low: string): number[] {
+const ADDRESS_INSULT_SET = new Set<string>(ADDRESS_INSULTS);
+const ADDRESS_PREFIX = /(?:^|[.!?,]\s*)(?:hey|yo|ok|okay|thanks|thank you|ty|come on)[, \t]+$/;
+const ADDRESS_START = /(?:^|[.!?]\s+)$/;
+const ADDRESS_SUFFIX = /^\s+(?:please|pls|you)\b/;
+const ADDRESS_END = /^\s*[.!?…]*\s*$/;
+const ADDRESS_QUOTED = /"(?:\\.|[^"\\])*"|“[^”]*”|‘[^’]*’|(?<![\p{L}\p{N}])'(?:\\.|[^'\\\n])*'/gu;
+const ADDRESS_MARKUP = /<(pre|code|blockquote|paste|pasted_text)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi;
+const ADDRESS_INLINE = /`+[^`\n]*`+|!?\[[^\]\n]*\](?:\([^\n)]*\)|\[[^\]\n]*\])|\[Pasted text #\d+[^\]]*\]/gi;
+const ADDRESS_PATH = /[^\s"'<>()[\]{},;]*[/\\][^\s"'<>()[\]{},;]*/g;
+
+export function addressLabel(index: number): {term: string; kind: PetNameKind} | null {
+  const term = ADDRESS[index];
+  if (!term) return null;
+  if (ADDRESS_INSULT_SET.has(term)) return {term: maskLine(term, true), kind: 'insult'};
+  return {term, kind: index < AGENT_NAMES.length ? 'name' : 'pet'};
+}
+
+function addressLines(text: string): string[] {
+  const lines: string[] = [];
+  let fence = '';
+  for (const raw of text.replace(ADDRESS_MARKUP, '\uFFFC').split(LINE_BREAK)) {
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(raw);
+    if (fence) {
+      if (marker?.[1]?.startsWith(fence) && !marker[2]!.trim()) fence = '';
+      continue;
+    }
+    if (marker) { fence = marker[1]!; continue; }
+    if (/^(?: {4}|\t|\s*>)/.test(raw)) continue;
+    if (/^\s*(?:pasted text|quoted text|forwarded message)\s*:/i.test(raw)) break;
+    lines.push(raw);
+  }
+  return lines.join('\n').replace(ADDRESS_QUOTED, '\uFFFC').split('\n');
+}
+
+/** One hit per allowlisted term per prompt. Ignore marked quotes, code, paths and pasted material. */
+export function addressIn(text: string): number[] {
   const found = new Set<number>();
-  ADDRESS_GATE.lastIndex = 0;
-  let m: RegExpExecArray | null;
-  while ((m = ADDRESS_GATE.exec(low)) !== null) {
-    const i = ADDRESS_INDEX.get(m[1]!)!;
-    if (found.has(i)) continue;
-    const end = m.index + m[0].length;
-    if (VOCATIVE_BEFORE.test(low.slice(Math.max(0, m.index - 12), m.index)) || /^\s*[,.!?]/.test(low.slice(end, end + 8)) || end === low.length) found.add(i);
+  for (const raw of addressLines(text)) {
+    const line = raw.trim().toLowerCase().replace(ADDRESS_INLINE, '\uFFFC').replace(ADDRESS_PATH, '\uFFFC');
+    for (const m of line.matchAll(ADDRESS_GATE)) {
+      const i = ADDRESS_INDEX.get(m[1]!)!;
+      const before = line.slice(0, m.index), after = line.slice(m.index + m[0].length);
+      const afterComma = /,\s*$/.test(before);
+      const atStart = ADDRESS_START.test(before);
+      if (ADDRESS_PREFIX.test(before) || (atStart && /^\s*,/.test(after))
+        || ((atStart || afterComma) && ADDRESS_SUFFIX.test(after)) || (afterComma && ADDRESS_END.test(after))) found.add(i);
+    }
   }
   return [...found].sort((a, b) => a - b);
 }
@@ -230,7 +271,7 @@ export function featurize(input: FeaturizeInput): PromptFeatures {
   }
   const tc = ticsIn(rawLow);
   if (tc.length) f.tc = tc;
-  const ad = addressIn(rawLow);
+  const ad = !input.typed && pasteSuspect ? [] : addressIn(raw);
   if (ad.length) f.ad = ad;
   return f;
 }
@@ -357,8 +398,11 @@ export function excerptOf(text: string): {quote: string | null; withheld: boolea
 }
 
 /** Masks swears in a short typed line for display (no other filtering). */
-export function maskLine(text: string): string {
-  return text.replace(/[A-Za-z']+/g, w => { const l = w.toLowerCase(); return isSwearWord(l) || isSlur(l) ? mask(w) : w; });
+export function maskLine(text: string, includeAddressInsults = false): string {
+  return text.replace(/[A-Za-z']+/g, w => {
+    const l = w.toLowerCase();
+    return isSwearWord(l) || isSlur(l) || (includeAddressInsults && ADDRESS_INSULT_SET.has(l)) ? mask(w) : w;
+  });
 }
 
 /* ------------------------------------------------------- side tables --- */

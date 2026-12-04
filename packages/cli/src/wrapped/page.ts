@@ -9,6 +9,7 @@
 import CSS from './page.css?raw';
 import {CLIENT} from './client.js';
 import {ASSETS} from './assets.js';
+import {MASCOT_HERO, RIG_DEFS, RIG_PARTS} from './rig.js';
 import {COPY} from './copy.js';
 import {BRICOLAGE_WOFF2, DEPARTURE_WOFF2, DOTO_WOFF2, GEIST_WOFF2} from './fonts.js';
 import {postText, type WrappedData} from './model.js';
@@ -30,27 +31,23 @@ const fontFace = (family: string, b64: string, weight = '100 900', extra = '') =
 /** The illustrations a page carries: what its slides use, and only the user's own personality emblem. */
 export function assetKeysFor(data: WrappedData): string[] {
   const keys = new Set(['grain-tile', 'hero-2026-light', 'hero-2026-dark', 'scene-dawn', 'scene-sky', 'scene-snowfield', 'scene-noon',
-    'mascot-base', 'mascot-peek', 'mascot-wave', 'mascot-dizzy', 'mascot-mini', `emblem-${data.personality.id.replace(/_/g, '-')}`]);
-  if (data.first) keys.add('mascot-note');
-  if (data.bill) keys.add('mascot-shocked');
+    `emblem-${data.personality.id.replace(/_/g, '-')}`]);
   if (data.clock?.persona === 'night owl') keys.add('scene-night');
-  if (data.manners) keys.add(data.manners.thanks > data.manners.fbombs ? 'mascot-love' : 'mascot-ears');
-  if (data.lengths) keys.add('mascot-reading');
   if (data.priciest) keys.add('scene-spotlight');
-  if (data.last) { keys.add('scene-night-snow'); keys.add('mascot-goodbye'); }
+  if (data.last) keys.add('scene-night-snow');
   if (data.personality.scene === 'night') keys.add('scene-night');
-  keys.add('scene-night-snow'); // the dark share image
   return [...keys].filter(k => ASSETS[k]);
 }
 
 export function renderWrappedPage(data: WrappedData): string {
   const assets: Record<string, string> = {};
   for (const k of assetKeysFor(data)) { const a = ASSETS[k]!; assets[k] = `data:image/${a.type};base64,${a.b64}`; }
+  assets['mascot-hero'] = `data:image/webp;base64,${MASCOT_HERO}`; // the rig as a raster, for canvases
   const payload = {...data, assets,
     post: {plain: postText(data, null), withMultiple: postText(data, 999).replace('999×', '{x}×')},
     // the few lines the page itself decides (it knows the local time; the model does not)
     eggs: {lateNight: COPY.hello.lateNight, go: COPY.hello.go, dizzy: COPY.eggs.dizzy, singularity: COPY.tokens.unlocked, bossLine: COPY.tokens.tier['boss'],
-      share: {story: COPY.share.story, wide: COPY.share.wide, post: COPY.share.post, replay: COPY.share.replay}}};
+      share: {story: COPY.share.story, wide: COPY.share.wide, post: COPY.share.post, replay: COPY.share.replay, x: COPY.share.x, linkedin: COPY.share.linkedin, native: COPY.share.native}}};
   const title = `${data.label === 'all time' ? 'your agents' : `your ${data.label}`}, wrapped · slopie`;
   return `<!doctype html>
 <html lang="en">
@@ -65,6 +62,8 @@ export function renderWrappedPage(data: WrappedData): string {
 ${CSS}</style>
 </head>
 <body>
+<svg id="rig-defs" width="0" height="0" aria-hidden="true" focusable="false"><defs>${RIG_DEFS}</defs></svg>
+<template id="rig"><svg viewBox="0 0 256 256" class="rig">${RIG_PARTS}</svg></template>
 <div id="backdrop" aria-hidden="true"></div>
 <div id="card">
 <div id="scene" aria-hidden="true"></div>

@@ -11,9 +11,9 @@
  */
 import os from 'node:os';
 import path from 'node:path';
-import type {StoryCard, StoryCardKind, StoryChart, StorySection} from './story-contracts.js';
+import type {StoryCard, StoryCardKind, StoryChart, StoryHighlights, StorySection} from './story-contracts.js';
 import type {StoryRow, StoryTable} from './story-table.js';
-import {ADDRESS, FLAG, TICS, TIC_PRIOR, has, isFWord, isSwearWord, maskLine} from './story-lexicon.js';
+import {addressLabel, FLAG, TICS, TIC_PRIOR, has, isFWord, isSwearWord, maskLine} from './story-lexicon.js';
 import {HOUR_NAME, dayName, daysBetween, isoWeek, monthName} from './story-time.js';
 import {typoPairs, type WordSet} from './story-typos.js';
 import {modelLabel} from './model-names.js';
@@ -35,6 +35,7 @@ export interface Draft {
   numbers: Record<string, number | string | boolean | null>;
   chart: StoryChart;
   quote?: string | null;
+  petName?: NonNullable<StoryHighlights['petName']>;
   confidence: number;
   surprise: number;
   public: {headline: string; support: string} | null;
@@ -401,23 +402,29 @@ function fuse(c: DetectorContext): Draft | null {
 }
 
 function petNames(c: DetectorContext): Draft | null {
-  const cnt = new Map<number, number>();
-  for (const r of c.rows) for (const k of r.f.ad ?? []) cnt.set(k, (cnt.get(k) ?? 0) + 1);
-  const ranked = [...cnt].sort((a, b) => b[1] - a[1] || a[0] - b[0]);
-  if (!ranked.length || ranked[0]![1] < 8) return null;
-  const [a, n] = ranked[0]!;
-  const rest = ranked.slice(1, 4).filter(([, v]) => v >= 3);
-  const support = rest.length ? `Also: ${rest.map(([k, v]) => `“${ADDRESS[k]}” ×${v}`).join(', ')}.` : 'It has never called you anything back.';
+  const {counts, prompts} = c.table.addresses ?? {counts: counter(c.rows.flatMap(r => r.f.ad ?? [])), prompts: c.rows.length};
+  const ranked = [...counts].sort((a, b) => b[1] - a[1] || a[0] - b[0]).flatMap(([index, count]) => {
+    const label = addressLabel(index);
+    return label && count > 0 ? [{...label, count}] : [];
+  });
+  const top = ranked.find(r => r.count >= 3) ?? ranked.find(r => r.kind === 'name');
+  if (!top) return null;
+  const others = ranked.filter(r => r !== top).slice(0, 3).map(({term, count}) => ({term, count}));
+  const {term, count} = top;
+  const share = pct(count, prompts);
+  const headline = `You call your coding agent “${term}”. ${count} ${count === 1 ? 'time' : 'times'}, so far.`;
+  const support = others.length ? `Also: ${others.map(other => `“${other.term}” ×${other.count}`).join(', ')}.` : 'It has never called you anything back.';
+  const displayed = [top, ...ranked.filter(r => r !== top)].slice(0, 8);
   return {
     id: 'pet_names', kind: 'language', section: 'talk', wow: 70,
-    headline: `You call your coding agent “${ADDRESS[a]}”. ${n} times, so far.`, support,
-    numbers: Object.fromEntries(ranked.slice(0, 8).map(([k, v]) => [ADDRESS[k]!, v])),
-    chart: {type: 'words', series: [{name: 'uses', points: ranked.slice(0, 8).map(([k, v]) => ({x: ADDRESS[k]!, y: v}))}], unit: 'count'},
-    confidence: clears(n, 8), surprise: 1 + n / 8, public: {headline: `You call your coding agent “${ADDRESS[a]}”. ${n} times, so far.`, support},
+    headline, support, petName: {...top, share, others},
+    numbers: Object.fromEntries(displayed.map(r => [r.term, r.count])),
+    chart: {type: 'words', series: [{name: 'uses', points: displayed.map(r => ({x: r.term, y: r.count}))}], unit: 'count'},
+    confidence: clears(count, 3), surprise: 1 + count / 3, public: {headline, support},
   };
 }
 
-export const family = (h: string) => (h.startsWith('claude') ? 'Claude Code' : h === 'codex' ? 'Codex' : h === 'pi' ? 'pi' : h === 'opencode' ? 'OpenCode' : h);
+export const family = (h: string) => (h.startsWith('claude') ? 'Claude Code' : h === 'codex' ? 'Codex' : h === 'pi' ? 'pi' : h === 'opencode' ? 'OpenCode' : h === 'grok' ? 'Grok Build' : h === 'grok-cli' ? 'Grok CLI' : h);
 const defectionMemo = new WeakMap<readonly StoryRow[], ReturnType<typeof computeDefection>>();
 export function defectionOf(rows: readonly StoryRow[]): ReturnType<typeof computeDefection> {
   if (!defectionMemo.has(rows)) defectionMemo.set(rows, computeDefection(rows));
@@ -886,7 +893,7 @@ export function runDetectors(c: DetectorContext, shifted: (ts: number) => string
   DETECTORS.forEach(([id, fn], order) => {
     const t = performance.now();
     try {
-      const d = c.rows.length ? fn(c, shifted) : null;
+      const d = c.rows.length || (id === 'pet_names' && c.table.addresses?.prompts) ? fn(c, shifted) : null;
       if (d) { drafts.push({d, order}); byId.set(id, d); } else suppressed.push({id, reason: 'guard'});
     } catch {
       suppressed.push({id, reason: 'error'});

@@ -7,10 +7,10 @@
 import type {AuditProgressDetail} from '@potsherd/core';
 import {Canvas, textWidth} from '../audit-ui/gfx/canvas.js';
 import {C, fade, type Rgb} from '../audit-ui/gfx/color.js';
-import {easeOutCubic, easeOutQuart, seg} from '../audit-ui/gfx/motion.js';
+import {easeOutCubic, seg} from '../audit-ui/gfx/motion.js';
 import {CellRenderer, detectCaps} from '../audit-ui/gfx/screen.js';
 import {displayHeight, drawDisplay, fitDisplay, type DisplayOptions} from '../audit-ui/theme/display.js';
-import {shortNumber, usd} from './model.js';
+import {shortNumber, usd, wrappedBillUsd} from './model.js';
 
 export interface TrailerFacts {
   label: string;
@@ -21,6 +21,7 @@ export interface TrailerFacts {
   path: string;
   /** The browser was asked to open it. */
   opened: boolean;
+  apps?: import('@potsherd/core').AuditSnapshot['apps'];
 }
 export interface TrailerState {
   progress?: AuditProgressDetail;
@@ -38,7 +39,7 @@ const SPINNER = ['◐', '◓', '◑', '◒'];
 const ASCII_SPINNER = ['-', '\\', '|', '/'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const SOURCE_NAMES = {claude: 'claude code', codex: 'codex', pi: 'pi', opencode: 'opencode',
-  cursor: 'cursor', gemini: 'gemini', copilot: 'copilot', antigravity: 'antigravity'};
+  cursor: 'cursor', gemini: 'gemini', copilot: 'copilot', antigravity: 'antigravity', grok: 'Grok Build', 'grok-cli': 'Grok CLI', t3code: 'T3 Code'};
 const number = new Intl.NumberFormat('en-US');
 const money = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD'});
 
@@ -71,12 +72,18 @@ function displayWidthOf(text: string, o: DisplayOptions): number {
   return drawDisplay(scratch, 0, 0, text, 0, C.bg, o);
 }
 
-function scanBlock(c: Canvas, state: TrailerState, frame: number): void {
+type ScanTotals = Pick<TrailerFacts, 'tokens' | 'usd'>;
+
+function scanBlock(c: Canvas, state: TrailerState, frame: number, final?: ScanTotals): void {
   const {progress, unicode} = state;
   const harnesses = progress?.harnesses.filter(h => h.discovered && (!h.absent || h.prompts > 0)) ?? [];
-  const {tokens, usd: dollars, month, monthsRead} = progress?.wrapped ?? {tokens: 0, usd: null, month: null, monthsRead: 0};
+  const live = progress?.wrapped;
+  const {month = null, monthsRead = 0} = live ?? {};
+  const tokens = final?.tokens ?? live?.tokens ?? 0;
+  const exact = final !== undefined || progress?.stage === 'detecting' || progress?.stage === 'ready';
+  const dollars = final ? final.usd : wrappedBillUsd(live?.usd ?? 0);
   const combining = progress?.stage === 'aggregating' || progress?.stage === 'detecting' || progress?.stage === 'ready';
-  const rows = harnesses.slice(0, Math.max(0, c.h - 11));
+  const rows = [...harnesses.filter(h => h.harness === 't3code'), ...harnesses.filter(h => h.harness !== 't3code')].slice(0, Math.max(0, c.h - 11));
   const top = Math.max(3, Math.floor((c.h - (6 + rows.length)) / 2));
   const spinner = (unicode ? SPINNER : ASCII_SPINNER)[frame % 4];
   const heading = progress?.stage === 'detecting' ? 'Finding patterns' : combining ? 'Putting it together'
@@ -92,8 +99,9 @@ function scanBlock(c: Canvas, state: TrailerState, frame: number): void {
   });
 
   const line = top + 3 + rows.length;
-  const cost = dollars === null ? (unicode ? '$ —' : '$ --') : `~${money.format(dollars)}`;
-  centre(c, line, `~${number.format(tokens)} tokens   ${unicode ? '·' : '|'}   ${cost}`, C.text, true);
+  const approx = exact ? '' : '~';
+  const cost = dollars === null ? (unicode ? '$ —' : '$ --') : approx + money.format(dollars);
+  centre(c, line, `${approx}${number.format(tokens)} tokens   ${unicode ? '·' : '|'}   ${cost}`, C.text, true);
   const y = line + 2;
   const barWidth = 23;
   const x = Math.max(0, Math.floor((c.w - barWidth) / 2));
@@ -109,7 +117,7 @@ function scanBlock(c: Canvas, state: TrailerState, frame: number): void {
   if (label) centre(c, y + 1, label, C.accentHi);
 }
 
-export function trailerFrame(state: TrailerState, t: number, w: number, h: number, scanT = t): Canvas {
+export function trailerFrame(state: TrailerState, t: number, w: number, h: number, scanT = t, finalScan?: ScanTotals): Canvas {
   const c = new Canvas(w, h, C.bg);
   c.fill(0, 0, w, h, ' ', {bg: C.bg});
   const mx = w >= 80 ? 4 : 2;
@@ -122,19 +130,14 @@ export function trailerFrame(state: TrailerState, t: number, w: number, h: numbe
 
   const f = state.facts;
   if (!f) {
-    scanBlock(c, state, Math.floor(scanT / SPINNER_MS));
+    scanBlock(c, state, Math.floor(scanT / SPINNER_MS), finalScan);
     return c;
   }
-  const live = state.progress?.wrapped;
-  const countTo = (from: number, to: number, progress: number) => progress >= 1 ? to : from + (to - from) * progress;
   if (t < BEATS.bill) {
-    const k = seg(t, 200, 1500, easeOutQuart);
-    const tokens = countTo(live?.tokens ?? 0, f.tokens, k);
-    bigBlock(c, 'tokens', shortNumber(tokens), C.accentHi, alphaOf(t, 0, BEATS.bill),
-      `${Math.round(tokens).toLocaleString('en-US')} of them, cache included`);
+    bigBlock(c, 'tokens', shortNumber(f.tokens), C.accentHi, alphaOf(t, 0, BEATS.bill),
+      `${number.format(f.tokens)} of them, cache included`);
   } else if (t < BEATS.verdict && f.usd !== null) {
-    const k = seg(t, BEATS.bill + 200, 1500, easeOutQuart);
-    bigBlock(c, 'at api prices', usd(countTo(live?.usd ?? 0, f.usd, k)), C.text, alphaOf(t, BEATS.bill, BEATS.verdict), 'what your agents would have cost, list price');
+    bigBlock(c, 'at api prices', usd(Math.round(f.usd)), C.text, alphaOf(t, BEATS.bill, BEATS.verdict), 'what your agents would have cost, list price');
   } else if (t < BEATS.done) {
     const t0 = f.usd === null ? BEATS.bill : BEATS.verdict;
     const a1 = alphaOf(t, t0, BEATS.done), a2 = Math.min(seg(t, t0 + 900, 500, easeOutCubic), a1);
@@ -154,6 +157,21 @@ export function trailerFrame(state: TrailerState, t: number, w: number, h: numbe
     const top = Math.floor(h / 2) - 2;
     centre(c, top, `your ${f.label === 'all time' ? '' : f.label + ' '}Wrapped ${f.opened ? 'is open in your browser' : 'is ready'}`, fade(C.text, a), true);
     centre(c, top + 2, '→ ' + f.path, fade(C.accentHi, a));
+    const app = f.apps?.[0];
+    if (app && top + 4 < h - 3) {
+      centre(c, top + 4, `${app.name} · ${number.format(app.sessions)} sessions`, fade(C.text2, a));
+      const groups = new Map<string, string[]>();
+      for (const m of app.models) {
+        const names = groups.get(m.provider) ?? [];
+        names.push(m.model);
+        groups.set(m.provider, names);
+      }
+      let y = top + 5;
+      for (const [provider, models] of groups) {
+        if (y >= h - 3) break;
+        centre(c, y++, `${provider === 'claudeAgent' ? 'Claude' : provider} · ${models.join(', ')}`, fade(C.text3, a));
+      }
+    }
   }
   return c;
 }
@@ -185,7 +203,6 @@ export function startTrailer(o: {color?: boolean; ascii?: boolean; motion?: bool
   const state: TrailerState = {facts: null, unicode: caps.unicode, ...(o.label ? {label: o.label} : {})};
   const t0 = Date.now();
   let scanChanged = true, lastScanFrame = -1;
-  let renderedProgress: AuditProgressDetail | undefined;
   let reelStart = 0, skipped = false, finished: ((r: 'done' | 'skipped' | 'cancelled') => void) | null = null, stopped = false, wasCancelled = false;
   (globalThis as {__slopieSplash?: {handOff(): void}}).__slopieSplash?.handOff();
   out.write('\x1b[?1049h\x1b[?25l\x1b[H\x1b[2J');
@@ -207,7 +224,7 @@ export function startTrailer(o: {color?: boolean; ascii?: boolean; motion?: bool
   input.on('data', onKey);
   proc.once('SIGINT', onSignal);
   proc.once('SIGTERM', onSignal);
-  const draw = () => {
+  const draw = (finalScan?: ScanTotals) => {
     if (stopped) return;
     try {
       const w = out.columns || 80, h = out.rows || 24;
@@ -215,14 +232,11 @@ export function startTrailer(o: {color?: boolean; ascii?: boolean; motion?: bool
       const t = state.facts ? now - reelStart : 0;
       const scanTime = caps.motion ? now - t0 : 0;
       const scanFrame = Math.floor(scanTime / SPINNER_MS);
-      if (!state.facts && !scanChanged && scanFrame === lastScanFrame) return;
+      if (!state.facts && !finalScan && !scanChanged && scanFrame === lastScanFrame) return;
       scanChanged = false;
       lastScanFrame = scanFrame;
-      const frame = renderer.frame(trailerFrame(state, caps.motion ? t : Math.max(t, BEATS.done), w, h, scanTime));
-      if (frame) {
-        out.write(frame);
-        if (!state.facts) renderedProgress = state.progress;
-      }
+      const frame = renderer.frame(trailerFrame(state, caps.motion ? t : Math.max(t, BEATS.done), w, h, scanTime, finalScan));
+      if (frame) out.write(frame);
       if (state.facts && t >= BEATS.end) finish(skipped ? 'skipped' : 'done');
     } catch {
       finish('done'); // a drawing error never leaves the terminal in raw mode
@@ -254,7 +268,7 @@ export function startTrailer(o: {color?: boolean; ascii?: boolean; motion?: bool
   return {
     setProgress(progress) { state.progress = progress; scanChanged = true; },
     play(facts) {
-      state.progress = renderedProgress;
+      draw(facts);
       state.facts = facts;
       reelStart = Date.now();
       if (skipped || !caps.motion) reelStart = Date.now() - BEATS.done;

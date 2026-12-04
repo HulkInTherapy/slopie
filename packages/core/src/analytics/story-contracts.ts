@@ -15,7 +15,7 @@ import type {AuditHarness} from './contracts.js';
 export const STORY_VERSION = 'story-v1';
 
 /** Where a prompt came from. `claude_hist` = Claude session known only from ~/.claude/history.jsonl. */
-export type StoryHarness = 'claude' | 'claude_hist' | 'codex' | 'pi' | 'opencode' | 'cursor' | 'gemini' | 'copilot' | 'antigravity';
+export type StoryHarness = 'claude' | 'claude_hist' | 'codex' | 'pi' | 'opencode' | 'cursor' | 'gemini' | 'copilot' | 'antigravity' | 'grok' | 'grok-cli' | 't3code';
 
 /** v19 spend breakdown (measured / recovered / estimated are never added together silently). */
 export interface StorySpend {
@@ -214,9 +214,11 @@ export interface StoryPeakTime {
   source: 'local' | 'jev';
 }
 
+export type PetNameKind = 'name' | 'pet' | 'insult';
+
 export interface StoryHighlights {
   catchphrase: {phrase: string; count: number; runnersUp: readonly {phrase: string; count: number}[]} | null;
-  petName: {term: string; count: number; others: readonly {term: string; count: number}[]} | null;
+  petName: {term: string; count: number; kind: PetNameKind; share: number; others: readonly {term: string; count: number}[]} | null;
   /** Private text (swears masked). */
   mostTypedLine: {text: string; count: number} | null;
   mostExpensivePrompt: {costUsd: number; quote: string | null; model: string | null; day: string; project: string | null; timesMedian: number; sharePct: number} | null;
@@ -361,7 +363,7 @@ export interface AuditProgressDetail {
   counts: {files: number; filesDone: number; bytes: number; bytesDone: number; messages: number; chats: number; prompts: number;
     /** v19: files answered from the derived cache / resumed from their previous end; automated (exec) runs once aggregated. */
     filesCached?: number; filesResumed?: number; automatedRuns?: number};
-  /** Provisional usage seen while reading. Months use the audit time zone. */
+  /** Usage lower bound while reading, final after aggregation. Months use the audit time zone. */
   wrapped?: {tokens: number; usd: number | null; month: number | null; monthsRead: number};
   elapsedMs: number;
 }

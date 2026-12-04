@@ -471,6 +471,18 @@ export function detailLines(snapshot: AuditSnapshot, transfers: readonly Extract
       'Swears are words from a small English list in text you typed directly (quotes and code are excluded).',
     ],
   });
+  for (const app of snapshot.apps ?? []) {
+    const providers = new Map<string, string[]>();
+    for (const m of app.models) {
+      const line = providers.get(m.provider) ?? [];
+      line.push(m.runs ? m.model + ' (' + count(m.runs) + ' runs)' : m.model);
+      providers.set(m.provider, line);
+    }
+    sections.push({title: app.name, lines: [
+      count(app.sessions) + ' sessions · ' + count(app.prompts) + ' human prompts',
+      ...[...providers].map(([provider, models]) => (provider === 'claudeAgent' ? 'Claude' : harnessName(provider)) + ' · ' + models.join(', ')),
+    ]});
+  }
   if (facts) {
     const lines = [
       `${count(Math.max(facts.pricedResponses, facts.equivalentPricedResponses))} of ${count(facts.recordedResponses)} responses priced · ${count(facts.unknownModelResponses)} without a model name`,

@@ -32,7 +32,7 @@ export async function runSync(o: RecordsOptions & {full?: boolean; sidecar?: boo
   try {
     r = await syncRecords({
       ...(o.recordsDir ? {recordsDir: o.recordsDir} : {}), ...(o.claudeDir ? {claudeDir: o.claudeDir} : {}), ...(o.codexDir ? {codexDir: o.codexDir} : {}),
-      ...(o.piDir ? {piDir: o.piDir} : {}), ...(o.potsherdDir ? {potsherdDir: o.potsherdDir} : {}), ...(o.sidecar !== undefined ? {sidecar: o.sidecar} : {}),
+      ...(o.piDir ? {piDir: o.piDir} : {}), grokDir: o.grokDir, grokCliDir: o.grokCliDir, t3Dir: o.t3Dir, ...(o.potsherdDir ? {potsherdDir: o.potsherdDir} : {}), ...(o.sidecar !== undefined ? {sidecar: o.sidecar} : {}),
       ...(o.threads ? {threads: o.threads} : {}), full: !!o.full, workerUrl: workerUrl(),
       ...(!o.quiet && !o.json && process.stderr.isTTY ? {onProgress: (phase: string, done: number, total: number) => {
         if (done === total || done % 25 === 0) process.stderr.write(`\r  ${phase} ${done}/${total}${done === total ? '\n' : ''}`);
@@ -45,7 +45,7 @@ export async function runSync(o: RecordsOptions & {full?: boolean; sidecar?: boo
   if (o.json) { printJson(r); return r.errors.length && !r.sessions ? 1 : 0; }
   if (o.quiet) return 0;
   const h = r.byHarness;
-  print(`slopie sync: ${r.sessions} sessions (${h['claude'] ?? 0} claude, ${h['codex'] ?? 0} codex, ${h['pi'] ?? 0} pi${h['antigravity'] ? `, ${h['antigravity']} antigravity` : ''}; ${r.subagents} subagents, ${r.promptOnly} prompt-only, ${r.kept} kept after their source was deleted)`);
+  print(`slopie sync: ${r.sessions} sessions (${h['claude'] ?? 0} claude, ${h['codex'] ?? 0} codex, ${h['pi'] ?? 0} pi${h['antigravity'] ? `, ${h['antigravity']} antigravity` : ''}${h['grok'] ? `, ${h['grok']} Grok Build` : ''}${h['grok-cli'] ? `, ${h['grok-cli']} Grok CLI` : ''}${h['t3code'] ? `, ${h['t3code']} T3 Code` : ''}; ${r.subagents} subagents, ${r.promptOnly} prompt-only, ${r.kept} kept after their source was deleted)`);
   print(`  ${r.sources} source files, ${r.parsed} parsed this run, ${r.written} records written, ${r.removed} removed, ${r.seconds.toFixed(1)} s`);
   print(`  records: ${r.recordsDir}  (${mb(r.recordBytes)}; search index ${mb(r.indexBytes)})`);
   if (r.excludedByPolicy) print(`  ${r.excludedByPolicy} sessions left out by your ignore / forget lists`);
@@ -136,7 +136,7 @@ export function spawnBackgroundSync(o: GlobalOptions & {recordsDir?: string} = {
   const entry = process.argv[1];
   if (!entry) return null;
   const args = [entry, 'sync', '--quiet', '--if-idle'];
-  for (const [flag, v] of [['--claude-dir', o.claudeDir], ['--codex-dir', o.codexDir], ['--pi-dir', o.piDir], ['--potsherd-dir', o.potsherdDir], ['--records-dir', o.recordsDir]] as const) if (v) args.push(flag, v);
+  for (const [flag, v] of [['--claude-dir', o.claudeDir], ['--codex-dir', o.codexDir], ['--pi-dir', o.piDir], ['--grok-dir', o.grokDir], ['--grok-cli-dir', o.grokCliDir], ['--t3-dir', o.t3Dir], ['--potsherd-dir', o.potsherdDir], ['--records-dir', o.recordsDir]] as const) if (v) args.push(flag, v);
   try {
     const child = spawn(process.execPath, args, {detached: true, stdio: 'ignore', env: {...process.env, POTSHERD_CLI_PUBLIC_NAME: 'slopie'}});
     child.unref();
@@ -202,8 +202,8 @@ export async function runForget(o: RecordsOptions & {session?: string; remove?: 
     return 0;
   }
   const raw = o.session.trim();
-  const [h, id] = raw.includes(':') && ['claude', 'codex', 'pi', 'antigravity'].includes(raw.split(':')[0]!) ? [raw.split(':')[0]!, raw.split(':').slice(1).join(':')] : [null, raw];
-  let harnesses = h ? [h] : ['claude', 'codex', 'pi', 'antigravity'];
+  const [h, id] = raw.includes(':') && ['claude', 'codex', 'pi', 'antigravity', 'grok', 'grok-cli', 't3code'].includes(raw.split(':')[0]!) ? [raw.split(':')[0]!, raw.split(':').slice(1).join(':')] : [null, raw];
+  let harnesses = h ? [h] : ['claude', 'codex', 'pi', 'antigravity', 'grok', 'grok-cli', 't3code'];
   let full = id;
   // Resolve a prefix against the records index when there is one.
   try {
@@ -218,7 +218,7 @@ export async function runForget(o: RecordsOptions & {session?: string; remove?: 
   if (!o.json) print(o.remove ? `unforgot ${full}; the next slopie sync writes its record again.` : `forgot ${full}: removed from the records now; the audit no longer counts it.`);
   if (!o.remove) {
     // Explicit: the record goes now, not at the next background sync.
-    try { await syncRecords({...(o.recordsDir ? {recordsDir: o.recordsDir} : {}), workerUrl: workerUrl()}); } catch (e) {
+    try { await syncRecords({...o, workerUrl: workerUrl()}); } catch (e) {
       if (!(e instanceof SyncBusyError)) throw e;
       if (!o.json) print('(a sync is running; the record goes when it finishes and the next one starts)');
     }
