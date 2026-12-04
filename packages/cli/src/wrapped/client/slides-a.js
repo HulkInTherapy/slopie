@@ -37,7 +37,7 @@ function dotIn(T, n, to, fmt, delay, dur) {
   n.style.opacity = '0';
   T.at(delay || 0, function () {
     n.style.opacity = '';
-    T.anim(n, [{ fontVariationSettings: '"wght" 120, "ROND" 100', opacity: .2, filter: 'blur(3px)' }, { fontVariationSettings: '"wght" 560, "ROND" 100', opacity: 1, filter: 'blur(0)' }], { dur: (dur || 1300) * .9, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'none' });
+    T.anim(n, [{ opacity: 0, transform: 'scale(.96)' }, { opacity: 1, transform: 'none' }], { dur: (dur || 1300) * .9, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'none' });
     countUp(T, n, to, fmt, dur || 1300, 0);
   });
 }
@@ -129,7 +129,9 @@ slide('hello', { scene: 'scene-dawn', hold: true, noBar: true }, function (s) {
       T.on(card, 'pointermove', function (e) { var r = card.getBoundingClientRect(); sx.t = (e.clientX - r.left) / r.width - .5; sy.t = (e.clientY - r.top) / r.height - .5; });
       T.on(window, 'deviceorientation', function (e) { if (e.gamma !== null) { sx.t = clamp(e.gamma / 40, -.5, .5); sy.t = clamp((e.beta - 40) / 40, -.5, .5); } });
       if (!reduced) T.every(function (now, dt) {
+        if (sx.settled() && sy.settled() && sx.x === sx.t && sy.x === sy.t) return; // still: no style writes, no commits
         var x = sx.step(dt), y = sy.step(dt);
+        if (sx.settled() && sy.settled()) { x = sx.x = sx.t; y = sy.x = sy.t; sx.v = sy.v = 0; }
         sceneBox.style.transform = 'translate(' + (-x * 10).toFixed(2) + 'px,' + (-y * 6).toFixed(2) + 'px) scale(1.02)';
         stageBox.style.transform = 'translate(' + (x * 14).toFixed(2) + 'px,' + (y * 9).toFixed(2) + 'px)';
         peek.el.style.translate = (x * 10).toFixed(2) + 'px ' + (y * 7).toFixed(2) + 'px';

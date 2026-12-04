@@ -77,26 +77,42 @@ function sceneFallback(key) {
  * Blue hour from a milky scene: the paper turns to night and every pastel becomes a glow, its hue pulled
  * into the blue → lavender → pink band. Computed once per scene at half size (the scenes are soft anyway).
  */
-var nightCache = {};
-function nightOf(key, img) {
-  if (nightCache[key]) return nightCache[key];
-  var w = 360, h = Math.round(360 * img.naturalHeight / img.naturalWidth), c = document.createElement('canvas'); c.width = w; c.height = h;
-  var g = c.getContext('2d'); g.drawImage(img, 0, 0, w, h);
-  var im = g.getImageData(0, 0, w, h), p = im.data;
-  for (var i = 0; i < p.length; i += 4) {
+var nightCache = {}, nightJobs = {};
+function nightCanvas(img) { var w = 360, h = Math.round(360 * img.naturalHeight / img.naturalWidth), c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(img, 0, 0, w, h); return c; }
+function nightPixels(p, from, to) {
+  for (var i = from; i < to; i += 4) {
     var r = p[i] / 255, gg = p[i + 1] / 255, b = p[i + 2] / 255, mx = Math.max(r, gg, b), mn = Math.min(r, gg, b), ch = mx - mn;
     var hue = 0;
     if (ch > 0) hue = mx === r ? ((gg - b) / ch) % 6 : mx === gg ? (b - r) / ch + 2 : (r - gg) / ch + 4;
     hue = (hue * 60 + 360) % 360;
     var a = clamp((ch - .025) / .26, 0, 1), hh = 226 + ((hue + 150) % 360) / 360 * 84; // into 226..310: blue, lavender, a little pink
     var s = .62, l = .6 + a * .12;
-    var q = l < .5 ? l * (1 + s) : l + s - l * s, pp = 2 * l - q;
-    var f = function (t) { t = (t + 1) % 1; return t < 1 / 6 ? pp + (q - pp) * 6 * t : t < .5 ? q : t < 2 / 3 ? pp + (q - pp) * (2 / 3 - t) * 6 : pp; };
-    var hk = hh / 360;
-    p[i] = f(hk + 1 / 3) * 255; p[i + 1] = f(hk) * 255; p[i + 2] = f(hk - 1 / 3) * 255; p[i + 3] = Math.pow(a, .9) * 190;
+    var q = l < .5 ? l * (1 + s) : l + s - l * s, pp = 2 * l - q, hk = hh / 360;
+    p[i] = hue2(pp, q, hk + 1 / 3) * 255; p[i + 1] = hue2(pp, q, hk) * 255; p[i + 2] = hue2(pp, q, hk - 1 / 3) * 255; p[i + 3] = Math.pow(a, .9) * 190;
   }
+}
+function hue2(pp, q, t) { t = (t + 1) % 1; return t < 1 / 6 ? pp + (q - pp) * 6 * t : t < .5 ? q : t < 2 / 3 ? pp + (q - pp) * (2 / 3 - t) * 6 : pp; }
+function nightOf(key, img) {
+  if (nightCache[key]) return nightCache[key];
+  var c = nightCanvas(img), g = c.getContext('2d'), im = g.getImageData(0, 0, c.width, c.height);
+  nightPixels(im.data, 0, im.data.length);
   g.putImageData(im, 0, 0);
   return (nightCache[key] = c.toDataURL('image/png'));
+}
+/** The same, in idle slices of a few ms, encoded off the main thread: never a long task. */
+function nightOfIdle(key, img, idle) {
+  if (nightCache[key] || nightJobs[key]) return;
+  nightJobs[key] = 1;
+  var c = nightCanvas(img), g = c.getContext('2d'), im = g.getImageData(0, 0, c.width, c.height), p = im.data, i = 0;
+  function step(dl) {
+    if (nightCache[key]) { delete nightJobs[key]; return; }
+    var end = performance.now() + clamp(dl && dl.timeRemaining ? dl.timeRemaining() - 1 : 6, 3, 8);
+    while (i < p.length && performance.now() < end) { var j = Math.min(p.length, i + 4 * 2048); nightPixels(p, i, j); i = j; }
+    if (i < p.length) { idle(step); return; }
+    g.putImageData(im, 0, 0);
+    c.toBlob(function (b) { if (!nightCache[key]) nightCache[key] = b ? URL.createObjectURL(b) : c.toDataURL('image/png'); delete nightJobs[key]; }, 'image/png');
+  }
+  idle(step);
 }
 
 var sceneBox = document.getElementById('scene'), sceneKey = null, sceneOpts = null;
@@ -125,6 +141,18 @@ function setScene(key, o) {
     }
     layer.classList.toggle('is-night', night);
     show();
+  });
+}
+/** Off the critical path: decode the next slide's scene (and its blue-hour version) while the browser is idle. */
+function prewarmScene(key) {
+  if (!key) return;
+  var idle = window.requestIdleCallback || function (f) { return setTimeout(f, 1); };
+  idle(function () {
+    loadImg(key, function (img) {
+      if (!img) return;
+      if (img.decode) img.decode().catch(function () { /* fine: it decodes on first paint */ });
+      if (isDark() && !/night/.test(key)) nightOfIdle(key, img, idle);
+    });
   });
 }
 /** Theme change: re-render the current scene in the other light. */
@@ -265,8 +293,12 @@ var Specks = (function () {
     g = fitCanvas(cv, w, h);
   }
   function spawn(top) { return { x: r() * w, y: top ? -10 : r() * h, s: .6 + r() * 1.4, v: .05 + r() * .12, ph: r() * 6.28, a: .25 + r() * .5 }; }
+  var acc = 0;
   function frame(now, dt) {
     if (!g) return;
+    // the specks drift a fraction of a pixel a frame: 30 fps is indistinguishable and halves the canvas uploads
+    acc += dt; if (acc < 30 && snow < .05 && target < .05) return;
+    dt = acc; acc = 0;
     snow += (target - snow) * Math.min(1, dt / 600);
     g.clearRect(0, 0, w, h);
     var want = Math.round(46 + snow * 120);

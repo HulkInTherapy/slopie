@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {describe, expect, it} from 'vitest';
 import {assetKeysFor, CSP, renderWrappedPage, scriptJson} from '../../packages/cli/src/wrapped/page.js';
@@ -166,5 +167,31 @@ describe('the Wrapped page', () => {
     expect(post).toContain('encodeURIComponent(post())');
     expect(fnSource('magic')).toContain("isMac ? '⌘' : 'Ctrl'");
     expect(fnSource('openShare')).toContain('if (canShareFiles)');
+  });
+  it('performance: nothing re-renders a large layer every frame (no backdrop-filter, blend modes or paint-bound animations)', () => {
+    // read from disk: under vitest a `?raw` stylesheet import can arrive empty
+    const css = readFileSync(new URL('../../packages/cli/src/wrapped/page.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).not.toMatch(/backdrop-filter/);
+    expect(css).not.toMatch(/mix-blend-mode/);
+    expect(css).not.toMatch(/@property/);
+    const keyframes: string[] = [];
+    for (let i = css.indexOf('@keyframes'); i >= 0; i = css.indexOf('@keyframes', i + 1)) {
+      let depth = 0, j = css.indexOf('{', i);
+      for (; j < css.length; j++) { if (css[j] === '{') depth++; else if (css[j] === '}' && --depth === 0) break; }
+      keyframes.push(css.slice(i, j + 1));
+    }
+    expect(keyframes.length).toBeGreaterThan(5);
+    for (const k of keyframes) expect(k, k.slice(0, 40)).not.toMatch(/filter|box-shadow|background-position|stroke-width|mask-position|--[\w-]+\s*:/);
+    expect(CLIENT).not.toMatch(/filter:\s*'blur/); // no Web Animations blur either
+  });
+
+  it('the subagents slide: a phyllotaxis field, one dot per subagent up to 1,000, drawn once then turned on the compositor', () => {
+    const g = fnSource('galaxy');
+    expect(g).toContain('CAP = 1000');
+    expect(g).toContain('2.399963229728653'); // the golden angle
+    expect(g).toContain("'each dot = ' + per + ' subagents'");
+    expect(g).toContain("V.spin.animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }]");
+    expect(g).toContain('if (el >= BLOOM) { finish(); return false; }'); // the per-frame loop ends after the bloom
+    expect(CLIENT).not.toContain('function team(');
   });
 });

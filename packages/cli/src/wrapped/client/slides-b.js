@@ -220,103 +220,123 @@ if (D.projects) slide('projects', { scene: null, cls: 'desk' }, function (s) {
   };
 });
 
-/* ── 12. your team: subagents are tiny slopies ────────────────────────── */
+/* ── 12. your team: a sunflower galaxy of subagents ───────────────────── */
 if (D.managing) slide('team', { scene: 'scene-snowfield', cls: 'mirror', dur: 9400 }, function (s) {
   var M = D.managing, head = el('h1', 'hl'), n = bigNum('0', 'inline');
   add(head, document.createTextNode('you hired '), n, document.createTextNode(' subagents.'));
   head.setAttribute('aria-label', 'you hired ' + int(M.total) + ' subagents.');
   var quip = lineNode(copy('team', 1), 'line quip'), note = copy('team', 2) ? lineNode(copy('team', 2), 'minor') : null;
-  var box = el('div', 'orbits'), cv = el('canvas'), big = Mascot('base', 92, { cls: 'm-team' }), plus = el('span', 'plus');
-  add(box, cv, big.el, plus);
+  var box = el('div', 'orbits'), spin = el('div', 'spin'), field = el('canvas', 'field'), tw = el('canvas', 'twinkle'), halo = el('canvas', 'halo');
+  var big = Mascot('base', 92, { cls: 'm-team' }), plus = el('span', 'plus'), peak = el('span', 'peak');
+  add(spin, field, tw); add(box, halo, spin, big.el, peak, plus);
   add(s, kicker('your team'), head, box, quip, note);
-  [head, quip, note, big.el, plus].forEach(pre);
+  [head, quip, note, big.el, plus, peak, halo, tw].forEach(pre);
   return {
     enter: function (T) {
       stagger(T, [head], 80, 0);
       T.at(200, function () { shown(big.el); T.anim(big.el, [{ opacity: 0, transform: 'translate(-50%,-50%) scale(.6)' }, { opacity: 1, transform: 'translate(-50%,-50%)' }], { feel: 'bounce' }); big.alive(T); });
-      team(T, cv, box, M, n, big, plus, function () { stagger(T, [quip, note], 0, 160); });
+      galaxy(T, { box: box, spin: spin, field: field, tw: tw, halo: halo, peak: peak, plus: plus }, M, n, function () { stagger(T, [quip, note], 0, 160); });
     }
   };
 });
 /**
- * Up to 400 mini slopies pop out of the big one, accelerating, and fly on curved paths into month
- * orbits (earliest inside), or a single orbit when only the total is available. Each lands with a squash and a blink. Above 400, each sprite stands for
- * several subagents and the remainder shows as "+ N". Canvas 2D with pre-rendered sprites.
+ * One soft dot per subagent (up to 1,000; above that each dot stands for several, and the page says so),
+ * laid out as a phyllotaxis sunflower around slopie, earliest months inside, tinted month by month. The dots
+ * bloom outward from the mascot over 2.5 s; then the finished field is one pre-rendered canvas that turns very
+ * slowly on the compositor (a CSS transform), with a second sparse layer that twinkles by opacity alone.
+ * The busiest month gets a warm arc and a label. No per-frame drawing once it has bloomed.
  */
-function team(T, cv, box, M, counter, big, plus, done) {
-  var S0 = box.clientWidth, g = fitCanvas(cv, S0, S0), c0 = S0 / 2, k = dpr();
+function galaxy(T, V, M, counter, done) {
+  var S0 = V.box.clientWidth, c0 = S0 / 2, k = dpr(), dark = isDark() || card.getAttribute('data-mood') === 'night';
   var months = M.months.filter(function (m) { return m.n > 0; }).slice(-12);
   if (!months.length) months = [{ month: '', n: M.total }];
-  var sum = months.reduce(function (a, b) { return a + b.n; }, 0) || 1, CAP = 400, per = Math.max(1, Math.ceil(sum / CAP));
-  var peak = Math.max.apply(null, months.map(function (x) { return x.n; }));
-  var rIn = 64, rOut = c0 - 10, r = rng(773), sprites = [];
-  var rings = months.map(function (mo, i) { return { r: months.length === 1 ? (rIn + rOut) / 2 : rIn + (rOut - rIn) * i / (months.length - 1), n: Math.round(mo.n / per), hot: mo.n === peak && peak > 0, dir: i % 2 ? 1 : -1 }; });
-  rings.forEach(function (ring, i) {
-    for (var j = 0; j < ring.n; j++) sprites.push({ ring: i, a: (j / Math.max(1, ring.n)) * 6.2832 + r() * .25 + i * .7, born: 0, land: 0, ph: r() * 6.28, blinkAt: 0, side: r() < .5 ? -1 : 1 });
+  var sum = months.reduce(function (a, b) { return a + b.n; }, 0) || 1, CAP = 1000, per = Math.max(1, Math.ceil(sum / CAP));
+  var peakN = Math.max.apply(null, months.map(function (x) { return x.n; })), peakI = -1;
+  var rMin = 58, rMax = c0 - 30, dots = [], GOLD = 2.399963229728653, r = rng(773);
+  var counts = months.map(function (m) { return Math.max(1, Math.round(m.n / per)); }), N = counts.reduce(function (a, b) { return a + b; }, 0);
+  var stops = dark ? ['#bfd8ff', '#a6aeff', '#c9a8ff', '#ff9ec7'] : ['#7fa6ff', '#5b67f0', '#9a82ee', '#ee8fb0'];
+  function tint(f) { var x = f * (stops.length - 1), i = Math.min(stops.length - 2, Math.floor(x)), u = x - i, a = parseInt(stops[i].slice(1), 16), b = parseInt(stops[i + 1].slice(1), 16);
+    return [(a >> 16) + ((b >> 16) - (a >> 16)) * u, ((a >> 8) & 255) + (((b >> 8) & 255) - ((a >> 8) & 255)) * u, (a & 255) + ((b & 255) - (a & 255)) * u].map(Math.round); }
+  var spacing = Math.sqrt(Math.PI * (rMax * rMax - rMin * rMin) / N), dr = clamp(spacing * .3, 1.3, 4.6);
+  // one glow sprite per month
+  var sprites = months.map(function (m, i) {
+    var c = tint(months.length > 1 ? i / (months.length - 1) : .4), px = Math.ceil(dr * 5 * k), sp = document.createElement('canvas'); sp.width = sp.height = px;
+    var g = sp.getContext('2d'), h = px / 2, gr = g.createRadialGradient(h, h, 0, h, h, h);
+    gr.addColorStop(0, 'rgba(' + c + ',1)'); gr.addColorStop(.2, 'rgba(' + c + ',.95)'); gr.addColorStop(.38, 'rgba(' + c + ',.32)'); gr.addColorStop(1, 'rgba(' + c + ',0)');
+    g.fillStyle = gr; g.fillRect(0, 0, px, px);
+    if (m.n === peakN && peakI < 0) peakI = i;
+    return sp;
   });
-  for (var i = sprites.length - 1; i > 0; i--) { var j = Math.floor(r() * (i + 1)), t = sprites[i]; sprites[i] = sprites[j]; sprites[j] = t; }
-  // spawn times: accelerating (the first ones slow, then a flood)
-  var SPAWN = 3600;
-  sprites.forEach(function (sp, i) { sp.born = Math.pow(i / Math.max(1, sprites.length), .55) * SPAWN; });
-  var px = Math.round(26 * k), open = null, closed = null;
-  var dark = isDark(), ringCol = dark ? 'rgba(238,240,255,.12)' : 'rgba(76,91,240,.12)', glow = dark ? 'rgba(185,168,255,' : 'rgba(76,91,240,';
-  var shown_ = 0, finished = false, sz = clamp(S0 * .055 * Math.sqrt(140 / Math.max(140, sprites.length)), 7, S0 * .055), FLY = 650;
-  if (per > 1) plus.textContent = 'each dot = ' + per + ' subagents';
-  loadImg('mascot-mini', function (img) {
-    if (T.dead) return;
-    if (img) { var fr = poseFrames('mini', img, px); open = fr.open; closed = fr.closed || fr.open; }
-    else { open = document.createElement('canvas'); open.width = open.height = px; drawBlob(open.getContext('2d'), px, false); closed = document.createElement('canvas'); closed.width = closed.height = px; drawBlob(closed.getContext('2d'), px, true); }
-    T.every(drawTeam);
+  var idx = 0, bands = [];
+  counts.forEach(function (cnt, mi) {
+    var r0 = null, r1 = 0;
+    for (var j = 0; j < cnt; j++, idx++) {
+      var rad = Math.sqrt(rMin * rMin + (rMax * rMax - rMin * rMin) * (idx + .5) / N), a = idx * GOLD;
+      dots.push({ x: Math.cos(a) * rad, y: Math.sin(a) * rad, a: a, rad: rad, m: mi, tw: r() < .09 });
+      if (r0 === null) r0 = rad; r1 = rad;
+    }
+    bands.push([r0, r1]);
   });
-  function drawTeam(now, dt, el) {
-    var t = reduced ? SPAWN + FLY + 600 : el;
-    g.clearRect(0, 0, S0, S0);
-    rings.forEach(function (ring, i) {
-      var ka = clamp((t - i * 60) / 500, 0, 1);
-      g.lineWidth = 1; g.strokeStyle = ringCol; g.globalAlpha = ka;
-      g.beginPath(); g.arc(c0, c0, ring.r, 0, 6.2832); g.stroke();
-      if (ring.hot && t > SPAWN + FLY) {
-        var p = .5 + .5 * Math.sin(t / 420);
-        g.globalAlpha = clamp((t - SPAWN - FLY) / 600, 0, 1) * (.5 + .5 * p);
-        g.lineWidth = 7; g.strokeStyle = glow + '.22)'; g.beginPath(); g.arc(c0, c0, ring.r, 0, 6.2832); g.stroke();
-        g.lineWidth = 1.5; g.strokeStyle = glow + '.6)'; g.beginPath(); g.arc(c0, c0, ring.r, 0, 6.2832); g.stroke();
-      }
-    });
-    g.globalAlpha = 1;
-    var count = 0;
-    for (var i = 0; i < sprites.length; i++) {
-      var sp = sprites[i];
-      if (t < sp.born) continue;
-      count++;
-      var ring = rings[sp.ring], spin = t / 1000 * .06 * ring.dir, a = sp.a + spin;
-      var tx = c0 + Math.cos(a) * ring.r, ty = c0 + Math.sin(a) * ring.r, x, y, s = sz, sq = 0;
-      var fk = clamp((t - sp.born) / FLY, 0, 1);
-      if (fk < 1) {
-        // a curved path out of the big slopie: quadratic bezier bowed to one side
-        var e = Ease.inOutCubic(fk), mx = (c0 + tx) / 2 - (ty - c0) * .45 * sp.side, my = (c0 + ty) / 2 + (tx - c0) * .45 * sp.side - 30;
-        x = (1 - e) * (1 - e) * c0 + 2 * (1 - e) * e * mx + e * e * tx; y = (1 - e) * (1 - e) * (c0 - 6) + 2 * (1 - e) * e * my + e * e * ty;
-        s = sz * (.4 + .6 * Math.min(1, fk * 2));
-      } else {
-        x = tx; y = ty;
-        if (!sp.land) { sp.land = t; sp.blinkAt = t + 120; }
-        var lk = (t - sp.land) / 260; if (!reduced && lk < 1) sq = Math.sin(lk * Math.PI) * (1 - lk);
-      }
-      var img = sp.blinkAt && t > sp.blinkAt && t < sp.blinkAt + 110 ? closed : open, w = s * (1 + sq * .3), h = s * (1 - sq * .28);
-      g.drawImage(img, x - w / 2, y - h / 2 + (s - h) / 2, w, h);
+  var sz = dr * 5, half = sz / 2;
+  function paint(g, list) { list.forEach(function (d) { g.drawImage(sprites[d.m], c0 + d.x - half, c0 + d.y - half, sz, sz); }); }
+  var fg = fitCanvas(V.field, S0, S0);
+  // the twinkle layer: a few brighter specks, drawn once
+  var tg = fitCanvas(V.tw, S0, S0);
+  tg.fillStyle = dark ? 'rgba(255,255,255,.9)' : 'rgba(255,255,255,.95)';
+  dots.forEach(function (d) { if (d.tw) { tg.beginPath(); tg.arc(c0 + d.x, c0 + d.y, Math.max(.8, dr * .55), 0, 6.2832); tg.fill(); } });
+  if (per > 1) V.plus.textContent = 'each dot = ' + per + ' subagents';
+  var BLOOM = 2500, STAGGER = 1800, FLIGHT = BLOOM - STAGGER, shown_ = -1, landed = 0;
+  // dots that have landed are painted once into `rest`; each frame draws rest plus only the dots in flight
+  var rest = document.createElement('canvas'); rest.width = V.field.width; rest.height = V.field.height;
+  var rg = rest.getContext('2d'); rg.setTransform(k, 0, 0, k, 0, 0);
+  function finish() {
+    fg.clearRect(0, 0, S0, S0); paint(fg, dots);
+    counter.textContent = int(M.total);
+    drawHalo();
+    if (!reduced) {
+      // the whole field turns, very slowly, on the compositor
+      V.spin.animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }], { duration: 300000, iterations: Infinity });
+      shown(V.tw);
+      V.tw.animate([{ opacity: .15 }, { opacity: .85 }], { duration: 2600, iterations: Infinity, direction: 'alternate', easing: 'ease-in-out' });
     }
-    if (count !== shown_) {
-      shown_ = count;
-      var v = count >= sprites.length ? M.total : Math.min(M.total, Math.round(count * per));
-      counter.textContent = int(v);
-      if (!reduced && count % 3 === 0) big.canvas.style.transform = 'scale(' + (1 + .04 * Math.random()).toFixed(3) + ',' + (1 - .03 * Math.random()).toFixed(3) + ')';
-    }
-    if (!finished && t > SPAWN + FLY + 100) {
-      finished = true; counter.textContent = int(M.total); big.canvas.style.transform = '';
-      if (per > 1) { shown(plus); anim(plus, [{ opacity: 0 }, { opacity: 1 }], { dur: 400 }); }
-      if (done) done();
-    }
-    if (reduced) return false;
+    if (per > 1) { shown(V.plus); anim(V.plus, [{ opacity: 0 }, { opacity: 1 }], { dur: 400 }); }
+    if (done) done();
   }
+  function drawHalo() {
+    if (peakI < 0 || months.length < 2) return;
+    var hg = fitCanvas(V.halo, S0, S0), b = bands[peakI], R = b[1] + dr * 1.6 + 5, warm = dark ? ['255,197,158', '255,158,199'] : ['255,170,120', '238,130,170'];
+    var ring = hg.createRadialGradient(c0, c0, Math.max(0, b[0] - dr * 2), c0, c0, b[1] + dr * 2);
+    ring.addColorStop(0, 'rgba(' + warm[0] + ',0)'); ring.addColorStop(.5, 'rgba(' + warm[0] + ',' + (dark ? .14 : .16) + ')'); ring.addColorStop(1, 'rgba(' + warm[0] + ',0)');
+    hg.fillStyle = ring; hg.beginPath(); hg.arc(c0, c0, b[1] + dr * 2, 0, 6.2832); hg.arc(c0, c0, Math.max(0, b[0] - dr * 2), 0, 6.2832, true); hg.fill();
+    var a0 = -Math.PI * .5 - .95, a1 = -Math.PI * .5 + .95, arc = hg.createLinearGradient(c0 + Math.cos(a0) * R, 0, c0 + Math.cos(a1) * R, 0);
+    arc.addColorStop(0, 'rgba(' + warm[0] + ',0)'); arc.addColorStop(.5, 'rgba(' + warm[0] + ',1)'); arc.addColorStop(1, 'rgba(' + warm[1] + ',0)');
+    hg.lineCap = 'round'; hg.strokeStyle = arc;
+    hg.globalAlpha = .28; hg.lineWidth = 9; hg.beginPath(); hg.arc(c0, c0, R, a0, a1); hg.stroke();
+    hg.globalAlpha = 1; hg.lineWidth = 2.4; hg.beginPath(); hg.arc(c0, c0, R, a0, a1); hg.stroke();
+    V.peak.textContent = (months[peakI].month ? mon(months[peakI].month) + ' · ' : '') + int(months[peakI].n);
+    V.peak.style.top = Math.max(0, c0 - R - 8) + 'px';
+    shown(V.halo); shown(V.peak);
+    anim(V.halo, [{ opacity: 0 }, { opacity: 1 }], { dur: 900, easing: 'ease-out' });
+    anim(V.peak, [{ opacity: 0, transform: 'translate(-50%, -80%)' }, { opacity: 1, transform: 'translate(-50%, -100%)' }], { feel: 'settle', delay: 200 });
+  }
+  if (reduced) { finish(); return; }
+  T.every(function (now, dt, el) {
+    while (landed < dots.length && el >= STAGGER * landed / dots.length + FLIGHT) { var d0 = dots[landed++]; rg.drawImage(sprites[d0.m], c0 + d0.x - half, c0 + d0.y - half, sz, sz); }
+    fg.clearRect(0, 0, S0, S0);
+    fg.drawImage(rest, 0, 0, S0, S0);
+    var count = landed;
+    for (var i = landed; i < dots.length; i++) {
+      var d = dots[i], p = (el - STAGGER * i / dots.length) / FLIGHT;
+      if (p <= 0) break; // dots start in order, inside out
+      count++;
+      var e = Ease.outCubic(p), rad = d.rad * e, a = d.a - (1 - e) * .9;
+      fg.globalAlpha = Math.min(1, p * 2.2);
+      fg.drawImage(sprites[d.m], c0 + Math.cos(a) * rad - half, c0 + Math.sin(a) * rad - half, sz, sz);
+      fg.globalAlpha = 1;
+    }
+    if (count !== shown_) { shown_ = count; counter.textContent = int(count >= dots.length ? M.total : Math.min(M.total, Math.round(count * sum / dots.length))); }
+    if (el >= BLOOM) { finish(); return false; }
+  });
 }
 
 /* ── 13. last words ───────────────────────────────────────────────────── */
@@ -352,7 +372,12 @@ slide('personality', { scene: pr.scene === 'night' ? 'scene-night' : 'scene-snow
     var f = el('div', 'face front rar-' + pr.rarity), emb = el('div', 'emb');
     var key = 'emblem-' + pr.id.replace(/_/g, '-');
     loadImg(key, function (img) {
-      if (img) { var cnv = stippled(img, 440, 440, .4); cnv.className = 'emb-img'; emb.appendChild(cnv); }
+      if (img) {
+        // the soft drop shadow is baked in once (a CSS filter here would re-render through the 3D flip)
+        var st = stippled(img, 400, 400, .4), cnv = document.createElement('canvas'); cnv.width = cnv.height = 440;
+        var cg = cnv.getContext('2d'); cg.shadowColor = 'rgba(76,91,240,.25)'; cg.shadowBlur = 22; cg.shadowOffsetY = 14; cg.drawImage(st, 20, 6, 400, 400);
+        cnv.className = 'emb-img'; emb.appendChild(cnv);
+      }
       else { var m = Mascot('base', 150); emb.appendChild(m.el); }
     });
     if (pr.rarity === 'legendary') f.appendChild(el('div', 'ribbon', 'legendary'));

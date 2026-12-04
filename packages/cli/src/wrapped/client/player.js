@@ -57,7 +57,7 @@ function go(n) {
   FX.clear();
   var s = S[n], old = curNode, node = el('section', 'slide s-' + s.id + (s.cfg.cls ? ' ' + s.cfg.cls : ''));
   node.setAttribute('aria-live', 'polite');
-  if (old) { old.classList.add('out'); setTimeout(function () { if (old.parentNode) old.parentNode.removeChild(old); }, 320); }
+  if (old) { old.classList.add('out'); setTimeout(function () { if (old.parentNode) old.parentNode.removeChild(old); }, 340); }
   if (S[cur] && S[cur].cfg.share) closeShare();
   card.setAttribute('data-mood', s.cfg.mood || '');
   card.setAttribute('data-slide', s.id);
@@ -71,6 +71,7 @@ function go(n) {
   var T = scope;
   T.every(function () { node.classList.add('on'); if (curRes.enter) curRes.enter(T); return false; });
   syncProgress();
+  var nx = S[n + 1]; if (nx && nx.cfg.scene) T.at(1600, function () { prewarmScene(nx.cfg.scene); });
   chime();
 }
 function setPause(p) { paused = p; syncProgress(); var b = document.getElementById('pause'); b.setAttribute('aria-pressed', String(p)); setIcon(b, p ? 'play' : 'pause'); b.setAttribute('aria-label', p ? 'Play' : 'Pause'); }
