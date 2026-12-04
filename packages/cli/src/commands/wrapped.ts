@@ -67,7 +67,7 @@ export function publicWrapped(d: WrappedData) {
     managing: d.managing ? {total: d.managing.total, months: d.managing.months.map(m => ({...m})), firstMonth: d.managing.firstMonth, peakMonth: d.managing.peakMonth, peak: d.managing.peak} : null,
     verdict: {id: d.verdict.id, name: d.verdict.name, tagline: d.verdict.tagline, blurb: d.verdict.blurb},
     // fixed labels and the code letters; the line is built from counts only
-    personality: {id: d.personality.id, name: d.personality.name, code: d.personality.code, line: d.personality.line, traits: [...d.personality.traits]},
+    personality: {id: d.personality.id, name: d.personality.name, code: d.personality.code, rarity: d.personality.rarity, line: d.personality.line, traits: [...d.personality.traits]},
     lengths: d.lengths ? {months: d.lengths.months.map(m => ({...m})), first: d.lengths.first, last: d.lengths.last, ratio: d.lengths.ratio} : null,
     facts: [...d.facts],
   };
