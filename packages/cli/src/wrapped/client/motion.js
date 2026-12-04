@@ -69,16 +69,29 @@ function shown(e) { if (e) e.style.opacity = ''; }
 
 /* ── one rAF loop for everything that draws ───────────────────────────── */
 var Loop = (function () {
-  var tasks = [], raf = 0, last = 0;
+  var tasks = new Set(), raf = 0, last = 0;
+  function refresh() {
+    if (tasks.size && cardVisible()) {
+      if (!raf) raf = requestAnimationFrame(frame);
+    } else {
+      if (raf) cancelAnimationFrame(raf);
+      raf = last = 0;
+    }
+  }
   function frame(now) {
+    raf = 0;
+    if (!cardVisible()) { refresh(); return; }
     var dt = last ? Math.min(64, now - last) : 16.7; last = now;
-    for (var i = tasks.length - 1; i >= 0; i--) { var t = tasks[i]; if (t.dead || t.fn(now, dt) === false) tasks.splice(i, 1); }
-    raf = tasks.length ? requestAnimationFrame(frame) : 0;
-    if (!raf) last = 0;
+    for (var task of Array.from(tasks)) {
+      if (!cardVisible()) break;
+      if (tasks.has(task) && task(now, dt) === false) tasks.delete(task);
+    }
+    refresh();
   }
   return {
-    add: function (fn) { var t = { fn: fn, dead: false }; tasks.push(t); if (!raf) raf = requestAnimationFrame(frame); return t; },
-    size: function () { return tasks.length; }
+    add: function (fn) { tasks.add(fn); refresh(); return fn; },
+    remove: function (fn) { tasks.delete(fn); refresh(); },
+    refresh: refresh
   };
 })();
 
@@ -93,8 +106,8 @@ Scope.prototype.at = function (ms, fn) {
 };
 /** Runs fn(now, dt, elapsed) every frame until it returns false or the slide leaves. */
 Scope.prototype.every = function (fn) {
-  var self = this, t0 = 0;
-  var task = Loop.add(function (now, dt) { if (self.dead) return false; if (!t0) t0 = now; return fn(now, dt, now - t0); });
+  var elapsed = 0;
+  var task = Loop.add(function (now, dt) { var result = fn(now, dt, elapsed); elapsed += dt; return result; });
   this.tasks.push(task); return task;
 };
 /** A tween from 0 to 1 over `dur` ms after `delay`, calling fn(k). Reduced motion: jumps to the end. */
@@ -111,7 +124,7 @@ Scope.prototype.on = function (target, type, fn, opt) { target.addEventListener(
 Scope.prototype.anim = function (e, frames, o) { var a = anim(e, frames, o); if (a) this.anims.push(a); return a; };
 Scope.prototype.dispose = function () {
   this.dead = true;
-  this.timers.forEach(clearTimeout); this.tasks.forEach(function (t) { t.dead = true; }); this.offs.forEach(function (f) { f(); });
+  this.timers.forEach(clearTimeout); this.tasks.forEach(Loop.remove); this.offs.forEach(function (f) { f(); });
 };
 
 /** Counts a number up into an element: fmt(value) each frame, ease-out-expo. */

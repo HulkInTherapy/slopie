@@ -133,12 +133,15 @@ function renderShare(wide, scaleTo, keys) {
 
 var shareName = store('slopie.shareName');
 if (shareName === null) shareName = D.name;
-var shareView = document.getElementById('share-view'), previewCv = null;
+var shareView = document.getElementById('share-view'), previewCv = null, previewPending = false;
 function drawPreview() {
   if (!previewCv) return;
+  previewPending = document.hidden;
+  if (previewPending) return;
   var target = previewCv;
   shareAssets(function (keys) {
     if (previewCv !== target) return;
+    if (document.hidden) { previewPending = true; return; }
     var src = renderShare(false, 720, keys); previewCv.width = src.width; previewCv.height = src.height;
     previewCv.getContext('2d').drawImage(src, 0, 0);
   });
@@ -166,13 +169,14 @@ function openShare(T) {
   nameLabel.appendChild(nameInput);
   add(shareView, frame, add(el('div', 'share-controls'), btns, nameLabel));
   document.body.classList.add('sharing');
+  Loop.refresh();
   drawPreview();
   pre(frame); pre(btns);
   T.at(80, function () { shown(frame); T.anim(frame, [{ opacity: 0, transform: 'translateY(30px) scale(.96)' }, { opacity: 1, transform: 'none' }], { feel: 'soft' }); });
   Array.prototype.forEach.call(btns.children, function (b, i) { pre(b); T.at(520 + i * 80, function () { shown(b); T.anim(b, [{ opacity: 0, transform: 'translateY(16px)' }, { opacity: 1, transform: 'none' }], { feel: 'pop' }); }); });
   shown(btns);
 }
-function closeShare() { document.body.classList.remove('sharing'); previewCv = null; }
+function closeShare() { document.body.classList.remove('sharing'); previewCv = null; previewPending = false; Loop.refresh(); }
 
 function fontsReady(cb) {
   var f = document.fonts; if (!f || !f.load) { cb(); return; }

@@ -275,17 +275,23 @@ var Specks = (function () {
     var dark = isDark(), col = dark ? '238,240,255' : '120,132,190', fall = .012 + snow * .05;
     for (var i = 0; i < dots.length; i++) {
       var d = dots[i];
-      d.y += (d.v * .35 + fall * d.s) * dt * .06 * (reduced ? 0 : 1);
-      d.x += Math.sin(now / 2400 + d.ph) * .05 * (reduced ? 0 : 1);
+      d.y += (d.v * .35 + fall * d.s) * dt * .06;
+      d.x += Math.sin(now / 2400 + d.ph) * .05 * (dt / 16.7);
       if (d.y > h + 6) { dots[i] = spawn(true); continue; }
       var a = d.a * (dark ? .7 : .38) * (.6 + .4 * Math.sin(now / 1300 + d.ph * 3));
       g.fillStyle = 'rgba(' + col + ',' + a.toFixed(3) + ')';
       g.beginPath(); g.arc(d.x, d.y, d.s * (1 + snow * .5), 0, 6.2832); g.fill();
     }
   }
+  var staticPaint = null;
+  function repaint() {
+    if (!reduced || !g || staticPaint) return;
+    staticPaint = Loop.add(function () { staticPaint = null; snow = target; frame(0, 0); return false; });
+  }
+  function resize() { size(); repaint(); }
   return {
-    start: function () { size(); window.addEventListener('resize', size); Loop.add(function (now, dt) { frame(now, dt); }); },
-    snow: function (v) { target = v; },
-    resize: size
+    start: function () { resize(); window.addEventListener('resize', resize); if (!reduced) Loop.add(frame); },
+    snow: function (v) { target = v; repaint(); },
+    repaint: repaint
   };
 })();

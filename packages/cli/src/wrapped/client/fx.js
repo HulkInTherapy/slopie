@@ -1,7 +1,7 @@
 // fx: the card-wide effects canvas. Sparkle bursts (four-point frost stars), frost fireworks, a rain of tiny
 // slopies, and the particle swarm that settles into a number. All on one canvas over the card.
 var FX = (function () {
-  var cv = document.getElementById('fx'), g = null, w = 0, h = 0, parts = [], running = false;
+  var cv = document.getElementById('fx'), g = null, w = 0, h = 0, parts = [], task = null;
   function size() { var b = cv.parentNode.getBoundingClientRect(); w = b.width; h = b.height; g = fitCanvas(cv, w, h); }
   function star(x, y, r, a, rot) {
     g.save(); g.translate(x, y); g.rotate(rot || 0); g.globalAlpha = a;
@@ -30,9 +30,9 @@ var FX = (function () {
       if (p.kind === 'star') star(p.x, p.y, p.r * (1 - t * .5), a, p.rot + t * p.vr * 10);
       else { g.globalAlpha = a; g.beginPath(); g.arc(p.x, p.y, p.r, 0, 6.2832); g.fill(); g.globalAlpha = 1; }
     }
-    if (!parts.length) { g.clearRect(0, 0, w, h); running = false; return false; }
+    if (!parts.length) { g.clearRect(0, 0, w, h); task = null; return false; }
   }
-  function run() { if (!running) { running = true; Loop.add(frame); } }
+  function run() { if (!task) task = Loop.add(frame); }
   function cols() { return isDark() ? ['#ffffff', '#b9a8ff', '#ff9ec7', '#bfd8ff'] : ['#4c5bf0', '#cdbdf6', '#f6b8c4', '#bfd8ff', '#ffd2b0']; }
   var api = {
     size: size,
@@ -56,9 +56,10 @@ var FX = (function () {
     },
     /** It rains tiny slopies (Konami). */
     rain: function (ms) {
-      if (reduced) return;
+      if (reduced || !cardVisible()) return;
       if (!g) size();
       loadImg('mascot-mini', function (img) {
+        if (!cardVisible()) return;
         var src = img;
         if (!src) { src = document.createElement('canvas'); src.width = src.height = 64; drawBlob(src.getContext('2d'), 64, false); }
         var r = rng(38), n = Math.round((ms || 4000) / 40);
@@ -66,7 +67,7 @@ var FX = (function () {
         run();
       });
     },
-    clear: function () { parts.length = 0; }
+    clear: function () { if (task) { Loop.remove(task); task = null; } parts.length = 0; if (g && cardVisible()) g.clearRect(0, 0, w, h); }
   };
   window.addEventListener('resize', function () { if (g) size(); });
   return api;
@@ -78,6 +79,7 @@ var FX = (function () {
  * DOM number can take over without a jump (the swarm is drawn at the same size and place).
  */
 function swarm(scope, cv, box, text, font, color, onLock, cx, cy) {
+  if (reduced) { if (onLock) onLock(); return; }
   var W = box.width, H = box.height, g = fitCanvas(cv, W, H);
   var off = document.createElement('canvas'), ow = Math.ceil(W), oh = Math.ceil(H);
   off.width = ow; off.height = oh;
@@ -92,7 +94,6 @@ function swarm(scope, cv, box, text, font, color, onLock, cx, cy) {
     var a = r() * 6.2832, rad = (.25 + r() * .75) * Math.max(W, H) * .7, tg = targets.length ? targets[i % targets.length] : [W / 2, H / 2];
     P.push({ a: a, rad: rad, sp: (.4 + r() * .9) * (r() < .5 ? 1 : -1), x: W / 2 + Math.cos(a) * rad, y: H / 2 + Math.sin(a) * rad, tx: tg[0], ty: tg[1], s: .7 + r() * 1.3, d: r() * 500, extra: i >= targets.length });
   }
-  if (reduced) { if (onLock) onLock(); return; }
   var T_SWIRL = 900, T_GATHER = 1500, locked = false;
   scope.every(function (now, dt, el) {
     g.clearRect(0, 0, W, H);

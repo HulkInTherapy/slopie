@@ -143,6 +143,67 @@ test('Wrapped polish on the synthetic demo', async t => {
     } finally { await tab.close(); }
   });
 
+  await t.test('Chrome draws zero frames when the share screen is idle or the story is hidden', async () => {
+    const tab = await browser.newPage({reducedMotion: 'no-preference'});
+    try {
+      await tab.addInitScript(() => {
+        const probe = window.frameProbe = {frames: 0, draws: 0};
+        const raf = window.requestAnimationFrame;
+        window.requestAnimationFrame = cb => raf.call(window, time => { probe.frames++; cb(time); });
+        for (const method of ['clearRect', 'fillRect', 'drawImage']) {
+          const draw = CanvasRenderingContext2D.prototype[method];
+          CanvasRenderingContext2D.prototype[method] = function (...args) { probe.draws++; return draw.apply(this, args); };
+        }
+      });
+      const counters = () => tab.evaluate(() => ({...window.frameProbe}));
+      const expectIdle = async label => {
+        const start = await counters();
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        const end = await counters();
+        assert.deepEqual({frames: end.frames - start.frames, draws: end.draws - start.draws}, {frames: 0, draws: 0}, label);
+      };
+      await tab.goto(pathToFileURL(demo).href);
+      await show(tab, 'share');
+      await tab.waitForFunction(() => document.querySelector('.share-card')?.width === 720);
+      await expectIdle('idle share screen');
+
+      await show(tab, 'team');
+      const start = await counters();
+      await tab.waitForFunction(n => window.frameProbe.draws > n + 2, start.draws);
+      // Headless Chrome keeps its tabs visible. Drive the visibility event with the page hidden.
+      await tab.evaluate(() => {
+        Object.defineProperty(document, 'hidden', {configurable: true, value: true});
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await expectIdle('hidden tab');
+      await tab.evaluate(() => {
+        delete document.hidden;
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      const after = await counters();
+      await tab.waitForFunction(n => window.frameProbe.draws > n + 2, after.draws);
+    } finally { await tab.close(); }
+  });
+
+  await t.test('reduced motion renders the team canvas once', async () => {
+    const tab = await browser.newPage({reducedMotion: 'reduce'});
+    try {
+      await tab.addInitScript(() => {
+        window.teamPaints = 0;
+        const clear = CanvasRenderingContext2D.prototype.clearRect;
+        CanvasRenderingContext2D.prototype.clearRect = function (...args) {
+          if (this.canvas.matches('.orbits > canvas')) window.teamPaints++;
+          return clear.apply(this, args);
+        };
+      });
+      await tab.goto(pathToFileURL(demo).href);
+      await show(tab, 'team');
+      await tab.waitForFunction(() => window.teamPaints > 0);
+      await new Promise(resolve => setTimeout(resolve, 350));
+      assert.equal(await tab.evaluate(() => window.teamPaints), 1);
+    } finally { await tab.close(); }
+  });
+
   await t.test('the settled censored chips scatter and the hearts retain their stacks', async () => {
     await show(page, 'manners');
     const settled = page.locator('.s-manners.on:not(.out) .bubble');

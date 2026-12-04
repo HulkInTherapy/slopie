@@ -261,16 +261,17 @@ function team(T, cv, box, M, counter, big, plus, done) {
   var SPAWN = 3600;
   sprites.forEach(function (sp, i) { sp.born = Math.pow(i / Math.max(1, sprites.length), .55) * SPAWN; });
   var px = Math.round(26 * k), open = null, closed = null;
-  loadImg('mascot-mini', function (img) {
-    if (img) { var fr = poseFrames('mini', img, px); open = fr.open; closed = fr.closed || fr.open; }
-    else { open = document.createElement('canvas'); open.width = open.height = px; drawBlob(open.getContext('2d'), px, false); closed = document.createElement('canvas'); closed.width = closed.height = px; drawBlob(closed.getContext('2d'), px, true); }
-  });
   var dark = isDark(), ringCol = dark ? 'rgba(238,240,255,.12)' : 'rgba(76,91,240,.12)', glow = dark ? 'rgba(185,168,255,' : 'rgba(76,91,240,';
   var shown_ = 0, finished = false, sz = clamp(S0 * .055 * Math.sqrt(140 / Math.max(140, sprites.length)), 7, S0 * .055), FLY = 650;
   if (per > 1) plus.textContent = 'each dot = ' + per + ' subagents';
-  T.every(function (now, dt, el) {
-    if (!open) return;
-    var t = reduced ? 1e9 : el;
+  loadImg('mascot-mini', function (img) {
+    if (T.dead) return;
+    if (img) { var fr = poseFrames('mini', img, px); open = fr.open; closed = fr.closed || fr.open; }
+    else { open = document.createElement('canvas'); open.width = open.height = px; drawBlob(open.getContext('2d'), px, false); closed = document.createElement('canvas'); closed.width = closed.height = px; drawBlob(closed.getContext('2d'), px, true); }
+    T.every(drawTeam);
+  });
+  function drawTeam(now, dt, el) {
+    var t = reduced ? SPAWN + FLY + 600 : el;
     g.clearRect(0, 0, S0, S0);
     rings.forEach(function (ring, i) {
       var ka = clamp((t - i * 60) / 500, 0, 1);
@@ -300,7 +301,7 @@ function team(T, cv, box, M, counter, big, plus, done) {
       } else {
         x = tx; y = ty;
         if (!sp.land) { sp.land = t; sp.blinkAt = t + 120; }
-        var lk = (t - sp.land) / 260; if (lk < 1) sq = Math.sin(lk * Math.PI) * (1 - lk);
+        var lk = (t - sp.land) / 260; if (!reduced && lk < 1) sq = Math.sin(lk * Math.PI) * (1 - lk);
       }
       var img = sp.blinkAt && t > sp.blinkAt && t < sp.blinkAt + 110 ? closed : open, w = s * (1 + sq * .3), h = s * (1 - sq * .28);
       g.drawImage(img, x - w / 2, y - h / 2 + (s - h) / 2, w, h);
@@ -316,7 +317,8 @@ function team(T, cv, box, M, counter, big, plus, done) {
       if (per > 1) { shown(plus); anim(plus, [{ opacity: 0 }, { opacity: 1 }], { dur: 400 }); }
       if (done) done();
     }
-  });
+    if (reduced) return false;
+  }
 }
 
 /* ── 13. last words ───────────────────────────────────────────────────── */
