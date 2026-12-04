@@ -1,15 +1,16 @@
 /**
- * The Wrapped page: one self-contained HTML file (fonts, styles, script and data inlined).
+ * The Wrapped page: one self-contained HTML file (fonts, illustrations, styles, script and data inlined).
  *
- * It cannot phone home: the CSP below allows no network source at all, the fonts are embedded,
- * and the data travels in a `<script type="application/json">` block whose `<`, `>`, `&` and
- * U+2028/2029 are escaped, so no user string can close the block or become markup. The runtime
- * (client.js) only ever writes data with `textContent`.
+ * It cannot phone home: the CSP below allows no network source at all, the fonts and images are embedded as
+ * data: URIs, and the data travels in a `<script type="application/json">` block whose `<`, `>`, `&` and
+ * U+2028/2029 are escaped, so no user string can close the block or become markup. The runtime (client/)
+ * only ever writes data with `textContent`.
  */
 import CSS from './page.css?raw';
-import CLIENT from './client.js?raw';
-import {EMBLEMS} from './assets.js';
-import {GEIST_MONO_WOFF2, GEIST_WOFF2, SERIF_ITALIC_WOFF2, SERIF_WOFF2} from './fonts.js';
+import {CLIENT} from './client.js';
+import {ASSETS} from './assets.js';
+import {COPY} from './copy.js';
+import {BRICOLAGE_WOFF2, DEPARTURE_WOFF2, DOTO_WOFF2, GEIST_WOFF2} from './fonts.js';
 import {postText, type WrappedData} from './model.js';
 
 export const CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; font-src data:";
@@ -23,14 +24,33 @@ export function scriptJson(value: unknown): string {
 
 const escapeText = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-const fontFace = (family: string, b64: string, weight = '100 900', style = 'normal') =>
-  `@font-face{font-family:"${family}";src:url(data:font/woff2;base64,${b64}) format("woff2");font-weight:${weight};font-style:${style};font-display:block}`;
+const fontFace = (family: string, b64: string, weight = '100 900', extra = '') =>
+  `@font-face{font-family:"${family}";src:url(data:font/woff2;base64,${b64}) format("woff2");font-weight:${weight};font-style:normal;font-display:block${extra}}`;
+
+/** The illustrations a page carries: what its slides use, and only the user's own personality emblem. */
+export function assetKeysFor(data: WrappedData): string[] {
+  const keys = new Set(['grain-tile', 'hero-2026-light', 'hero-2026-dark', 'scene-dawn', 'scene-sky', 'scene-snowfield', 'scene-noon',
+    'mascot-base', 'mascot-peek', 'mascot-wave', 'mascot-dizzy', 'mascot-mini', `emblem-${data.personality.id.replace(/_/g, '-')}`]);
+  if (data.first) keys.add('mascot-note');
+  if (data.bill) keys.add('mascot-shocked');
+  if (data.clock?.persona === 'night owl') keys.add('scene-night');
+  if (data.manners) keys.add(data.manners.thanks > data.manners.fbombs ? 'mascot-love' : 'mascot-ears');
+  if (data.lengths) keys.add('mascot-reading');
+  if (data.priciest) keys.add('scene-spotlight');
+  if (data.last) { keys.add('scene-night-snow'); keys.add('mascot-goodbye'); }
+  if (data.personality.scene === 'night') keys.add('scene-night');
+  keys.add('scene-night-snow'); // the dark share image
+  return [...keys].filter(k => ASSETS[k]);
+}
 
 export function renderWrappedPage(data: WrappedData): string {
-  // Only the user's own emblem travels in the page; with none embedded the page draws a procedural orb.
-  const emblem = EMBLEMS[data.personality.id];
-  const payload = {...data, emblem: emblem ? `data:image/webp;base64,${emblem}` : null,
-    post: {plain: postText(data, null), withMultiple: postText(data, 999).replace('999×', '{x}×')}};
+  const assets: Record<string, string> = {};
+  for (const k of assetKeysFor(data)) { const a = ASSETS[k]!; assets[k] = `data:image/${a.type};base64,${a.b64}`; }
+  const payload = {...data, assets,
+    post: {plain: postText(data, null), withMultiple: postText(data, 999).replace('999×', '{x}×')},
+    // the few lines the page itself decides (it knows the local time; the model does not)
+    eggs: {lateNight: COPY.hello.lateNight, go: COPY.hello.go, dizzy: COPY.eggs.dizzy, singularity: COPY.tokens.unlocked, bossLine: COPY.tokens.tier['boss'],
+      share: {story: COPY.share.story, wide: COPY.share.wide, post: COPY.share.post, replay: COPY.share.replay}}};
   const title = `${data.label === 'all time' ? 'your agents' : `your ${data.label}`}, wrapped · slopie`;
   return `<!doctype html>
 <html lang="en">
@@ -41,21 +61,23 @@ export function renderWrappedPage(data: WrappedData): string {
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>${escapeText(title)}</title>
-<style>${fontFace('Geist', GEIST_WOFF2)}${fontFace('Geist Mono', GEIST_MONO_WOFF2)}${fontFace('Instrument Serif', SERIF_WOFF2, '400')}${fontFace('Instrument Serif', SERIF_ITALIC_WOFF2, '400', 'italic')}
+<style>${fontFace('Bricolage Grotesque', BRICOLAGE_WOFF2, '200 800')}${fontFace('Doto', DOTO_WOFF2, '100 900', ';font-variation-settings:"ROND" 100')}${fontFace('Departure Mono', DEPARTURE_WOFF2, '400')}${fontFace('Geist', GEIST_WOFF2)}
 ${CSS}</style>
 </head>
 <body>
-<div id="aura-bg" class="aura" aria-hidden="true"></div>
+<div id="backdrop" aria-hidden="true"></div>
 <div id="card">
-<div id="aura-card" class="aura" aria-hidden="true"></div>
-<div id="veil" aria-hidden="true"></div>
+<div id="scene" aria-hidden="true"></div>
+<canvas id="specks" aria-hidden="true"></canvas>
 <div id="bars" aria-hidden="true"></div>
-<header id="top"><span id="brand" class="mono">slopie</span>
-<div id="ctl"><button id="pause" class="ico" aria-label="Pause" aria-pressed="false"></button><button id="sound" class="ico" aria-label="Sound" aria-pressed="false"></button><button id="theme" class="ico" aria-label="Light or dark"></button></div></header>
+<header id="top"><span class="brand">slopie</span>
+<div class="ctl"><button id="pause" class="ico" aria-label="Pause" aria-pressed="false"></button><button id="sound" class="ico" aria-label="Sound" aria-pressed="false"></button><button id="theme" class="ico" data-act="theme" aria-label="Light or dark"></button></div></header>
 <main id="stage"></main>
 <canvas id="fx" aria-hidden="true"></canvas>
-<footer id="foot"><button id="share" class="pill"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4m0 0L8 8m4-4 4 4M5 12v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg><span>Share this story</span></button><span id="hint" class="mono">\u2190 \u2192 move \u00b7 space pause \u00b7 100% local</span></footer>
+<footer id="foot"><button id="share" class="pill quiet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4m0 0L8 8m4-4 4 4M5 12v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg><span>share this</span></button><span id="hint">\u2190 \u2192 move \u00b7 space pause \u00b7 100% local</span></footer>
 </div>
+<section id="share-view" aria-label="share your year"></section>
+<header id="share-top"><button id="back" class="ico" aria-label="Back to the story"></button><span class="brand">slopie</span><div class="ctl"><button id="theme2" class="ico" data-act="theme" aria-label="Light or dark"></button></div></header>
 <div id="grain" aria-hidden="true"></div>
 <div id="toast" role="status"></div>
 <script type="application/json" id="wrapped-data">${scriptJson(payload)}</script>

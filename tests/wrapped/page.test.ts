@@ -1,16 +1,15 @@
-import fs from 'node:fs';
 import {runInNewContext} from 'node:vm';
-import path from 'node:path';
-import {fileURLToPath} from 'node:url';
 import {describe, expect, it} from 'vitest';
-import {CSP, renderWrappedPage, scriptJson} from '../../packages/cli/src/wrapped/page.js';
-import {EMBLEMS} from '../../packages/cli/src/wrapped/assets.js';
+import {assetKeysFor, CSP, renderWrappedPage, scriptJson} from '../../packages/cli/src/wrapped/page.js';
+import {ASSETS} from '../../packages/cli/src/wrapped/assets.js';
+import {CLIENT} from '../../packages/cli/src/wrapped/client.js';
+import {line, plain} from '../../packages/cli/src/wrapped/copy.js';
 import {wrappedModel, type WrappedData} from '../../packages/cli/src/wrapped/model.js';
 import {storySnapshot} from '../audit-ui/story-fixture.js';
 
 // SYNTHETIC data only. The hostile strings below are test vectors, not anybody's history.
-const here = path.dirname(fileURLToPath(import.meta.url));
-const CLIENT = fs.readFileSync(path.join(here, '../../packages/cli/src/wrapped/client.js'), 'utf8');
+/** A top-level function of the runtime, as source (client modules declare them at column 0). */
+const fnSource = (name: string) => { const i = CLIENT.indexOf(`\nfunction ${name}(`); return CLIENT.slice(i + 1, CLIENT.indexOf('\n}\n', i) + 2); };
 const HOSTILE = ['</script><script>alert(1)</script>', '<img src=x onerror=alert(2)>', 'line\u2028break\u2029para', '<!-- <script>', '&amp; "quoted" \'single\'', '${7*7} {{7*7}}'];
 
 function hostileData(): WrappedData {
@@ -41,7 +40,11 @@ describe('the Wrapped page', () => {
     expect(clean).not.toMatch(/\bsrc=["']?(?!data:)/i);
     for (const api of ['fetch(', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'sendBeacon', 'import(', 'Worker(', 'navigator.share', 'window.open', 'location.href =', 'location.assign']) expect(CLIENT, api).not.toContain(api);
     // fonts, and the grain: an feTurbulence SVG (its xmlns is a namespace id, percent-encoded; nothing is fetched)
-    expect([...clean.matchAll(/url\(([^)]*)\)/g)].every(m => m[1]!.startsWith('data:font/woff2;base64,') || m[1]!.startsWith('"data:image/svg+xml,'))).toBe(true);
+    const css = clean.match(/<style>([\s\S]*?)<\/style>/)![1]!;
+    expect([...css.matchAll(/url\(([^)]*)\)/g)].every(m => m[1]!.startsWith('data:font/woff2;base64,'))).toBe(true);
+    // the runtime sets url() only from embedded data: URIs (assets, a canvas) or an in-SVG fragment
+    expect([...CLIENT.matchAll(/url\(([^)]*)\)?/g)].map(m => m[1])).toEqual(["' + (ASSET['grain-tile'] || c.toDataURL('image/png'", "' + src + '", '#orb']);
+    expect(Object.values(JSON.parse(dataBlock(clean)).assets as Record<string, string>).every(v => /^data:image\/(webp|png);base64,/.test(v))).toBe(true);
   });
 
   it('writes data with textContent only: no HTML sinks in the runtime', () => {
@@ -49,26 +52,16 @@ describe('the Wrapped page', () => {
     expect(() => new Function(CLIENT)).not.toThrow(); // it parses
   });
 
-  it('renders both prompt slides with their timestamp when an excerpt is unavailable', () => {
-    const D = {first: {text: null, when: 'Jan 2 at 3:04 PM'}, last: {text: null, when: 'Oct 6 at 7:08 AM'}};
-    const rendered: Record<string, unknown[]> = {};
-    const slide = (id: string, _palette: unknown, render: (s: {children: unknown[]}, n: number) => void) => {
-      const children: unknown[] = [];
-      render({children}, 1);
-      rendered[id] = children;
-    };
-    const runtime = {D, slide, C: {}, YEAR: '2026', kick: () => '', hl: () => '',
-      sub: (parts: string[]) => ({children: parts}), el: (tag: string, _cls?: string, text?: string) => text ?? tag,
-      add: (target: {children: unknown[]}, ...parts: unknown[]) => { target.children.push(...parts); return target; }, seq: () => {}};
-    const helper = CLIENT.indexOf('  function promptCard(');
-    runInNewContext(CLIENT.slice(helper, CLIENT.indexOf('\n\n', helper)), runtime);
-    for (const id of ['first', 'last']) {
-      const start = CLIENT.lastIndexOf('  if (D.', CLIENT.indexOf("slide('" + id + "',"));
-      const end = CLIENT.indexOf('\n\n', start);
-      runInNewContext(CLIENT.slice(start, end), runtime);
-    }
-    expect(rendered.first).toContainEqual({children: ['Jan 2 at 3:04 PM', 'br', '(too long to quote)']});
-    expect(rendered.last).toContainEqual({children: ['Oct 6 at 7:08 AM', 'br', '(too long to quote)']});
+  it('renders a prompt card with its timestamp when an excerpt is unavailable, and both prompt slides use it', () => {
+    const made: unknown[] = [];
+    const el = (tag: string, cls?: string, text?: string) => { const n = {tag, cls, text, children: [] as unknown[]}; made.push(n); return n; };
+    const add = (target: {children: unknown[]}, ...parts: unknown[]) => { target.children.push(...parts.filter(Boolean)); return target; };
+    const promptCard = runInNewContext(fnSource('promptCard') + '\npromptCard', {el, add, noteCard: () => 'note'}) as (p: unknown, k: string) => {children: {text?: string}[]};
+    const card = promptCard({text: null, when: 'Jan 2, 3:04 pm'}, 'first');
+    expect(card.children.map(c => c.text)).toContain('Jan 2, 3:04 pm');
+    expect(promptCard({text: 'hi', when: 'x'}, 'first')).toBe('note');
+    expect(CLIENT).toContain("promptCard(D.first, 'first')");
+    expect(CLIENT).toContain("promptCard(D.last, 'last')");
   });
 
   it('synchronizes the quote and toggle accessibility states when concealment changes', () => {
@@ -79,8 +72,7 @@ describe('the Wrapped page', () => {
       setAttribute(key: string, value: string) { this.attributes[key] = value; }
       addEventListener(_name: string, listener: Element['click']) { this.click = listener; }
     }
-    const start = CLIENT.indexOf('  function noteCard(');
-    const code = CLIENT.slice(start, CLIENT.indexOf('\n\n', start));
+    const code = fnSource('noteCard');
     const hideState = {pri: true};
     const noteCard = runInNewContext(code + "\nnoteCard", {hideState, el: () => new Element(), setIcon: () => {}, store: () => {},
       add: (target: Element, ...children: Element[]) => { target.children.push(...children); return target; }}) as (text: string, when: string, key: string) => Element;
@@ -109,17 +101,33 @@ describe('the Wrapped page', () => {
     expect(scriptJson({a: '</script>\u2028&'})).toBe('{"a":"\\u003c/script\\u003e\\u2028\\u0026"}');
   });
 
-  it('is one self-contained file under 600 KB, carrying only the user\'s own emblem', () => {
+  it('is one self-contained file under 1.6 MB with the frost type, carrying only the user\'s own emblem', () => {
     const d = wrappedModel(storySnapshot(), {year: 2026, name: 'Robin'});
     const page = renderWrappedPage(d);
-    expect(Buffer.byteLength(page)).toBeLessThan(600 * 1024);
-    const own = EMBLEMS[d.personality.id];
-    if (own) expect(page).toContain(own.slice(0, 200));
-    for (const [id, b64] of Object.entries(EMBLEMS)) if (id !== d.personality.id && b64) expect(page, id).not.toContain(b64.slice(0, 200));
-    expect((page.match(/data:image\/webp;base64,/g) ?? []).length).toBeLessThanOrEqual(1);
-    expect(page).toContain('font-family:"Instrument Serif"');
+    expect(Buffer.byteLength(page)).toBeLessThan(1.6 * 1024 * 1024);
     expect(page.startsWith('<!doctype html>')).toBe(true);
-    expect(page).toContain('font-family:"Geist"');
-    expect(page).toContain('font-family:"Geist Mono"');
+    for (const f of ['Bricolage Grotesque', 'Doto', 'Departure Mono', 'Geist']) expect(page).toContain(`font-family:"${f}"`);
+    expect(page).not.toContain('Instrument Serif');
+    expect(page).not.toMatch(/font-style:\s*italic/);
+    const own = `emblem-${d.personality.id.replace(/_/g, '-')}`;
+    for (const [k, a] of Object.entries(ASSETS)) {
+      if (!k.startsWith('emblem-')) continue;
+      if (k === own) expect(page, k).toContain(a.b64.slice(0, 200)); else expect(page, k).not.toContain(a.b64.slice(0, 200));
+    }
+    // every embedded image is one the page's slides use, and every one is a data: URI
+    for (const k of assetKeysFor(d)) expect(ASSETS[k], k).toBeDefined();
+    expect(assetKeysFor({...d, last: null, priciest: null}).includes('scene-spotlight')).toBe(false);
+  });
+
+  it('nothing is heavier than 600 and nothing is italic in the stylesheet', () => {
+    const css = renderWrappedPage(wrappedModel(storySnapshot(), {year: 2026, name: 'Robin'})).match(/<style>([\s\S]*?)<\/style>/)![1]!.replace(/url\([^)]*\)/g, '');
+    for (const m of css.matchAll(/font(?:-weight)?:\s*(\d{3})\b/g)) expect(Number(m[1]), m[0]).toBeLessThanOrEqual(600);
+    for (const m of css.matchAll(/"wght"\s*(\d+)/g)) expect(Number(m[1]), m[0]).toBeLessThanOrEqual(600);
+    expect(css).not.toMatch(/italic/);
+  });
+
+  it('parses copy markup before it substitutes values, so a typed phrase never becomes markup', () => {
+    expect(line("you said *'{phrase}'* {n} times.", {phrase: '*boom* ~x~ {n}', n: 3})).toEqual([['you said ', ''], ["'*boom* ~x~ {n}'", 'em'], [' 3 times.', '']]);
+    expect(plain(line('~squiggle~ and *accent*'))).toBe('squiggle and accent');
   });
 });
