@@ -239,15 +239,13 @@ if (D.managing) slide('team', { scene: 'scene-snowfield', cls: 'mirror', dur: 94
   };
 });
 /**
- * Up to 400 mini slopies pop out of the big one, accelerating, and fly on curved paths into twelve month
- * orbits (Jan inner → Dec outer). Each lands with a squash and a blink. Above 400, each sprite stands for
+ * Up to 400 mini slopies pop out of the big one, accelerating, and fly on curved paths into month
+ * orbits (earliest inside), or a single orbit when only the total is available. Each lands with a squash and a blink. Above 400, each sprite stands for
  * several subagents and the remainder shows as "+ N". Canvas 2D with pre-rendered sprites.
  */
 function team(T, cv, box, M, counter, big, plus, done) {
   var S0 = box.clientWidth, g = fitCanvas(cv, S0, S0), c0 = S0 / 2, k = dpr();
-  var months = [];
-  if (D.year !== null && D.year !== undefined) for (var m = 1; m <= 12; m++) { var ym = D.year + '-' + (m < 10 ? '0' : '') + m, f = M.months.filter(function (x) { return x.month === ym; })[0]; months.push({ month: ym, n: f ? f.n : 0 }); }
-  else months = M.months.slice(-12);
+  var months = M.months.filter(function (m) { return m.n > 0; }).slice(-12);
   if (!months.length) months = [{ month: '', n: M.total }];
   var sum = months.reduce(function (a, b) { return a + b.n; }, 0) || 1, CAP = 400, per = Math.max(1, Math.ceil(sum / CAP));
   var peak = Math.max.apply(null, months.map(function (x) { return x.n; }));

@@ -19,6 +19,14 @@ function luminance(color) {
   return .2126 * r + .7152 * g + .0722 * b;
 }
 
+function variant(html, change) {
+  return html.replace(/(<script type="application\/json" id="wrapped-data">)(.*?)<\/script>/, (_, tag, json) => {
+    const data = JSON.parse(json);
+    change(data);
+    return tag + JSON.stringify(data).replaceAll('<', '\\u003c') + '</script>';
+  });
+}
+
 async function show(page, id) {
   const card = page.locator('#card');
   for (let i = 0; i < 16; i++) {
@@ -121,10 +129,8 @@ test('Wrapped polish on the synthetic demo', async t => {
 
   await t.test('skipping the 50B reveal removes both overlays immediately', async () => {
     const unlockDemo = join(dir, 'unlock.html');
-    writeFileSync(unlockDemo, html.replace(/(<script type="application\/json" id="wrapped-data">)(.*?)<\/script>/, (_, tag, json) => {
-      const data = JSON.parse(json);
+    writeFileSync(unlockDemo, variant(html, data => {
       data.tokens = {...data.tokens, total: 50e9, short: '50B', tier: data.tiers.length - 1};
-      return tag + JSON.stringify(data).replaceAll('<', '\\u003c') + '</script>';
     }));
     const tab = await browser.newPage({reducedMotion: 'no-preference'});
     try {
@@ -201,6 +207,34 @@ test('Wrapped polish on the synthetic demo', async t => {
       await tab.waitForFunction(() => window.teamPaints > 0);
       await new Promise(resolve => setTimeout(resolve, 350));
       assert.equal(await tab.evaluate(() => window.teamPaints), 1);
+    } finally { await tab.close(); }
+  });
+
+  await t.test('a team of twelve without monthly data draws all twelve sprites on one orbit', async () => {
+    const smallDemo = join(dir, 'small-team.html');
+    writeFileSync(smallDemo, variant(html, data => {
+      data.managing = {total: 12, months: [], firstMonth: null, peakMonth: null, peak: 0};
+    }));
+    const tab = await browser.newPage({reducedMotion: 'reduce'});
+    try {
+      await tab.addInitScript(() => {
+        window.ringRadii = [];
+        window.teamSprites = 0;
+        const arc = CanvasRenderingContext2D.prototype.arc;
+        const draw = CanvasRenderingContext2D.prototype.drawImage;
+        CanvasRenderingContext2D.prototype.arc = function (x, y, r, ...rest) {
+          if (this.canvas.matches('.orbits > canvas')) window.ringRadii.push(r);
+          return arc.call(this, x, y, r, ...rest);
+        };
+        CanvasRenderingContext2D.prototype.drawImage = function (...args) {
+          if (this.canvas.matches('.orbits > canvas')) window.teamSprites++;
+          return draw.apply(this, args);
+        };
+      });
+      await tab.goto(pathToFileURL(smallDemo).href);
+      await show(tab, 'team');
+      await tab.locator('.s-team .num', {hasText: '12'}).waitFor();
+      assert.deepEqual(await tab.evaluate(() => [window.teamSprites, new Set(window.ringRadii).size]), [12, 1]);
     } finally { await tab.close(); }
   });
 

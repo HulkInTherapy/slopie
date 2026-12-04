@@ -307,7 +307,7 @@ export function wrappedModel(snapshot: AuditSnapshot, o: WrappedOptions = {}): W
 
   // ── managing
   const orch = card('orchestrator');
-  const subMonths = (orch?.chart.series[0]?.points ?? []).filter(p => typeof p.x === 'string' && inYear(p.x)).map(p => ({month: String(p.x), n: p.y}));
+  const subMonths = (orch?.chart.series[0]?.points ?? []).filter(p => typeof p.x === 'string' && inYear(p.x) && p.y > 0).map(p => ({month: String(p.x), n: p.y}));
   const subsTotal = t?.subagents ?? 0;
   const peakM = subMonths.reduce<{month: string; n: number} | null>((b, m) => (!b || m.n > b.n ? m : b), null);
   const managing = subsTotal >= 5 ? {total: subsTotal, months: subMonths, firstMonth: subMonths.find(m => m.n > 0)?.month ?? null,
