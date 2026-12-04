@@ -14,7 +14,7 @@ export async function runAuditOverview(o: AuditOptions, {redactStory = false} = 
   if (o.online) process.env['SLOPIE_ONLINE'] = '1';
   let options: AuditOverviewOptions = {
     launch: true, tone: o.tone as AuditTone | undefined,
-    claudeDir: o.claudeDir, codexDir: o.codexDir, piDir: o.piDir, opencodeDir: o.opencodeDir, grokDir: o.grokDir, grokCliDir: o.grokCliDir, potsherdDir: o.potsherdDir,
+    claudeDir: o.claudeDir, codexDir: o.codexDir, piDir: o.piDir, opencodeDir: o.opencodeDir, grokDir: o.grokDir, grokCliDir: o.grokCliDir, t3Dir: o.t3Dir, potsherdDir: o.potsherdDir,
     harnesses: harnesses as AuditHarness[] | undefined, project: o.project, since: o.since, until: o.until, timezone: o.timezone,
     // Developer/benchmark seam: point the derived cache somewhere else (e.g. a fresh dir for a cold run).
     ...(process.env['SLOPIE_AUDIT_CACHE_DIR'] ? {derivedCacheDir: process.env['SLOPIE_AUDIT_CACHE_DIR']} : {}),

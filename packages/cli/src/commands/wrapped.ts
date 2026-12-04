@@ -50,6 +50,8 @@ export function publicWrapped(d: WrappedData) {
   return {
     v: d.v, label: d.label, year: d.year, range: d.range, generatedAt: d.generatedAt, logsStart: d.logsStart,
     totals: {...d.totals},
+    ...(d.apps?.length ? {apps: d.apps.map(app => ({name: app.name, sessions: app.sessions, prompts: app.prompts,
+      models: app.models.map(m => ({provider: m.provider, model: m.model, runs: m.runs}))}))} : {}),
     tokens: {...d.tokens}, tier: d.tiers[d.tokens.tier]?.name ?? null, tiers: d.tiers.map(t => ({...t})),
     bill: d.bill ? {usd: d.bill.usd, exact: d.bill.exact, activeMonths: d.bill.activeMonths, multiple: d.bill.multiple, monthly: d.bill.monthly.map(m => ({...m}))} : null,
     calendar: {start: d.calendar.start, span: d.calendar.span, counts: [...d.calendar.counts], activeDays: d.calendar.activeDays, streak: d.calendar.streak, busiest: d.calendar.busiest ? {...d.calendar.busiest} : null},
@@ -132,7 +134,7 @@ export async function runWrapped(o: WrappedCommandOptions): Promise<number> {
   }
 
   const options: AuditOverviewOptions = {
-    launch: true, claudeDir: o.claudeDir, codexDir: o.codexDir, piDir: o.piDir, opencodeDir: o.opencodeDir, grokDir: o.grokDir, grokCliDir: o.grokCliDir, potsherdDir: o.potsherdDir,
+    launch: true, claudeDir: o.claudeDir, codexDir: o.codexDir, piDir: o.piDir, opencodeDir: o.opencodeDir, grokDir: o.grokDir, grokCliDir: o.grokCliDir, t3Dir: o.t3Dir, potsherdDir: o.potsherdDir,
     harnesses: harnesses as AuditHarness[] | undefined, project: o.project, since, until, timezone: zone,
     ...(process.env['SLOPIE_AUDIT_CACHE_DIR'] ? {derivedCacheDir: process.env['SLOPIE_AUDIT_CACHE_DIR']} : {}),
   };
@@ -175,7 +177,7 @@ export async function runWrapped(o: WrappedCommandOptions): Promise<number> {
     file = writeWrappedPage(data);
     spawnBackgroundSync(o);
     if (o.open !== false) opened = await openFile(file);
-    const r = await trailer.play({label: data.label, tokens: data.tokens.value, usd: data.bill?.usd ?? null, verdict: data.verdict.name, tagline: data.verdict.tagline, path: home(file), opened});
+    const r = await trailer.play({label: data.label, tokens: data.tokens.value, usd: data.bill?.usd ?? null, verdict: data.verdict.name, tagline: data.verdict.tagline, path: home(file), opened, apps: data.apps});
     if (r === 'cancelled') return 130;
   } finally {
     trailer.stop();

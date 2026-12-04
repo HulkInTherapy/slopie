@@ -85,6 +85,7 @@ export interface WrappedData {
   /** Set when the window opens before the first log line (the year started before the logs did). */
   logsStart: string | null;
   sourceNames?: string[];
+  apps?: AuditSnapshot['apps'];
   totals: {prompts: number; sessions: number; activeDays: number; projects: number};
   tokens: {value: number; short: string; novels: number; tier: number};
   /** The ladder, lowest first; the hidden top tier's name travels only when it is reached. */
@@ -361,8 +362,9 @@ export function wrappedModel(snapshot: AuditSnapshot, o: WrappedOptions = {}): W
     name: cleanName(o.name),
     generatedAt: (o.now ?? new Date()).toISOString(),
     logsStart,
-    ...(snapshot.sources.some(s => (s.harness === 'grok' || s.harness === 'grok-cli') && s.conversations > 0) ? {
-      sourceNames: snapshot.sources.filter(s => s.conversations > 0).map(s => harnessName(s.harness)),
+    ...(snapshot.apps?.length ? {apps: snapshot.apps} : {}),
+    ...(snapshot.apps?.length || snapshot.sources.some(s => (s.harness === 'grok' || s.harness === 'grok-cli') && s.conversations > 0) ? {
+      sourceNames: [...new Set([...snapshot.sources.filter(s => s.conversations > 0).map(s => harnessName(s.harness)), ...(snapshot.apps ?? []).map(app => app.name)])],
     } : {}),
     totals: {prompts: t?.prompts ?? 0, sessions: t?.sessions ?? 0, activeDays, projects: t?.projects ?? 0},
     tokens: {value: tokens, short: shortNumber(tokens), novels: Math.round(tokens / 120_000), tier},

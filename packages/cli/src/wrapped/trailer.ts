@@ -21,6 +21,7 @@ export interface TrailerFacts {
   path: string;
   /** The browser was asked to open it. */
   opened: boolean;
+  apps?: import('@potsherd/core').AuditSnapshot['apps'];
 }
 export interface TrailerState {
   progress?: AuditProgressDetail;
@@ -38,7 +39,7 @@ const SPINNER = ['◐', '◓', '◑', '◒'];
 const ASCII_SPINNER = ['-', '\\', '|', '/'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const SOURCE_NAMES = {claude: 'claude code', codex: 'codex', pi: 'pi', opencode: 'opencode',
-  cursor: 'cursor', gemini: 'gemini', copilot: 'copilot', antigravity: 'antigravity', grok: 'Grok Build', 'grok-cli': 'Grok CLI'};
+  cursor: 'cursor', gemini: 'gemini', copilot: 'copilot', antigravity: 'antigravity', grok: 'Grok Build', 'grok-cli': 'Grok CLI', t3code: 'T3 Code'};
 const number = new Intl.NumberFormat('en-US');
 const money = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD'});
 
@@ -76,7 +77,7 @@ function scanBlock(c: Canvas, state: TrailerState, frame: number): void {
   const harnesses = progress?.harnesses.filter(h => h.discovered && (!h.absent || h.prompts > 0)) ?? [];
   const {tokens, usd: dollars, month, monthsRead} = progress?.wrapped ?? {tokens: 0, usd: null, month: null, monthsRead: 0};
   const combining = progress?.stage === 'aggregating' || progress?.stage === 'detecting' || progress?.stage === 'ready';
-  const rows = harnesses.slice(0, Math.max(0, c.h - 11));
+  const rows = [...harnesses.filter(h => h.harness === 't3code'), ...harnesses.filter(h => h.harness !== 't3code')].slice(0, Math.max(0, c.h - 11));
   const top = Math.max(3, Math.floor((c.h - (6 + rows.length)) / 2));
   const spinner = (unicode ? SPINNER : ASCII_SPINNER)[frame % 4];
   const heading = progress?.stage === 'detecting' ? 'Finding patterns' : combining ? 'Putting it together'
@@ -154,6 +155,21 @@ export function trailerFrame(state: TrailerState, t: number, w: number, h: numbe
     const top = Math.floor(h / 2) - 2;
     centre(c, top, `your ${f.label === 'all time' ? '' : f.label + ' '}Wrapped ${f.opened ? 'is open in your browser' : 'is ready'}`, fade(C.text, a), true);
     centre(c, top + 2, '→ ' + f.path, fade(C.accentHi, a));
+    const app = f.apps?.[0];
+    if (app && top + 4 < h - 3) {
+      centre(c, top + 4, `${app.name} · ${number.format(app.sessions)} sessions`, fade(C.text2, a));
+      const groups = new Map<string, string[]>();
+      for (const m of app.models) {
+        const names = groups.get(m.provider) ?? [];
+        names.push(m.model);
+        groups.set(m.provider, names);
+      }
+      let y = top + 5;
+      for (const [provider, models] of groups) {
+        if (y >= h - 3) break;
+        centre(c, y++, `${provider === 'claudeAgent' ? 'Claude' : provider} · ${models.join(', ')}`, fade(C.text3, a));
+      }
+    }
   }
   return c;
 }

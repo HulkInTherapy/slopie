@@ -24,6 +24,7 @@ export interface GlobalOptions {
   opencodeDir?: string;
   grokDir?: string;
   grokCliDir?: string;
+  t3Dir?: string;
   potsherdDir?: string;
   quiet?: boolean;
   yes?: boolean;

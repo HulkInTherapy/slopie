@@ -12,7 +12,8 @@ import {digest} from './source.js';
 import {PriceBook, usageCost} from './pricing.js';
 import {canonicalModel} from './model-names.js';
 import type {HistoryEntry, PromptFact, SourceFacts, UsageFact} from './extract.js';
-import {AUDIT_HARNESSES, type AuditConversation, type AuditEvidenceRoute, type AuditHarness, type AuditPrompt} from './contracts.js';
+import {AUDIT_HARNESSES, type AuditApp, type AuditConversation, type AuditEvidenceRoute, type AuditHarness, type AuditPrompt} from './contracts.js';
+import type {T3Session} from '../sources/t3code.js';
 import type {ModelAggregate} from './launch-contracts.js';
 
 export interface AggregateScope {
@@ -113,6 +114,7 @@ export interface Aggregate {
   /** Model context around each human prompt, for language attribution. */
   around: Map<string, {before: string | null; beforeProvider: string | null; after: string | null; afterProvider: string | null}>;
   models: ModelRow[];
+  app: AuditApp | null;
   harness: Record<AuditHarness, HarnessTotals>;
   tokens: {input: number; output: number; cacheRead: number; cacheWrite: number; reasoning: number};
   costUsd: number;
@@ -191,7 +193,7 @@ export function aggregate(input: AggregateInput): Aggregate {
   let excludedSources = 0;
   const completeness = (s: SourceFacts) => s.usage.length + s.prompts.length;
   const sources = input.sources
-    .filter(s => harnessSet.has(s.harness))
+    .filter(s => harnessSet.has(s.harness) || (harnessSet.has('t3code') && !!s.t3?.length))
     .sort((a, b) => (a.startedAt ?? '').localeCompare(b.startedAt ?? '') || (a.firstAt ?? 0) - (b.firstAt ?? 0)
       // Parents before children and originals before forks, so a replayed copy never claims the original's identity.
       || Number(a.child) - Number(b.child) || Number(!!a.forkedFrom) - Number(!!b.forkedFrom)
@@ -219,7 +221,7 @@ export function aggregate(input: AggregateInput): Aggregate {
     rootMemo.set(k, root);
     return root;
   };
-  const eventScope = (s: SourceFacts): string => s.harness === 'codex' || s.harness === 'pi' || s.harness === 'grok' || s.harness === 'grok-cli'
+  const eventScope = (s: SourceFacts): string => s.harness === 'codex' || s.harness === 'pi' || s.harness === 'grok' || s.harness === 'grok-cli' || s.harness === 't3code'
     ? `${s.harness}:${lineage(s)}` : '';
   const forgottenForks = new Set<SourceFacts>();
   if (policy.forgotten.size) for (const s of sources) {
@@ -277,7 +279,7 @@ export function aggregate(input: AggregateInput): Aggregate {
   let lastDayAcc: {usd: number} | undefined, lastMonthAcc: {usd: number} | undefined, lastModelKey: string | null = null;
   let lastModel: UsageSummary['models'] extends Map<string, infer M> ? M | undefined : never, lastTuple: Tokens4 | null = null;
   for (const {u, s} of usageRows) {
-    const price = book.lookup(u.model);
+    const price = u.unpriced ? null : book.lookup(u.model);
     const fast = u.tier === 'fast' || (s.harness === 'codex' && u.tier === undefined && input.codexFastDefault);
     const cost = price ? usageCost(u, price, fast) : 0;
     const tierEstimate = !!price && !!u.aggregateUsage && u.reportedCostUsd === undefined && price.tiers.length > 0;
@@ -366,7 +368,7 @@ export function aggregate(input: AggregateInput): Aggregate {
     rawStart: null, rawEnd: null, startUtf16: 0, endUtf16: text.length, snapshotId: input.snapshotId,
   });
   const originBasis = (h: AuditHarness): AuditPrompt['originBasis'] =>
-    h === 'claude' ? 'claude_prompt_id' : h === 'codex' ? 'codex_human_marker' : h === 'pi' ? 'pi_user_projection' : h === 'opencode' ? 'opencode_user_projection' : h === 'grok' || h === 'grok-cli' ? 'grok_user_projection' : 'unknown';
+    h === 't3code' ? 't3code_user_projection' : h === 'claude' ? 'claude_prompt_id' : h === 'codex' ? 'codex_human_marker' : h === 'pi' ? 'pi_user_projection' : h === 'opencode' ? 'opencode_user_projection' : h === 'grok' || h === 'grok-cli' ? 'grok_user_projection' : 'unknown';
 
   const conversationFor = (h: AuditHarness, nativeId: string, parent: string | null, title: string | null, project: string | null, file: string | null): Conversation => {
     const id = sid(h, nativeId);
@@ -417,11 +419,15 @@ export function aggregate(input: AggregateInput): Aggregate {
   };
 
   const transcriptSessions = new Set<string>();
+  for (const s of sources) if (s.harness === 't3code' && s.prompts.some(p => p.kind === 'human')) {
+    for (const t of s.t3 ?? []) if (t.native?.harness === 'claude') transcriptSessions.add(t.native.id);
+  }
   for (const s of input.sources) if (s.harness === 'claude' && !s.child) for (const sid of s.sessionIds ?? [s.sessionId]) transcriptSessions.add(sid);
   const scoped = scope.project !== null || scope.eventFrom !== null || scope.asOf !== null;
   const activeIds = new Set<string>();
   for (const {s} of usageRows) activeIds.add(selfId(s));
   const imported = input.codexImported ?? new Set<string>();
+  const t3ByConversation = new Map<string, Set<T3Session>>();
   let automatedRuns = 0;
   const automatedSeen = new Set<string>();
   for (const s of sources) {
@@ -434,6 +440,12 @@ export function aggregate(input: AggregateInput): Aggregate {
     if (!active || (!projectAllowed(s.project) && !inScopePrompt)) continue;
     const entry = conversationFor(s.harness, s.sessionId, s.child ? s.parentId : null, s.title, s.project, s.file);
     if (s.child) entry.conversation.child = true;
+    if (s.t3?.length) {
+      const bindings = t3ByConversation.get(id) ?? new Set();
+      for (const t of s.t3) bindings.add(t);
+      t3ByConversation.set(id, bindings);
+      entry.conversation.client = 'T3 Code';
+    }
     stretch(entry.conversation, s.firstAt);
     stretch(entry.conversation, s.lastAt);
     if (s.harness === 'claude' && !s.child) for (const sid of s.sessionIds ?? [s.sessionId]) topClaudeSessions.add(sid);
@@ -493,6 +505,48 @@ export function aggregate(input: AggregateInput): Aggregate {
     if (c.conversation.child) { children++; t.childConversations++; }
     else if (c.conversation.harness !== 'claude' && !automatedSeen.has(c.conversation.id)) t.conversations++;
   }
+  const t3ByThread = new Map<string, string>();
+  const t3ByRun = new Map<string, string>();
+  const appModels = new Map<string, AuditApp['models'][number]>();
+  const modelRow = (provider: string, model: string) => {
+    const key = JSON.stringify([provider, model]);
+    const row = appModels.get(key) ?? {provider, model, runs: 0};
+    appModels.set(key, row);
+    return row;
+  };
+  const seenRuns = new Set<string>();
+  let t3Sessions = 0, t3Prompts = 0;
+  for (const [id, bindings] of t3ByConversation) {
+    const c = conversations.get(id)!.conversation;
+    if (!c.child && !automatedSeen.has(id)) t3Sessions++;
+    t3Prompts += c.promptCount ?? 0;
+    const options = new Map<string, NonNullable<AuditConversation['modelOptions']>[number]>();
+    for (const t of bindings) {
+      t3ByThread.set(t.thread, id);
+      if (!t.runs.length && t.defaultModel) modelRow(t.provider, t.defaultModel);
+      for (const r of t.runs) {
+        t3ByRun.set(r.id, id);
+        if (!r.model || !r.started || !inRange(r.at ? Date.parse(r.at) : null)) continue;
+        if (!seenRuns.has(r.id)) { seenRuns.add(r.id); modelRow(t.provider, r.model).runs++; }
+        const choice = {provider: t.provider, model: r.model, ...(r.effort ? {effort: r.effort} : {}),
+          ...(r.fastMode === undefined ? {} : {fastMode: r.fastMode})};
+        options.set(JSON.stringify(choice), choice);
+      }
+    }
+    if (options.size) c.modelOptions = [...options.values()];
+  }
+  for (const [id, bindings] of t3ByConversation) {
+    const t = [...bindings].find(s => s.parentThread !== null);
+    if (!t) continue;
+    const parent = (t.parentRun && t3ByRun.get(t.parentRun)) || t3ByThread.get(t.parentThread!);
+    if (parent && parent !== id) {
+      const c = conversations.get(id)!.conversation;
+      c.t3ParentId = parent;
+      if (c.harness === 't3code') c.parentId = parent;
+    }
+  }
+  const app: AuditApp | null = t3ByConversation.size ? {name: 'T3 Code', sessions: t3Sessions, prompts: t3Prompts,
+    models: [...appModels.values()].sort((a, b) => a.provider.localeCompare(b.provider) || b.runs - a.runs || a.model.localeCompare(b.model))} : null;
   // A Claude transcript can carry more than one session id; count distinct ids.
   harness.claude.conversations = topClaudeSessions.size + historyOnlyConversations;
   const top = Object.values(harness).reduce((n, t) => n + t.conversations, 0);
@@ -533,7 +587,7 @@ export function aggregate(input: AggregateInput): Aggregate {
 
   return {
     story: {refs, costOf, sources, primary, rows: usageRows, usage: summary}, automatedRuns,
-    conversations: list, prompts, around, models: modelRows, harness, tokens, costUsd, estimatedCostUsd, aggregatePriceEstimate, familyPriceEstimate,
+    conversations: list, prompts, around, models: modelRows, app, harness, tokens, costUsd, estimatedCostUsd, aggregatePriceEstimate, familyPriceEstimate,
     responses: usageRows.length, unpricedResponses, unpricedTokens, inferredModelResponses, compactionResponses,
     topLevelConversations: top, childConversations: children, historyOnlyConversations,
     projects: [...projectRows.values()].map(r => ({id: r.id, path: r.path, humanPrompts: r.humanPrompts, conversations: r.conversations.size}))

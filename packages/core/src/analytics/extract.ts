@@ -37,7 +37,7 @@ import {StreamHashes} from './copy-prune.js';
  */
 export const FACTS_VERSION = 14;
 
-export type NativeHarness = Exclude<AuditHarness, 'opencode' | 'cursor' | 'gemini' | 'copilot' | 'antigravity' | 'grok-cli'>;
+export type NativeHarness = Exclude<AuditHarness, 'opencode' | 'cursor' | 'gemini' | 'copilot' | 'antigravity' | 'grok-cli' | 't3code'>;
 
 export interface UsageFact {
   /** De-duplication key (see `aggregate.ts`); null when the record has no stable identity. */
@@ -74,6 +74,8 @@ export interface UsageFact {
   aggregateUsage?: boolean;
   /** Persisted usage belongs to a session, with no verified mapping to a prompt. */
   unlinkedUsage?: boolean;
+  /** A partial projection or aggregate with no reliable per-model price basis. */
+  unpriced?: boolean;
   /** Inherited from a Grok fork ancestor. */
   inherited?: boolean;
 }
@@ -138,6 +140,8 @@ export interface SourceFacts {
   forkedFrom?: string | null;
   /** Grok Build's on-disk subagent links and prompt-ledger attribution. */
   grokParent?: string;
+  /** Run attribution joined after native parsing. Kept out of the per-file facts cache. */
+  t3?: readonly import('../sources/t3code.js').T3Session[];
   grokBilledChildren?: {id: string; from: number; through: number; billedAt: number}[];
   /** Read from potsherd's rescue archive (a copy of a session a harness may have deleted). */
   archived?: boolean;

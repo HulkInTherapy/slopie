@@ -12,6 +12,7 @@ import {probeFile, type Probe} from '../analytics/copy-prune.js';
 import type {ScanJob} from '../analytics/scan-pool.js';
 import {claudeDesktopRoots, nativeAuditRoots} from '../analytics/native-census.js';
 import {ADAPTER_HARNESSES, antigravityCensus, discoverAdapter, type AdapterHarness} from '../analytics/adapter-facts.js';
+import {t3Databases, t3DataDir, t3NativeHomes} from './t3code.js';
 import {grokBuildInputs, grokRoots} from './grok.js';
 import type {SessionSource} from '../adapters/types.js';
 import type {AuditHarness, AuditOverviewOptions} from '../analytics/contracts.js';
@@ -22,6 +23,8 @@ export interface Discovered {
   opencodeDatabases: string[];
   opencodeJson: string[];
   grokCliDatabases: string[];
+  t3Databases: string[];
+  codexHomes: string[];
   /** Every Claude root's history.jsonl (first = primary for text rehydration). */
   historyFiles: string[];
   /** Codex thread ids imported from another agent. */
@@ -70,7 +73,10 @@ export type ProbeOf = (file: string, size: number, mtimeMs: number, known: Nativ
 const directProbe: ProbeOf = (file, _size, _mtime, known) => probeFile(file, known);
 
 export function discover(harnesses: readonly AuditHarness[], options: AuditOverviewOptions, onHarness?: (harness: AuditHarness, row: {files: number; bytes: number}) => void, probeOf: ProbeOf = directProbe): Discovered {
-  const result: Discovered = {jobs: [], opencodeDatabases: [], opencodeJson: [], grokCliDatabases: [], historyFiles: [], codexImported: new Set(), statsFiles: [], census: new Map(), zstdUnsupported: 0, adapters: new Map(), unclassified: 0};
+  const result: Discovered = {jobs: [], opencodeDatabases: [], opencodeJson: [], grokCliDatabases: [], t3Databases: [], codexHomes: [], historyFiles: [], codexImported: new Set(), statsFiles: [], census: new Map(), zstdUnsupported: 0, adapters: new Map(), unclassified: 0};
+  const t3Dir = t3DataDir(options);
+  const homes = t3NativeHomes(t3Dir);
+  if (t3Dir) result.t3Databases = t3Databases(t3Dir);
   const seen = new Set<string>();
   const zstd = zstdSupport() !== null;
   // Archive copies are classified first so each harness row's census includes them.
@@ -88,6 +94,14 @@ export function discover(harnesses: readonly AuditHarness[], options: AuditOverv
     }
   }
   for (const harness of harnesses) {
+    if (harness === 't3code') {
+      const row = {files: result.t3Databases.length, bytes: result.t3Databases.reduce((n, f) => {
+        try { return n + fs.statSync(f).size; } catch { return n; }
+      }, 0), roots: t3Dir ? 1 : 0};
+      result.census.set(harness, row);
+      onHarness?.(harness, row);
+      continue;
+    }
     if (harness === 'antigravity') {
       // Read after discovery (adapter-facts.ts antigravityFacts): only stats here.
       const row = {...antigravityCensus(options), roots: 1};
@@ -106,7 +120,7 @@ export function discover(harnesses: readonly AuditHarness[], options: AuditOverv
     if (harness === 'grok' || harness === 'grok-cli') {
       const roots = grokRoots(options);
       const explicit = options.claudeDir ?? options.codexDir ?? options.piDir ?? options.opencodeDir
-        ?? options.cursorDir ?? options.geminiDir ?? options.copilotDir ?? options.antigravityDir;
+        ?? options.cursorDir ?? options.geminiDir ?? options.copilotDir ?? options.antigravityDir ?? options.t3Dir;
       const row = {files: 0, bytes: 0, roots: 1};
       if (harness === 'grok' && (options.grokDir || (!explicit && !options.grokCliDir))) {
         const {files, parents} = grokBuildInputs(roots.build);
@@ -130,7 +144,10 @@ export function discover(harnesses: readonly AuditHarness[], options: AuditOverv
       continue;
     }
     const desktop = harness === 'claude' ? claudeDesktopRoots(options) : [];
-    const roots = [...nativeAuditRoots(harness, options), ...desktop];
+    const isolated = harness === 'claude' ? homes.claude.map(p => path.join(p, 'projects'))
+      : harness === 'codex' ? homes.codex.flatMap(p => [path.join(p, 'sessions'), path.join(p, 'archived_sessions')]) : [];
+    const roots = [...new Set([...nativeAuditRoots(harness, options), ...desktop, ...isolated])];
+    if (harness === 'codex') result.codexHomes = [...new Set(roots.map(p => path.dirname(p)))];
     const row = {files: 0, bytes: 0, roots: roots.length + (evidence ? 1 : 0)};
     result.census.set(harness, row);
     for (const root of roots) {

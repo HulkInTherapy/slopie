@@ -55,6 +55,7 @@ The audit makes no network requests unless you pass `--online`, which lets a fre
 ## How the numbers are made
 
 - **Supported agents:** Claude Code, Codex (including compressed `.jsonl.zst` sessions and archives), Claude Desktop agent sessions, pi, OpenCode, Grok Build, Superagent Grok CLI, Cursor/Gemini/Copilot prompts, and Antigravity (chats, days, titles, agent messages and plans; its prompts are encrypted by Antigravity, so they are not read).
+- **T3 Code:** Wrapped and audit credit the app and list its models by provider. Sync adds T3 thread titles, model options and delegation links to searchable records. Slopie prefers native transcripts, including configured Claude and Codex homes, and uses local T3 messages and recorded usage for sessions without readable native history.
 - **Each session counts once.** Copies, forks, resumes and archives of a session are deduplicated per session lineage, and divergent tails are merged. Codex sessions imported from Claude Code and `codex exec` automation runs aren't counted as chats.
 - **Spend has three parts, never added together:**
   - *measured*, from recorded token usage;

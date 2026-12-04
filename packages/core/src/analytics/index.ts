@@ -32,6 +32,8 @@ import {FactsCache} from './facts-cache.js';
 import {inlineScanExecutor, type ScanExecutor, type ScanJob, type ScanResult} from './scan-pool.js';
 import {ADAPTER_HARNESSES, adapterKey, antigravityFacts, readAdapterSources} from './adapter-facts.js';
 import {discover} from '../sources/discover.js';
+import {readT3Catalog, readT3Transcripts, t3Databases, t3DataDir} from '../sources/t3code.js';
+import {addT3Facts, t3Facts} from './t3code-facts.js';
 import {readGrokCli} from '../sources/grok.js';
 import {assertPolicy, loadPolicy, type Policy} from '../sources/policy.js';
 import {extractOpenCodeDatabase, extractOpenCodeJson} from './opencode-facts.js';
@@ -55,7 +57,7 @@ import type {
 export * from './contracts.js';
 export {composeJevJudgments} from './jev-session.js';
 
-const LAUNCH_ORDER: AuditHarness[] = ['codex', 'claude', 'opencode', 'pi', 'cursor', 'gemini', 'copilot', 'antigravity', 'grok', 'grok-cli'];
+const LAUNCH_ORDER: AuditHarness[] = ['codex', 'claude', 'opencode', 'pi', 'cursor', 'gemini', 'copilot', 'antigravity', 'grok', 'grok-cli', 't3code'];
 /** Appended tails up to this size are parsed on the main thread; bigger ones go to the pool. */
 const RESUME_MAX_BYTES = 64 * 1024 * 1024;
 /**
@@ -297,7 +299,13 @@ class LocalAuditSession implements AuditSession {
       this.cache = cache;
       t = lap('cacheLoadMs', t);
       // One progress event per harness as soon as its roots are listed, so the loading story lights rows up one by one.
-      const found = discover(harnesses, this.options, (harness, row) => {
+      const t3Dir = t3DataDir(this.options);
+      const t3Files = t3Dir ? t3Databases(t3Dir) : [];
+      const t3Catalog = readT3Catalog(t3Files);
+      const scanHarnesses = harnesses.includes('t3code')
+        ? [...new Set([...harnesses, ...t3Catalog.sessions.flatMap(s => s.native ? [s.native.harness] : [])])]
+        : harnesses;
+      const found = discover(scanHarnesses, this.options, (harness, row) => {
         if (!this.detail) return;
         this.detail = {...this.detail, harnesses: this.detail.harnesses.map(h => h.harness === harness ? {...h, files: row.files, bytes: row.bytes, discovered: true, absent: row.files === 0} : h),
           counts: {...this.detail.counts, files: this.detail.counts.files + row.files, bytes: this.detail.counts.bytes + row.bytes}};
@@ -354,14 +362,14 @@ class LocalAuditSession implements AuditSession {
       this.publish({sources: this.current.sources.map(s => {
         const c = found.census.get(s.harness)!;
         return {...s, state: c.files ? 'available' : 'absent', candidateFiles: c.files,
-          census: {checked: true, files: c.files, bytes: c.bytes, roots: c.roots, unit: (s.harness === 'opencode' && found.opencodeDatabases.length) || s.harness === 'grok-cli' ? 'database' : 'file'}};
+          census: {checked: true, files: c.files, bytes: c.bytes, roots: c.roots, unit: (s.harness === 'opencode' && found.opencodeDatabases.length) || s.harness === 'grok-cli' || s.harness === 't3code' ? 'database' : 'file'}};
       })}, true);
 
       // ---- cached facts first; appended files resume from their old end; read the rest
       const facts: SourceFacts[] = [];
       const toRead: ScanJob[] = [];
       const resumable: {job: ScanJob & {mtimeMs: number}; previous: SourceFacts}[] = [];
-      const jobsTotal = found.jobs.length + found.zstdUnsupported + found.grokCliDatabases.length;
+      const jobsTotal = found.jobs.length + found.zstdUnsupported + found.grokCliDatabases.length + found.t3Databases.length;
       let checked = 0;
       for (const job of found.jobs as (ScanJob & {mtimeMs: number})[]) {
         // Loading cached shards takes a while on big machines: keep the loading screen moving.
@@ -389,7 +397,7 @@ class LocalAuditSession implements AuditSession {
       }
       const hashes = new Map<string, NonNullable<SourceFacts['copyHashes']>>();
       const cacheHits = facts.length;
-      let total = found.jobs.length + found.zstdUnsupported + found.grokCliDatabases.length;
+      let total = found.jobs.length + found.zstdUnsupported + found.grokCliDatabases.length + found.t3Databases.length;
       const failures: string[] = [];
       for (let i = 0; i < found.zstdUnsupported; i++) failures.push('zstd_unsupported');
       this.progress('parsing', 'Reading history', cacheHits, total);
@@ -445,9 +453,9 @@ class LocalAuditSession implements AuditSession {
         } catch { failures.push('grok_cli_database_unreadable'); }
       }
       const adapterStats = {parsed: 0};
-      extra.push(...await readAdapterSources(ADAPTER_HARNESSES.filter(h => harnesses.includes(h)), found.adapters, tz, failures, cache, adapterStats));
+      extra.push(...await readAdapterSources(ADAPTER_HARNESSES.filter(h => scanHarnesses.includes(h)), found.adapters, tz, failures, cache, adapterStats));
       this.timings['adapterSourcesParsed'] = adapterStats.parsed;
-      if (harnesses.includes('antigravity') && found.census.get('antigravity')?.files) {
+      if (scanHarnesses.includes('antigravity') && found.census.get('antigravity')?.files) {
         try { extra.push(...antigravityFacts(this.options, tz, failures)); } catch { failures.push('antigravity_source_unreadable'); }
       }
       for (const f of extra) this.count(f, 0);
@@ -485,8 +493,15 @@ class LocalAuditSession implements AuditSession {
       this.historyFile = found.historyFiles[0] ?? null;
       this.historyFiles = found.historyFiles;
       this.statsFiles = harnesses.includes('claude') ? found.statsFiles : [];
+      let selected: readonly SourceFacts[] = facts;
+      if (found.t3Databases.length) {
+        const t3 = addT3Facts(t3Catalog, facts, policy, tz, harnesses.includes('t3code'));
+        selected = harnesses.includes('t3code') ? [...t3.native, ...t3.fallback] : t3.native;
+        failures.push(...t3.gaps);
+        this.timings['t3Fallbacks'] = t3.fallback.filter(f => !f.excluded).length;
+      }
       this.result = aggregate({
-        sources: facts, history, historyFile: this.historyFile, historyOrigins: historyData.origins, codexImported: found.codexImported,
+        sources: selected, history, historyFile: this.historyFile, historyOrigins: historyData.origins, codexImported: found.codexImported,
         scope: {harnesses, project: scope.project, eventFrom: scope.eventFrom ? Date.parse(scope.eventFrom) : null, asOf: scope.asOf ? Date.parse(scope.asOf) : null, timezone: scope.timezone},
         policy: {ignored: policy.ignored, forgotten: policy.forgotten},
         book: this.book, codexFastDefault: codexFastDefault(this.options), snapshotId: this.id,
@@ -632,6 +647,8 @@ class LocalAuditSession implements AuditSession {
     const scope = this.current.scope;
     this.routes.clear();
     for (const p of a.prompts) this.routes.set(routeKey(p.route), p);
+    this.t3PromptSources.clear();
+    for (const f of a.story.primary) if (f.harness === 't3code' && f.t3?.[0]) this.t3PromptSources.set(sourceId(f.harness, f.sessionId), f.t3[0]);
     const prompts = a.prompts;
 
     // ---- language and lexical findings on human prompts only
@@ -670,10 +687,11 @@ class LocalAuditSession implements AuditSession {
           activeDays: act?.days ?? 0, firstDay: act?.first ?? null, lastDay: act?.last ?? null, projects: act?.projects ?? 0} as AuditSourceCapability;
       }
       const grok = s.harness === 'grok' || s.harness === 'grok-cli';
-      const missingUsage = hasData && (promptOnly || (grok && !h.responses));
+      const t3 = s.harness === 't3code';
+      const missingUsage = hasData && (promptOnly || ((grok || t3) && !h.responses));
       return {
         ...s, state: hasData || s.candidateFiles ? 'available' : 'absent',
-        conversations: h.conversations, humanPrompts: h.humanPrompts, humanOrigin: promptOnly || grok ? 'projection' : 'native_marker',
+        conversations: h.conversations, humanPrompts: h.humanPrompts, humanOrigin: promptOnly || grok || t3 ? 'projection' : 'native_marker',
         evidence: hasData ? 'transient' : 'unavailable', usage: h.responses ? 'reported' : 'unavailable',
         firstUnsupportedStep: missingUsage ? 'usage' : null, gapCodes: missingUsage ? ['usage_not_recorded'] : [],
         childConversations: h.childConversations, slashCommands: h.slashCommands, userMessages: h.userMessages,
@@ -696,7 +714,8 @@ class LocalAuditSession implements AuditSession {
     let story: AuditStory | undefined;
     if (this.current.launch) {
       if (this.detail) this.detail = {...this.detail, stage: 'detecting', counts: {...this.detail.counts, messages: a.responses + userMessages, chats: a.topLevelConversations, prompts: human, automatedRuns: a.automatedRuns},
-        harnesses: this.detail.harnesses.map(h => ({...h, chats: a.harness[h.harness].conversations, prompts: a.harness[h.harness].humanPrompts}))};
+        harnesses: this.detail.harnesses.map(h => ({...h, chats: h.harness === 't3code' && a.app ? a.app.sessions : a.harness[h.harness].conversations,
+          prompts: h.harness === 't3code' && a.app ? a.app.prompts : a.harness[h.harness].humanPrompts}))};
       if (this.detail?.wrapped) this.setStage('detecting');
       const aliases = new Map(projects.map(p => [p.path ?? '(unknown)', p.alias]));
       const policy = this.policy;
@@ -735,7 +754,7 @@ class LocalAuditSession implements AuditSession {
       status, measuredAt: new Date().toISOString(), coverage,
       progress: {stage: status, label: 'Local facts ready', completed: run.total, total: run.total, unit: 'candidate_source', provisional: false, cancellable: false,
         ...(this.detail ? {detail: {...this.detail, stage: 'ready' as const, elapsedMs: Math.round(performance.now() - this.t0)}} : {})},
-      sources, projects, activity: a.activity, conversations: a.conversations.map(c => c.conversation),
+      ...(a.app ? {apps: [a.app]} : {}), sources, projects, activity: a.activity, conversations: a.conversations.map(c => c.conversation),
       metrics: {
         conversations: metric(a.topLevelConversations, 'top_level_conversation', 'native_session_id',
           'Distinct top-level conversations, including Claude sessions known only from ~/.claude/history.jsonl'),
@@ -764,6 +783,8 @@ class LocalAuditSession implements AuditSession {
       },
     });
   }
+
+  private readonly t3PromptSources = new Map<string, import('../sources/t3code.js').T3Session>();
 
   private storyRows: import('./story-table.js').StoryRow[] = [];
 
@@ -807,7 +828,7 @@ class LocalAuditSession implements AuditSession {
     const launch = this.current.launch;
     if (!launch?.story || offline() || this.options.launchPrepareOnly) return;
     // Quotes and derived Grok activity remain local even in an online audit.
-    if (this.current.sources.some(s => (s.harness === 'grok' || s.harness === 'grok-cli') && s.conversations > 0)) return;
+    if (this.current.sources.some(s => (s.harness === 'grok' || s.harness === 'grok-cli' || s.harness === 't3code') && (s.conversations > 0 || !!s.childConversations))) return;
     const recipients = ['OpenCode Zen', 'TypeSafe/Jev'];
     const provider = new FreeJevProvider({
       route: {kind: 'zen-public'}, timeoutMs: 8000,
@@ -845,6 +866,12 @@ class LocalAuditSession implements AuditSession {
         const texts = new Map<string, string>();
         if (this.historyFiles.includes(file)) {
           parseHistory(fs.readFileSync(file, 'utf8'), {timezone: tz}).entries.forEach((e, i) => { if (e.kind === 'human') texts.set(`history:${i}`, e.text); });
+        } else if (list.some(p => this.t3PromptSources.has(p.conversationId))) {
+          const sessions = [...new Set(list.map(p => this.t3PromptSources.get(p.conversationId)).filter(s => s !== undefined))];
+          readT3Transcripts(sessions, (s, transcript) => {
+            const f = t3Facts(s, transcript, tz);
+            if (f && !f.excluded) for (const p of f.prompts) if (p.kind === 'human') texts.set(p.key, p.text);
+          });
         } else {
           const conv = this.result?.conversations.find(c => c.file === file);
           const harness = conv?.conversation.harness ?? (file.includes(`${path.sep}.codex${path.sep}`) || path.basename(file).startsWith('rollout-') ? 'codex' : 'claude');
@@ -892,7 +919,7 @@ class LocalAuditSession implements AuditSession {
       return;
     }
     this.rehydrateRecent();
-    const context = this.contextRecords(a, true).filter(r => r.harness !== 'grok' && r.harness !== 'grok-cli' && (r.role !== 'user' || r.text));
+    const context = this.contextRecords(a, true).filter(r => r.harness !== 'grok' && r.harness !== 'grok-cli' && r.harness !== 't3code' && (r.role !== 'user' || r.text));
     const segmented = segmentContext(context, {gaps: ['requested_user_context_only']});
     this.launchSegments = segmented.segments;
     const sourceVersion = this.current.commitment ?? this.id;

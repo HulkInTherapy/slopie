@@ -89,7 +89,20 @@ slide('hello', { scene: 'scene-dawn', hold: true, noBar: true }, function (s) {
   go_.addEventListener('click', function (e) { e.stopPropagation(); go(1); });
   var note = copy('helloNote', 0) ? lineNode(copy('helloNote', 0), 'minor') : null;
   var sources = D.sourceNames ? el('div', 'minor', 'sources · ' + D.sourceNames.join(' · ')) : null;
-  var text = add(el('div', 'hello-text'), greet, l1, l2, go_, note, sources);
+  var app = D.apps && D.apps[0], appDetails = null;
+  if (app && app.models.length) {
+    appDetails = el('details', 'minor app-models');
+    add(appDetails, el('summary', '', app.name + ' models'));
+    var byProvider = new Map();
+    app.models.forEach(function (m) {
+      if (!byProvider.has(m.provider)) byProvider.set(m.provider, []);
+      byProvider.get(m.provider).push(m.model + (m.runs ? ' (' + m.runs.toLocaleString() + ')' : ''));
+    });
+    byProvider.forEach(function (models, provider) {
+      add(appDetails, el('div', '', (provider === 'claudeAgent' ? 'Claude' : provider === 'codex' ? 'Codex' : provider) + ' · ' + models.join(', ')));
+    });
+  }
+  var text = add(el('div', 'hello-text'), greet, l1, l2, go_, note, sources, appDetails);
   add(s, stageBox, text);
   [hero.el, greet, l1, l2, go_, note].forEach(pre);
   peek.el.style.visibility = 'hidden';

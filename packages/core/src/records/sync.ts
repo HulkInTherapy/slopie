@@ -15,11 +15,12 @@ import * as paths from '../paths.js';
 import {discover, listFiles} from '../sources/discover.js';
 import {assertPolicy, loadPolicy, type Policy} from '../sources/policy.js';
 import {sourceId} from '../sources/identity.js';
+import {recordNativeKey, t3RecordOptions, t3RecordSources} from './t3code.js';
+import type {T3Session} from '../sources/t3code.js';
 import {grokCliStamp, readGrokCli} from '../sources/grok.js';
 import {forEachRecord} from '../sources/lines.js';
 import {claudeSubagentParent, isoTs, TRANSCRIPT_HARNESSES, type Harness} from '../sources/sessions.js';
 import {cpLen} from '../sources/text.js';
-import {nativeAuditRoots} from '../analytics/native-census.js';
 import {probeFile} from '../analytics/copy-prune.js';
 import {openAuditSqliteSnapshot} from '../audit-sqlite.js';
 import type {AuditOverviewOptions} from '../analytics/contracts.js';
@@ -35,6 +36,7 @@ import {agRecords} from './antigravity.js';
 /** Bump when the rendered format changes: every record is rewritten once. */
 export const FORMAT_VERSION = 4;
 const STATE_VERSION = 1;
+const RECORD_HARNESSES = [...TRANSCRIPT_HARNESSES, 't3code'] as const;
 /** Bumped when parsing extracts new metadata (2: delegation hashes): every source is parsed again, kept records stay. */
 const PARSE_VERSION = 4;
 /** Turns this long after a Codex import are new work, not the replayed copy. */
@@ -52,6 +54,7 @@ export interface SyncOptions {
   antigravityStateDb?: string;
   grokDir?: string;
   grokCliDir?: string;
+  t3Dir?: string;
   /** Worker entry (bundle); null parses inline. */
   workerUrl?: URL | null;
   threads?: number;
@@ -153,7 +156,8 @@ interface Src {
 
 interface Merged {
   key: string;
-  harness: Harness | 'antigravity';
+  harness: RecSession['harness'];
+  t3?: T3Session[];
   id: string;
   parent: string | null;
   parentKind: string | null;
@@ -244,7 +248,7 @@ function fileId(file: string): string | null {
 function readRecordFile(file: string): ReturnType<typeof parseRecordText> {
   try {
     const back = parseRecordText(fs.readFileSync(file, 'utf8'));
-    return back && TRANSCRIPT_HARNESSES.some(h => h === back.session.harness) && back.session.id ? back : null;
+    return back && RECORD_HARNESSES.some(h => h === back.session.harness) && back.session.id ? back : null;
   } catch {
     return null;
   }
@@ -259,7 +263,7 @@ function readRecordFile(file: string): ReturnType<typeof parseRecordText> {
 function adoptRecordFiles(dir: string, prev: State): void {
   const known = new Set<string>();
   for (const s of Object.values(prev.sessions)) { const id = fileId(path.join(dir, s.rel)); if (id) known.add(id); }
-  for (const h of TRANSCRIPT_HARNESSES) {
+  for (const h of RECORD_HARNESSES) {
     for (const f of listFiles(path.join(dir, h), x => x.endsWith('.txt') && !x.endsWith('.out.txt')).sort()) {
       const id = fileId(f);
       if (!id || known.has(id)) continue;
@@ -287,7 +291,7 @@ const scrubLine = (line: string) => line.split('\t').map(f => scrub(f)).join('\t
  */
 function scrubRecordFiles(dir: string): number {
   let changed = 0;
-  for (const h of TRANSCRIPT_HARNESSES) {
+  for (const h of RECORD_HARNESSES) {
     for (const f of listFiles(path.join(dir, h), x => x.endsWith('.txt'))) {
       let text: string, st: fs.Stats;
       try { st = fs.statSync(f); text = fs.readFileSync(f, 'utf8'); } catch { continue; }
@@ -356,16 +360,16 @@ function codexMeta(homes: readonly string[], imports: Set<string>): {titles: Map
 }
 
 /** Every native source the records read: the audit's discovery plus the 1.x rescue archive's per-project copies. */
-function discoverSources(o: SyncOptions, state: State | null): {sources: Src[]; historyFiles: string[]; codexHomes: string[]; codexImported: Set<string>; grokCliDatabases: string[]} {
+function discoverSources(o: SyncOptions, state: State | null): {sources: Src[]; historyFiles: string[]; codexHomes: string[]; codexImported: Set<string>; grokCliDatabases: string[]; t3Databases: string[]} {
   const opts: AuditOverviewOptions = {
     ...(o.claudeDir ? {claudeDir: o.claudeDir} : {}), ...(o.codexDir ? {codexDir: o.codexDir} : {}),
-    ...(o.piDir ? {piDir: o.piDir} : {}), grokDir: o.grokDir, grokCliDir: o.grokCliDir, ...(o.potsherdDir ? {potsherdDir: o.potsherdDir} : {}),
+    ...(o.piDir ? {piDir: o.piDir} : {}), grokDir: o.grokDir, grokCliDir: o.grokCliDir, t3Dir: o.t3Dir, ...(o.potsherdDir ? {potsherdDir: o.potsherdDir} : {}),
   };
   const cached = (file: string, size: number, mtimeMs: number) => {
     const s = state?.sources[file];
     return s && s.size === size && s.mtimeMs === mtimeMs ? s : null;
   };
-  const found = discover(TRANSCRIPT_HARNESSES, opts, undefined, (file, size, mtimeMs, known) => {
+  const found = discover(RECORD_HARNESSES, opts, undefined, (file, size, mtimeMs, known) => {
     const c = cached(file, size, mtimeMs);
     if (c && c.harness !== 'grok-cli') return {size, mtimeMs, harness: c.harness === 'auto' ? 'auto' : c.harness, identity: '', head: '', tail: ''};
     return probeFile(file, known);
@@ -392,12 +396,12 @@ function discoverSources(o: SyncOptions, state: State | null): {sources: Src[]; 
       out.push({file, harness: 'claude', sub: claudeSubagentParent(file) ?? null, size: st.size, mtimeMs: st.mtimeMs, archive: true});
     }
   }
-  const codexHomes = [...new Set(nativeAuditRoots('codex', opts).map(r => path.dirname(r)))];
+  const codexHomes = found.codexHomes;
   const historyFiles = [...found.historyFiles];
   // The rescue archive's copy of history.jsonl can hold prompts the live file has since lost.
   const archived = path.join(paths.potsherdDir(o.potsherdDir), 'archive', 'claude', 'history.jsonl');
   if (process.env['SLOPIE_AUDIT_ARCHIVE'] !== '0' && fs.existsSync(archived) && !historyFiles.includes(archived)) historyFiles.push(archived);
-  return {sources: out, historyFiles, codexHomes, codexImported: found.codexImported, grokCliDatabases: found.grokCliDatabases};
+  return {sources: out, historyFiles, codexHomes, codexImported: found.codexImported, grokCliDatabases: found.grokCliDatabases, t3Databases: found.t3Databases};
 }
 
 /** Exact copies (same size, same head and tail bytes) are parsed once. */
@@ -463,11 +467,11 @@ async function syncLocked(o: SyncOptions): Promise<SyncResult> {
   adoptRecordFiles(dir, prev);
 
   // ---- 1. discover
-  const {sources, historyFiles, codexHomes, codexImported, grokCliDatabases} = discoverSources(o, state);
+  const {sources, historyFiles, codexHomes, codexImported, grokCliDatabases, t3Databases} = discoverSources(o, state);
   mark('discover');
 
   // ---- 2. parse what changed (exact copies once)
-  const result: SyncResult = {recordsDir: dir, sources: sources.length + grokCliDatabases.length, parsed: 0, errors: [], sessions: 0, byHarness: {}, subagents: 0, promptOnly: 0, kept: 0,
+  const result: SyncResult = {recordsDir: dir, sources: sources.length + grokCliDatabases.length + t3Databases.length, parsed: 0, errors: [], sessions: 0, byHarness: {}, subagents: 0, promptOnly: 0, kept: 0,
     written: 0, removed: 0, droppedImports: 0, excludedByPolicy: 0, recordBytes: 0, indexBytes: 0, seconds: 0, phases, maxRssMb: 0};
   const todo: Src[] = [];
   for (const s of sources) {
@@ -603,6 +607,22 @@ async function syncLocked(o: SyncOptions): Promise<SyncResult> {
       result.parsed++;
     } catch { result.errors.push('grok_cli_database_unreadable'); }
   }
+  const nativeTargets = new Map(sessions.map(s => [recordNativeKey(s), s]));
+  const knownNative = new Set([...merged.values()].map(recordNativeKey));
+  for (const ss of Object.values(prev.sessions)) {
+    if (ss.harness !== 't3code' && !ss.history && fs.existsSync(path.join(dir, ss.rel))) knownNative.add(recordNativeKey(ss));
+  }
+  const t3 = t3RecordSources(t3Databases, nativeTargets, knownNative,
+    s => !policy.ignored(s.project) && !isForgotten(policy, 't3code', s.id, null)
+      && (!s.native || !isForgotten(policy, s.native.harness, s.native.id, null)),
+    (s, rec) => {
+      const entry: Merged = {key: `t3code:${s.id}`, harness: 't3code', id: s.id, parent: null, parentKind: null,
+        nTurns: rec.turns.length, size: 0, start: rec.start, end: rec.end, project: s.project, best: null,
+        paths: [], archiveOnly: false, sources: [s.file], snapshot: rec, snapshotSig: hash(rec)};
+      sessions.push(entry);
+      return entry;
+    }, sidecar);
+  result.errors.push(...t3.gaps);
   // Delegation edges: a thread dispatched through delegate_task gets its dispatcher as parent (kind 'delegated').
   // The record file name does not depend on it, so keys stay stable.
   const delegIn = sessions.map(b => ({id: b.id, harness: b.harness, start: b.start, parent: b.parent, deleg: b.best ? next.sources[b.best]?.deleg : undefined}));
@@ -643,6 +663,7 @@ async function syncLocked(o: SyncOptions): Promise<SyncResult> {
   const promptOnlyPrev = new Map<string, SessionState>();
   for (const [key, ss] of Object.entries(prev.sessions)) {
     if (present.has(key) || presentIds.has(`${ss.harness}:${ss.id}`)) continue;
+    if (ss.harness === 't3code' && t3.superseded.has(ss.id)) continue;
     if ((agCarry && ss.harness === 'antigravity') || (grokCliCarry && ss.harness === 'grok-cli' && !ss.kept)) {
       if (fs.existsSync(path.join(dir, ss.rel))) carried.push([key, ss]);
       continue;
@@ -652,7 +673,7 @@ async function syncLocked(o: SyncOptions): Promise<SyncResult> {
     if (ss.history) promptOnlyPrev.set(ss.id, ss);
     else kept.push([key, ss]);
   }
-  const have = new Set([...sessions.map(s => s.id), ...kept.map(([, s]) => s.id)]);
+  const have = new Set([...sessions.map(s => s.id), ...kept.map(([, s]) => s.id), ...t3.fallbackNative]);
   // Prompt-only records: sessions known only from history.jsonl.
   const hist = new Map<string, {at: number; display: string; project: string | null; ref: string}[]>();
   for (const hp of historyFiles) {
@@ -733,7 +754,7 @@ async function syncLocked(o: SyncOptions): Promise<SyncResult> {
   const indexed = index ? index.keys() : new Map<string, string>();
   const needParse: {s: Merged; sig: string}[] = [];
   const sigOf = (s: Merged) => hash([FORMAT_VERSION, REDACT_VERSION, sidecar, s.best, s.best ? next.sources[s.best]?.size : 0, s.best ? next.sources[s.best]?.mtimeMs : 0, s.nTurns, s.sources, s.codexTitle ?? null,
-    s.parent, s.parentKind, (kids.get(s.id) ?? []).map(c => [c.id, c.kind]), s.archiveOnly, s.history ? s.history.length : -1, s.importCut ?? null, (s.later ?? []).map(x => x.id), (s.relays ?? []).map(r => [r.title, r.child]), s.snapshotSig ?? null]);
+    s.parent, s.parentKind, (kids.get(s.id) ?? []).map(c => [c.id, c.kind]), s.archiveOnly, s.history ? s.history.length : -1, s.importCut ?? null, (s.later ?? []).map(x => x.id), (s.relays ?? []).map(r => [r.title, r.child]), s.snapshotSig ?? null, ...(s.t3 ? [[s.t3.at(-1)?.title, t3RecordOptions(s.t3)]] : [])]);
   const writeOne = (s: Merged, rec: RecSession, sig: string) => {
     rec.parent = s.parent; rec.parentKind = s.parentKind;
     if (s.relays?.length) for (const t of rec.turns) if (t.role === 'USER' && t.text.startsWith('Delegated task ')) t.text = annotateRelay(t.text, t.ts, s.relays);
@@ -743,6 +764,11 @@ async function syncLocked(o: SyncOptions): Promise<SyncResult> {
       rec.start = rec.turns[0]?.ts ?? rec.start;
     }
     if (s.harness === 'codex') rec.title = s.codexTitle || rec.title;
+    if (s.t3) {
+      rec.title = s.t3.at(-1)?.title?.replace(/[\r\n\t]+/g, ' ').slice(0, 512) || rec.title;
+      rec.client = 'T3 Code';
+      rec.modelOptions = t3RecordOptions(s.t3);
+    }
     // Parsed turns were scrubbed before their caps (format.ts recTurn); titles and relay notes are scrubbed here.
     rec.title = scrub(rec.title);
     if (s.relays?.length) for (const t of rec.turns) if (t.role === 'USER' && t.text.startsWith('Delegated task ')) t.text = scrub(t.text);
@@ -843,7 +869,7 @@ async function syncLocked(o: SyncOptions): Promise<SyncResult> {
   }
   // Record files no session claims (superseded copies of a session held under another path; every other
   // record file was taken into the inventory before the merge) are removed. Files that are not records stay.
-  for (const h of TRANSCRIPT_HARNESSES) {
+  for (const h of RECORD_HARNESSES) {
     for (const f of listFiles(path.join(dir, h), x => x.endsWith('.txt'))) {
       const id = fileId(f);
       if (!id || claimedIds.has(id)) continue;

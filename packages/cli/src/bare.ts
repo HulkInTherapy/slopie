@@ -3,7 +3,7 @@
  * (--codex-dir, --width, …) goes through normal option parsing. Off a terminal, with --json, or with
  * --help/--version it is not (the tour, the version and help keep their 1.9 behaviour).
  */
-const VALUED = new Set(['--width', '--claude-dir', '--codex-dir', '--pi-dir', '--opencode-dir', '--grok-dir', '--grok-cli-dir', '--potsherd-dir']);
+const VALUED = new Set(['--width', '--claude-dir', '--codex-dir', '--pi-dir', '--opencode-dir', '--grok-dir', '--grok-cli-dir', '--t3-dir', '--potsherd-dir']);
 const NOT_WRAPPED = new Set(['--json', '-h', '--help', '-v', '--version']);
 
 /** True when argv (after node and the script) names no verb. */

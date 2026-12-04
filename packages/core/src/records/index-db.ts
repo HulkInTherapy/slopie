@@ -21,7 +21,7 @@ create table if not exists meta(k text primary key, v text);
 create table if not exists sessions(
   key text primary key, harness text, id text, project text, title text, start text, "end" text,
   n_turns int, parent text, parent_kind text, children text, archive_only int, sources text, best text, rel text,
-  first_user text, last_assistant text, sig text);
+  first_user text, last_assistant text, sig text, client text);
 create index if not exists s_id on sessions(id);
 create table if not exists turns(rid integer primary key, skey text, n int, role text, ts text, tool text, body text);
 create index if not exists t_s on turns(skey, n);
@@ -62,6 +62,9 @@ export class RecordIndex {
     db.exec('pragma journal_mode=delete; pragma synchronous=normal; pragma secure_delete=on;');
     db.exec(SCHEMA);
     db.exec('begin');
+    if (!(db.prepare('pragma table_info(sessions)').all() as {name:string}[]).some(c => c.name === 'client')) {
+      db.exec('alter table sessions add column client text');
+    }
     return new RecordIndex(db, file);
   }
 
@@ -99,9 +102,9 @@ export class RecordIndex {
       this.remove(key);
     }
     this.db.prepare('delete from cards where skey=?').run(key);
-    this.db.prepare('insert or replace into sessions values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(
+    this.db.prepare('insert or replace into sessions values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(
       key, s.harness, s.id, s.project, s.title, s.start, s.end, s.turns.length, s.parent, s.parentKind, JSON.stringify(m.children), m.archiveOnly ? 1 : 0,
-      JSON.stringify(m.sources), m.best, m.rel, m.firstUser, m.lastAssistant, sig);
+      JSON.stringify(m.sources), m.best, m.rel, m.firstUser, m.lastAssistant, sig, s.client ?? null);
     const ins = this.db.prepare('insert into turns(skey, n, role, ts, tool, body) values(?,?,?,?,?,?)');
     const fts = this.db.prepare('insert into ctx(rowid, pre, body) values(?,?,?)');
     const delFts = this.db.prepare(`insert into ctx(ctx, rowid, pre, body) values('delete', ?, ?, ?)`);
@@ -125,7 +128,7 @@ export class RecordIndex {
       fts.run(Number(r.lastInsertRowid), ctxPrefix(s.title, s.project, t.ts, t.role, t.tool ?? null), body);
     });
     for (const e of existing.values()) drop(e);
-    this.db.prepare('insert into cards(skey, title, asks) values(?,?,?)').run(key, `${s.title ?? ''} ${base(s.project)}`, asks.join('\n'));
+    this.db.prepare('insert into cards(skey, title, asks) values(?,?,?)').run(key, `${s.title ?? ''} ${base(s.project)}${s.client ? ' ' + s.client : ''}`, asks.join('\n'));
   }
 
   /** Commits. `optimize` merges the FTS segments: worth it after a large rebuild, too slow for every small sync. */
@@ -147,6 +150,14 @@ const DATED = /^t(\d+) (USER|ASSISTANT|SYSTEM) (\d{4}-\d\d-\d\d \d\d:\d\d|\?) \|
 const TOOL = /^t(\d+) TOOL (.*?) ?(\d\d:\d\d)? \| (.*)$/;
 const CONT = /^t(\d+) \| (.*)$/;
 const OUT = /^t(\d+) > ?(.*)$/;
+
+function parseOptions(value: string): Pick<RecSession, 'modelOptions'> {
+  try {
+    const rows: unknown = JSON.parse(value);
+    if (Array.isArray(rows)) return {modelOptions: rows};
+  } catch { /* older or hand-edited record */ }
+  return {};
+}
 
 /** A record file read back into its header and turns (used when a record outlives its sources). */
 export function parseRecordText(text: string): {session: RecSession; header: {children: {id: string; kind: string}[]; sources: string[]; archiveOnly: boolean}} | null {
@@ -192,6 +203,8 @@ export function parseRecordText(text: string): {session: RecSession; header: {ch
   return {
     session: {
       harness: harness as RecSession['harness'], id: idParts.join(':'), project: h['project'] === '?' ? null : h['project'] ?? null, title: h['title'] || null,
+      ...(h['client'] === 'T3 Code' ? {client: 'T3 Code' as const} : {}),
+      ...(h['model options'] ? parseOptions(h['model options']) : {}),
       start: time && time[1] !== '?' ? time[1]! : null, end: time && time[2] !== '?' ? time[2]! : null,
       parent: parentM ? parentM[2]! : null, parentKind: parentM ? parentM[1]! : null,
       turns: turns.map(t => ({role: t.role, ts: t.ts, ...(t.role === 'TOOL' ? {tool: t.tool} : {}), text: t.lines.join('\n'), ...(t.role === 'TOOL' ? {out: t.outs.length ? t.outs.join('\n') : null} : {})})),

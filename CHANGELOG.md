@@ -4,6 +4,8 @@ Public releases use package versions. Internal development phase numbers are pla
 
 ## Unreleased
 
+- T3 Code activity now appears by provider and model in Wrapped and audit. Sync and search include T3 titles, model options and delegation links, with native transcripts preferred and T3 projections used as a fallback.
+
 - Wrapped, audit, sync and search now read Grok Build and Superagent Grok CLI history locally. Grok Build contributes its recorded prompts, tools, model usage and subagent links. Superagent contributes its saved conversations and session usage.
 - Added xAI reference prices, including cached input and long context rates where published.
 

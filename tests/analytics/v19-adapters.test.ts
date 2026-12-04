@@ -23,8 +23,8 @@ describe('A#6 Cursor, Gemini and Copilot are part of the audit', () => {
   it('lists all ten harnesses and never reads personal roots when other sources are explicit', async () => {
     const {options} = home();
     const s = await run(options);
-    expect(s.sources.map(x => x.harness).sort()).toEqual(['antigravity', 'claude', 'codex', 'copilot', 'cursor', 'gemini', 'grok', 'grok-cli', 'opencode', 'pi']);
-    for (const h of ['cursor', 'gemini', 'copilot', 'antigravity', 'grok', 'grok-cli']) expect(s.sources.find(x => x.harness === h)!.state).toBe('absent');
+    expect(s.sources.map(x => x.harness).sort()).toEqual(['antigravity', 'claude', 'codex', 'copilot', 'cursor', 'gemini', 'grok', 'grok-cli', 'opencode', 'pi', 't3code']);
+    for (const h of ['cursor', 'gemini', 'copilot', 'antigravity', 'grok', 'grok-cli', 't3code']) expect(s.sources.find(x => x.harness === h)!.state).toBe('absent');
   });
   it('reads the Gemini and Copilot fixtures without crashing', async () => {
     const {options} = home();

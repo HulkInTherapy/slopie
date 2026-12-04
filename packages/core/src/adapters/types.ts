@@ -29,7 +29,8 @@ export type Harness =
   | 'antigravity'
   /** Grok sources support audit and records without a setup or L0 adapter. */
   | 'grok'
-  | 'grok-cli';
+  | 'grok-cli'
+  | 't3code';
 
 /** Every harness potsherd knows about, in the order `doctor` reports them. */
 export const HARNESSES: readonly Harness[] = [

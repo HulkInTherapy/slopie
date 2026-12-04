@@ -77,7 +77,7 @@ export interface FindResult {
 }
 
 interface S {
-  key: string; harness: string; id: string; project: string | null; title: string | null; start: string | null; end: string | null;
+  key: string; harness: string; client?: string | null; id: string; project: string | null; title: string | null; start: string | null; end: string | null;
   n_turns: number; parent: string | null; parent_kind: string | null; children: string; archive_only: number; sources: string; best: string | null;
   rel: string; first_user: string | null; last_assistant: string | null;
 }
@@ -166,7 +166,7 @@ export class Engine {
   // ------------------------------------------------------------ helpers
   resolve(sid: string | undefined | null): {s: S | null; err: string | null} {
     let id = (sid ?? '').trim();
-    if (id.split(':').length === 2 && ['claude', 'codex', 'pi', 'antigravity', 'grok', 'grok-cli'].includes(id.split(':')[0]!)) id = id.split(':')[1]!;
+    if (id.split(':').length === 2 && ['claude', 'codex', 'pi', 'antigravity', 'grok', 'grok-cli', 't3code'].includes(id.split(':')[0]!)) id = id.split(':')[1]!;
     if (!id) return {s: null, err: 'session is required'};
     let hits = [...this.sessions.values()].filter(s => s.id === id || s.key.endsWith(':' + id));
     if (!hits.length && id.length >= 6) hits = [...this.sessions.values()].filter(s => s.id.startsWith(id) || s.key.split(':').slice(1).join(':').startsWith(id));
@@ -188,7 +188,7 @@ export class Engine {
       const p = (o.project === '.' ? process.cwd() : o.project ?? '').toLowerCase().replace(/\/+$/, '');
       for (const s of this.sessions.values()) {
         if (p && !projectMatches(s.project, p)) continue;
-        if (o.harness && s.harness !== o.harness) continue;
+        if (o.harness && s.harness !== o.harness && !(o.harness === 't3code' && s.client === 'T3 Code')) continue;
         if (!inc && s.parent_kind === 'subagent') continue;
         keys.add(s.key);
       }
@@ -244,7 +244,7 @@ export class Engine {
       par = ` · ${relation(s.parent_kind, s.parent)}${pt}` + (s.parent_kind === 'subagent' ? ' (the user worked in the parent thread)' : s.parent_kind === 'delegated' ? ' (that thread dispatched and tracked this task)' : '');
     }
     const arch = s.archive_only ? ' · [deleted from harness; recovered from archive]' : '';
-    return `${s.harness} ${s.id} · ${s.project || '?'} · ${shortTs(s.start)} → ${shortTs(s.end)} · ${s.n_turns} turns · "${(s.title ?? '').trim().slice(0, 80)}"${par}${arch}`;
+    return `${s.harness} ${s.id} · ${s.project || '?'} · ${shortTs(s.start)} → ${shortTs(s.end)} · ${s.n_turns} turns · "${(s.title ?? '').trim().slice(0, 80)}"${s.client === 'T3 Code' ? ' · via T3 Code' : ''}${par}${arch}`;
   }
 
   // ------------------------------------------------------------ search

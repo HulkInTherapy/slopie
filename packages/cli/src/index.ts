@@ -57,6 +57,7 @@ function addGlobals(cmd: Command): Command {
     .option('--opencode-dir <path>', 'read OpenCode data from this enrolled root')
     .option('--grok-dir <path>', 'read Grok Build from this home (GROK_HOME is honoured)')
     .option('--grok-cli-dir <path>', 'read Superagent Grok CLI from the directory containing grok.db')
+    .option('--t3-dir <path>', 'read T3 Code from this userdata directory (T3CODE_HOME is honoured)')
     .option('--potsherd-dir <path>', "potsherd's own directory (default ~/.potsherd)")
     .option('--debug', 'print full errors');
 }
@@ -131,7 +132,7 @@ also brings the session records (~/.slopie/records) current in the background.`)
       .option('--terminal', 'the terminal story instead of the browser page')
       .option('--no-open', 'write the page but do not open it')
       .option('--private', 'accepted for compatibility; Wrapped JSON always uses project aliases')
-      .option('--harness <list>', 'only these sources: claude,codex,pi,opencode,cursor,gemini,copilot,antigravity,grok,grok-cli')
+      .option('--harness <list>', 'only these sources: claude,codex,pi,opencode,cursor,gemini,copilot,antigravity,grok,grok-cli,t3code')
       .option('--project <path>', 'only this project')
       .option('--timezone <zone>', 'calendar timezone (default: this machine)')
       .option('--since <when>', 'only on or after this date (within the year)')
@@ -187,7 +188,7 @@ forget and ignore remove them.`);
       .option('--project <text>', 'only threads whose working directory contains this')
       .option('--since <date>', 'only activity on or after this date')
       .option('--until <date>', 'only activity on or before this date')
-      .addOption(new Option('--harness <name>', 'only this harness').choices(['claude', 'codex', 'pi', 'antigravity', 'grok', 'grok-cli']))
+      .addOption(new Option('--harness <name>', 'only this harness').choices(['claude', 'codex', 'pi', 'antigravity', 'grok', 'grok-cli', 't3code']))
       .option('--latest', 'threads with these words, newest last activity first (each with its last matching passage)')
       .option('--include-subagents', 'list subagent threads as their own rows (default: under their parent)')
       .option('--parent <id>', "list a thread's child threads (subagents, delegated tasks)")
@@ -230,7 +231,7 @@ example:
       .command('threads', {hidden: true})
       .description('list sessions newest first; --text lists EVERY thread containing all the words')
       .option('--project <text>', 'working-directory substring')
-      .addOption(new Option('--harness <name>', 'only this harness').choices(['claude', 'codex', 'pi', 'antigravity', 'grok', 'grok-cli']))
+      .addOption(new Option('--harness <name>', 'only this harness').choices(['claude', 'codex', 'pi', 'antigravity', 'grok', 'grok-cli', 't3code']))
       .option('--since <iso>', 'threads active at or after this date/time')
       .option('--until <iso>', 'threads active at or before this date/time')
       .option('--text <words>', 'only threads whose transcript contains all of these words')
@@ -440,6 +441,7 @@ function globals(program: Command, cmd: Command, local: Record<string, unknown>)
   const opencodeDir = pick<string>('opencodeDir');
   const grokDir = pick<string>('grokDir');
   const grokCliDir = pick<string>('grokCliDir');
+  const t3Dir = pick<string>('t3Dir');
   const potsherdDir = pick<string>('potsherdDir');
   void cmd;
   return {
@@ -453,6 +455,7 @@ function globals(program: Command, cmd: Command, local: Record<string, unknown>)
     ...(piDir ? { piDir: String(piDir) } : {}),
     ...(grokDir ? {grokDir} : {}),
     ...(grokCliDir ? {grokCliDir} : {}),
+    ...(t3Dir ? {t3Dir} : {}),
     ...(opencodeDir ? { opencodeDir: String(opencodeDir) } : {}),
     ...(potsherdDir ? { potsherdDir: String(potsherdDir) } : {}),
     quiet: Boolean(local['quiet']),
