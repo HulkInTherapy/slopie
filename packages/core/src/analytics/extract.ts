@@ -215,16 +215,17 @@ export function classifyText(raw: string): {kind: PromptKind; reason: string | n
 }
 
 const CODEX_STRIP = [/<in-app-browser-context[\s\S]*?<\/in-app-browser-context>/g, /<image name=[^>]*>\s*<\/image>/g, /<\/?image[^>]*>/g];
-/** Codex desktop wraps the typed request: '# Files mentioned by the user: ... ## My request: <typed>'. */
+/** Recognise desktop context before peeling off its request heading. */
 function cleanCodexText(raw: string): string {
-  let t = raw;
-  if (t.includes('<')) for (const rx of CODEX_STRIP) t = t.replace(rx, '');
-  const at = t.indexOf('## My request');
-  if (at >= 0) {
-    const rest = t.slice(at + '## My request'.length), colon = rest.indexOf(':');
-    t = colon >= 0 ? rest.slice(colon + 1) : rest;
-  } else if (t.trimStart().startsWith('# Files mentioned by the user')) t = '';
-  return t.trim();
+  const browserContext = /^\s*<in-app-browser-context(?:\s[^>]*)?>[\s\S]*?<\/in-app-browser-context>/.test(raw);
+  let text = raw;
+  if (text.includes('<')) for (const rx of CODEX_STRIP) text = text.replace(rx, '');
+  text = text.trim();
+  if (/^# Files mentioned by the user:[ \t]*\r?\n/.test(text)) {
+    const request = /^## My request:[ \t]*/m.exec(text);
+    return request ? text.slice(request.index + request[0].length).trim() : '';
+  }
+  return browserContext ? text.replace(/^## My request:[ \t]*/, '').trim() : text;
 }
 
 /* ----------------------------------------------------------- builder --- */
@@ -631,7 +632,8 @@ function finishCodex(b: Builder, s: CodexState): void {
     const key = `codex:${p.key ?? `${i}@${p.at ?? ''}`}`;
     if (reason) return addPrompt(b, key, p.at, p.project, 'excluded', reason, '');
     if (p.imported) return addPrompt(b, key, p.at, p.project, 'excluded', 'imported_from_claude_transcript', '');
-    const c = classifyText(cleanCodexText(p.text));
+    const raw = classifyText(p.text);
+    const c = raw.kind === 'human' ? classifyText(cleanCodexText(raw.text)) : raw;
     addPrompt(b, key, p.at, p.project, c.kind, c.reason, c.text);
     if (!p.inTurn) f.prompts[f.prompts.length - 1]!.imp = 1;
   });

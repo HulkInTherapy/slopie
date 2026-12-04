@@ -157,6 +157,28 @@ describe('story in the audit pipeline', () => {
     expect(transcript.launch!.story!.swearTimeline[0]!.swearing).toBe(1);
   });
 
+  it('classifies Codex relay envelopes before unwrapping desktop requests', () => {
+    const {dirs, write} = home();
+    const heading = '## My request:\nCheck the synthetic widget';
+    const file = write(path.join(dirs.codex, 'sessions', 'rollout-wrapper.jsonl'), [
+      ...codexRollout(0),
+      ...[
+        '<task-notification>\n# Files mentioned by the user:\n\n' + heading + '\n</task-notification>',
+        'Keep this heading in the template.\n' + heading,
+        '# Files mentioned by the user:\n- synthetic.md\n\n' + heading,
+        '<in-app-browser-context>synthetic context</in-app-browser-context>\n' + heading,
+        heading,
+      ].map((text, i) => ({timestamp: at(i + 1), type: 'event_msg', payload: {type: 'item_completed', item: {type: 'UserMessage', id: `wrapper-${i}`, content: [{type: 'input_text', text}]}}})),
+    ]);
+    expect(extractFile(file, 'codex').prompts.map(({kind, reason, text}) => ({kind, reason, text}))).toEqual([
+      {kind: 'excluded', reason: 'task_notification', text: ''},
+      {kind: 'human', reason: null, text: 'Keep this heading in the template.\n' + heading},
+      {kind: 'human', reason: null, text: 'Check the synthetic widget'},
+      {kind: 'human', reason: null, text: 'Check the synthetic widget'},
+      {kind: 'human', reason: null, text: heading},
+    ]);
+  });
+
   it('resumes an appended Codex rollout and matches a full read', async () => {
     const {dirs, options, write} = home();
     const file = write(path.join(dirs.codex, 'sessions', '2026', '10', '01', 'rollout-synthetic.jsonl'), codexRollout(3));
