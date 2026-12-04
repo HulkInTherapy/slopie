@@ -1,6 +1,6 @@
 {
   "name": "slopie",
-  "version": "1.9.11",
+  "version": "1.9.12",
   "description": "slopie — your year with coding agents, Wrapped (npx slopie). Plus search over your past coding-agent sessions.",
   "type": "module",
   "license": "MIT",
