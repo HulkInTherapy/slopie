@@ -2,7 +2,10 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
 import {createAuditSession, publicAuditSnapshot} from '../../packages/core/src/analytics/index.js';
+import {aggregate} from '../../packages/core/src/analytics/aggregate.js';
+import {readFacts} from '../../packages/core/src/analytics/scan-pool.js';
 import {classifyText, extractFile} from '../../packages/core/src/analytics/extract.js';
 import {probeFile, pruneCopies} from '../../packages/core/src/analytics/copy-prune.js';
 import {PriceBook, usageCost} from '../../packages/core/src/analytics/pricing.js';
@@ -240,7 +243,82 @@ describe('Wrapped scan', () => {
     } finally { session.dispose(); }
     const progress = updates.find(detail => detail.stage === 'aggregating');
     expect(progress?.harnesses[0]?.prompts).toBe(1);
-    expect(progress?.wrapped).toMatchObject({tokens: 1_100_000, usd: 4.5, month: 9, monthsRead: 1 << 9});
+    expect(progress?.wrapped).toMatchObject({tokens: 1_100_000, usd: null, month: 9, monthsRead: 1 << 9});
+    expect(updates.find(detail => detail.stage === 'detecting')?.wrapped?.usd).toBe(4.5);
+  });
+
+  it('bounds every live tick and settles on the aggregate for Claude copies and Codex replays', async () => {
+    vi.stubEnv('POTSHERD_OFFLINE', '1');
+    const {dirs, options, write} = home();
+    fs.writeFileSync(path.join(dirs.codex, 'config.toml'), 'service_tier = "priority"\n');
+    const claude = path.join(dirs.claude, 'projects', 'p');
+    const codex = path.join(dirs.codex, 'sessions', '2026', '10', '01');
+    const original = (id: string, minute: number, forkedFrom?: string) => ({timestamp: at(minute), type: 'session_meta',
+      payload: {id, cwd: '/work/app', forked_from_id: forkedFrom}});
+    const context = (model: string) => ({timestamp: at(0), type: 'turn_context', payload: {model}});
+    const counter = (input: number) => {
+      const usage = {input_tokens: input, output_tokens: 0, total_tokens: input};
+      return {timestamp: at(1), type: 'event_msg', payload: {type: 'token_count', info: {total_token_usage: usage, last_token_usage: usage}}};
+    };
+    const response = (id: string, request: string, input: number, sidechain = false) =>
+      assistant(id, request, {input_tokens: input}, {isSidechain: sidechain});
+    const files = [
+      write(path.join(claude, 'sidechain.jsonl'), [response('m1', 'side', 9_000_000, true)]),
+      write(path.join(claude, 'copy.jsonl'), [assistant('m1', 'r1', {}, {message: {
+        id: 'm1', role: 'assistant', model: 'claude-opus-4-8', usage: {input_tokens: 1_000_000, speed: 'fast'},
+      }})]),
+      write(path.join(claude, 's1.jsonl'), [user('u1', 'A synthetic request'), response('m1', 'r1', 2_000_000),
+        assistant('', null, {}, {message: {role: 'assistant', model: 'claude-opus-4-8', usage: {input_tokens: 100_000, speed: 'fast'}}})]),
+      write(path.join(codex, 'rollout-fork.jsonl'), [original('fork', 2, 'parent'), context('gpt-5.4'),
+        {timestamp: at(0), type: 'event_msg', payload: {type: 'thread_settings_applied', thread_settings: {service_tier: 'default'}}}, counter(10_000)]),
+      write(path.join(codex, 'rollout-parent.jsonl'), [original('parent', 0), context('gpt-5.4'), counter(10_000)]),
+      write(path.join(codex, 'rollout-unknown.jsonl'), [original('unknown', 0), context('codex-auto-review'), counter(7)]),
+    ];
+    const harnesses = ['claude', 'codex'] as const;
+    const inputs: ReturnType<typeof readFacts>[] = [];
+    const updates: AuditProgressDetail[] = [];
+    const session = createAuditSession({...options, harnesses: [...harnesses], wrappedProgress: true, nativeScanExecutor: {
+      async scan(jobs, onResult) {
+        for (const file of files) {
+          const job = jobs.find(j => j.file === file)!;
+          const facts = readFacts(job);
+          inputs.push(facts);
+          await delay(55);
+          onResult({job, facts});
+        }
+      },
+      async close() {},
+    }});
+    try {
+      const snapshot = await session.run(event => {
+        if (event.type === 'progress' && event.progress.detail) updates.push(event.progress.detail);
+      });
+      const book = new PriceBook();
+      const result = aggregate({sources: inputs, history: [], historyFile: null,
+        scope: {harnesses, project: null, eventFrom: null, asOf: null, timezone: 'UTC'},
+        policy: {ignored: () => false, forgotten: new Set()}, book, codexFastDefault: true, snapshotId: snapshot.snapshotId});
+      const {input, output, cacheRead, cacheWrite} = result.tokens;
+      const tokens = input + output + cacheRead + cacheWrite;
+      const usd = result.costUsd;
+      expect(result.responses).toBe(4);
+      expect(result.unpricedTokens).toBe(7);
+      expect(snapshot.usage.costUsd).toBe(usd);
+      expect(updates.filter(d => d.stage === 'reading' && d.counts.filesDone > 0).map(d => d.wrapped?.tokens))
+        .toEqual([0, 1_000_000, 2_100_000, 2_110_000, 2_110_000, 2_110_007]);
+      const codexWinner = result.story.rows.find(({u}) => u.model === 'gpt-5.4')!;
+      expect(codexWinner.s.sessionId).toBe('parent');
+      expect(result.story.costOf.get(codexWinner.u)).toBe(usageCost(codexWinner.u, book.lookup('gpt-5.4')!, true));
+      const keyless = result.story.rows.find(({u}) => u.key === null)!.u;
+      const fastCost = usageCost(keyless, book.lookup(keyless.model)!, true);
+      expect(updates.find(d => d.stage === 'reading' && d.counts.filesDone === 3)?.wrapped?.usd)
+        .toBe((Math.ceil(fastCost * 100) - 1) / 100);
+      for (const {wrapped} of updates) {
+        expect(wrapped!.tokens).toBeLessThanOrEqual(tokens);
+        expect(wrapped!.usd ?? 0).toBeLessThanOrEqual(usd);
+      }
+      expect(updates.find(d => d.stage === 'detecting')?.wrapped).toMatchObject({tokens, usd});
+      expect(updates.at(-1)?.wrapped).toMatchObject({tokens, usd});
+    } finally { session.dispose(); }
   });
 
   it('marks each month of scoped usage or prompts within one file', async () => {

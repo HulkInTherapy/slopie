@@ -177,7 +177,7 @@ export async function runWrapped(o: WrappedCommandOptions): Promise<number> {
     file = writeWrappedPage(data);
     spawnBackgroundSync(o);
     if (o.open !== false) opened = await openFile(file);
-    const r = await trailer.play({label: data.label, tokens: data.tokens.value, usd: data.bill?.usd ?? null, verdict: data.verdict.name, tagline: data.verdict.tagline, path: home(file), opened, apps: data.apps});
+    const r = await trailer.play({label: data.label, tokens: data.tokens.value, usd: data.bill?.exact ?? null, verdict: data.verdict.name, tagline: data.verdict.tagline, path: home(file), opened, apps: data.apps});
     if (r === 'cancelled') return 130;
   } finally {
     trailer.stop();

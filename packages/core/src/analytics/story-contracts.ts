@@ -361,7 +361,7 @@ export interface AuditProgressDetail {
   counts: {files: number; filesDone: number; bytes: number; bytesDone: number; messages: number; chats: number; prompts: number;
     /** v19: files answered from the derived cache / resumed from their previous end; automated (exec) runs once aggregated. */
     filesCached?: number; filesResumed?: number; automatedRuns?: number};
-  /** Provisional usage seen while reading. Months use the audit time zone. */
+  /** Usage lower bound while reading, final after aggregation. Months use the audit time zone. */
   wrapped?: {tokens: number; usd: number | null; month: number | null; monthsRead: number};
   elapsedMs: number;
 }

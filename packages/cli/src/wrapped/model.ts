@@ -146,6 +146,11 @@ export function shortNumber(n: number): string {
   return Math.round(n).toString();
 }
 export const usd = (n: number) => '$' + (n >= 10 ? int(n) : n.toFixed(2));
+
+export function wrappedBillUsd(measuredUsd: number): number | null {
+  const exact = Math.round(measuredUsd * 100) / 100;
+  return exact > 0.5 ? exact : null;
+}
 const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const numOf = (c: StoryCard | null, k: string): number | null => (c && fin(c.numbers[k]) ? c.numbers[k] as number : null);
 const strOf = (c: StoryCard | null, k: string): string | null => { const v = c?.numbers[k]; return typeof v === 'string' && v ? v : null; };
@@ -238,8 +243,9 @@ export function wrappedModel(snapshot: AuditSnapshot, o: WrappedOptions = {}): W
   const monthsActive = new Set([...(spend?.monthly ?? []).filter(m => inYear(m.month) && m.prompts > 0).map(m => m.month),
     ...sortedDays.filter(d => (byDay.get(d) ?? 0) > 0).map(d => d.slice(0, 7))]).size;
   const activeMonths = Math.max(1, monthsActive);
-  const bill = spend && spend.measuredUsd > 0.5 ? {usd: Math.round(spend.measuredUsd), exact: Math.round(spend.measuredUsd * 100) / 100, activeMonths,
-    multiple: Math.round(spend.measuredUsd / (PLAN_USD * activeMonths) * 10) / 10, monthly} : null;
+  const exact = spend ? wrappedBillUsd(spend.measuredUsd) : null;
+  const bill = exact === null ? null : {usd: Math.round(exact), exact, activeMonths,
+    multiple: Math.round(exact / (PLAN_USD * activeMonths) * 10) / 10, monthly};
 
   // ── clock
   const hours = [...(story?.rhythm.hours ?? new Array<number>(24).fill(0))];

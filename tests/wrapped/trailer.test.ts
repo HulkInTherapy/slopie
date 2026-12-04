@@ -54,17 +54,18 @@ describe('terminal trailer frames', () => {
     }
   });
 
-  it('settles both reveals smoothly from live estimates above the deduplicated totals', () => {
-    const live = {...progress, wrapped: {...progress.wrapped!, tokens: 200_000, usd: 1000}};
-    const final = {...facts, tokens: 100_000, usd: 500};
-    const state = {progress: live, facts: final, unicode: true};
-    const stable = (tokens: number, usd: number) => ({...state, progress: {...live, wrapped: {...live.wrapped, tokens, usd}}, facts: {...final, tokens, usd}});
-    expect(at(state, 200)).toBe(at(stable(200_000, 1000), 200));
-    expect(at(state, 950)).toBe(at(stable(106_250, 531.25), 950));
-    expect(at(state, 2000)).toBe(at(stable(100_000, 500), 2000));
-    expect(at(state, BEATS.bill + 200)).toBe(at(stable(200_000, 1000), BEATS.bill + 200));
-    expect(at(state, BEATS.bill + 950)).toBe(at(stable(106_250, 531.25), BEATS.bill + 950));
-    expect(at(state, BEATS.bill + 2000)).toBe(at(stable(100_000, 500), BEATS.bill + 2000));
+  it('shows the exact totals in the last scan frame and keeps them for the reveals', () => {
+    const final = {...facts, tokens: 500_000, usd: 1234.56};
+    const scan = {progress, facts: null, unicode: true};
+    const detecting: TrailerState = {...scan, progress: {...progress, stage: 'detecting', wrapped: {...progress.wrapped!, tokens: final.tokens, usd: 1234.55999}}};
+    const exact = '500,000 tokens   ·   $1,234.56';
+    expect(at(detecting, 0)).toContain(exact);
+    expect(trailerFrame(scan, 0, 100, 30, 2000, final).toText()).toContain(exact);
+    expect(trailerFrame(scan, 0, 100, 30, 2000, final).toText()).not.toContain('~');
+    expect(trailerFrame(scan, 0, 100, 30, 2000, {...final, usd: null}).toText()).toContain('500,000 tokens   ·   $ —');
+    for (const t of [200, 950, 2000, BEATS.bill + 200, BEATS.bill + 950, BEATS.bill + 2000]) {
+      expect(at({...scan, facts: final}, t)).toBe(at({facts: final, unicode: true}, t));
+    }
   });
 
   it('says "is ready" when no browser was opened', () => {

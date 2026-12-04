@@ -9,7 +9,7 @@
 import path from 'node:path';
 import {sourceId} from '../sources/identity.js';
 import {digest} from './source.js';
-import {PriceBook, usageCost} from './pricing.js';
+import {PriceBook, tieredUsageCost} from './pricing.js';
 import {canonicalModel} from './model-names.js';
 import type {HistoryEntry, PromptFact, SourceFacts, UsageFact} from './extract.js';
 import {AUDIT_HARNESSES, type AuditApp, type AuditConversation, type AuditEvidenceRoute, type AuditHarness, type AuditPrompt} from './contracts.js';
@@ -146,7 +146,7 @@ function sid(harness: AuditHarness, nativeId: string): string {
 
 const emptyHarness = (): HarnessTotals => ({conversations: 0, childConversations: 0, files: 0, humanPrompts: 0, slashCommands: 0, userMessages: 0, responses: 0, costUsd: 0, excluded: {}});
 const normProject = (p: string | null): string | null => (p ? p.replace(/\/+$/, '') || '/' : null);
-const total = (u: UsageFact) => u.input + u.output + u.cacheRead + u.cacheWrite;
+export const usageTokens = (u: UsageFact) => u.input + u.output + u.cacheRead + u.cacheWrite;
 
 export function dayFormatter(timezone: string): (at: number) => string {
   const format = new Intl.DateTimeFormat('en-CA', {timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit'});
@@ -166,7 +166,7 @@ function dedupeClaude(rows: {u: UsageFact; s: SourceFacts}[]): {u: UsageFact; s:
   for (const row of rows) {
     if (!row.u.key) { keyless.push(row); continue; }
     const old = best.get(row.u.key);
-    if (!old || (old.u.sidechain && !row.u.sidechain) || (!!old.u.sidechain === !!row.u.sidechain && total(row.u) > total(old.u))) best.set(row.u.key, row);
+    if (!old || (old.u.sidechain && !row.u.sidechain) || (!!old.u.sidechain === !!row.u.sidechain && usageTokens(row.u) > usageTokens(old.u))) best.set(row.u.key, row);
   }
   const parents = new Map<string, UsageFact[]>();
   for (const {u} of best.values()) if (!u.sidechain && u.replayKey) {
@@ -279,21 +279,20 @@ export function aggregate(input: AggregateInput): Aggregate {
   let lastDayAcc: {usd: number} | undefined, lastMonthAcc: {usd: number} | undefined, lastModelKey: string | null = null;
   let lastModel: UsageSummary['models'] extends Map<string, infer M> ? M | undefined : never, lastTuple: Tokens4 | null = null;
   for (const {u, s} of usageRows) {
-    const price = u.unpriced ? null : book.lookup(u.model);
-    const fast = u.tier === 'fast' || (s.harness === 'codex' && u.tier === undefined && input.codexFastDefault);
-    const cost = price ? usageCost(u, price, fast) : 0;
+    const price = book.lookupUsage(u);
+    const cost = price ? tieredUsageCost(u, price, s.harness === 'codex' && input.codexFastDefault) : 0;
     const tierEstimate = !!price && !!u.aggregateUsage && u.reportedCostUsd === undefined && price.tiers.length > 0;
     const estimated = !price || price.estimated || tierEstimate;
     if (cost > 0 && price?.estimated) familyPriceEstimate = true;
     if (cost > 0 && tierEstimate) aggregatePriceEstimate = true;
-    if (price) costOf.set(u, cost); else { unpricedResponses++; unpricedTokens += total(u); }
+    if (price) costOf.set(u, cost); else { unpricedResponses++; unpricedTokens += usageTokens(u); }
     // Rows group aliases of one model (date stamps, provider/region prefixes); pricing above used the raw endpoint.
     const name = u.model ? canonicalModel(u.model) : 'unknown';
     {
       // Consecutive responses usually share source, quarter hour and model: reuse the accumulators.
       summary.measured += cost;
       if (s !== lastSource) { lastSource = s; lastHarness = summary.byHarness.get(s.harness); if (!lastHarness) { lastHarness = {usd: 0, tokens: 0}; summary.byHarness.set(s.harness, lastHarness); } }
-      lastHarness!.usd += cost; lastHarness!.tokens += total(u);
+      lastHarness!.usd += cost; lastHarness!.tokens += usageTokens(u);
       let day: string | null = null, month: string | null = null;
       if (u.at !== null) {
         const slot = Math.floor(u.at / 900_000);

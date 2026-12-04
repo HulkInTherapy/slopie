@@ -24,8 +24,8 @@ import {reconcilePriciestDay} from './story-archetype.js';
 import {DictionaryLookup} from './story-dictionary.js';
 import {enrichStory} from './story-enrich.js';
 import type {AuditProgressDetail, AuditStory} from './story-contracts.js';
-import {aggregate, dayFormatter, projectName, type Aggregate} from './aggregate.js';
-import {PriceBook, usageCost} from './pricing.js';
+import {aggregate, dayFormatter, projectName, usageTokens, type Aggregate} from './aggregate.js';
+import {PriceBook, tieredUsageCost} from './pricing.js';
 import {bundledModelCatalog} from './model-catalog.js';
 import {cachedPublicCatalog, refreshPublicCatalog} from './catalog-service.js';
 import {FactsCache} from './facts-cache.js';
@@ -488,6 +488,7 @@ class LocalAuditSession implements AuditSession {
 
       // ---- aggregate once
       this.setStage('aggregating');
+      this.wrappedScope = null;
       const scope = this.current.scope;
       const policy = this.policy;
       this.historyFile = found.historyFiles[0] ?? null;
@@ -507,6 +508,10 @@ class LocalAuditSession implements AuditSession {
         book: this.book, codexFastDefault: codexFastDefault(this.options), snapshotId: this.id,
       });
       t = lap('aggregateMs', t);
+      if (this.detail?.wrapped) {
+        const {input, output, cacheRead, cacheWrite} = this.result.tokens;
+        this.detail.wrapped = {...this.detail.wrapped, tokens: input + output + cacheRead + cacheWrite, usd: this.result.costUsd};
+      }
       this.buildSnapshot(this.result, {cacheHits, total, failures, policyError: policy.error, unclassified: found.unclassified});
       t = lap('languageMs', t);
 
@@ -553,7 +558,9 @@ class LocalAuditSession implements AuditSession {
   private archiveParsedBytes = 0;
 
   private wrappedScope: {
-    from: number; to: number; project: string | null; codexFast: boolean; month: Intl.DateTimeFormat;
+    from: number; to: number; project: string | null; codexFast: boolean; dayOf: (at: number) => string;
+    harnesses: ReadonlySet<AuditHarness>; claude: Map<string, number>; codex: Set<string>;
+    cents: number;
   } | null = null;
 
   private prepareWrappedProgress(scope: AuditSnapshot['scope']): void {
@@ -562,7 +569,8 @@ class LocalAuditSession implements AuditSession {
       to: scope.asOf ? Date.parse(scope.asOf) : Infinity,
       project: scope.project,
       codexFast: codexFastDefault(this.options),
-      month: new Intl.DateTimeFormat('en-US', {month: 'numeric', timeZone: scope.timezone}),
+      harnesses: new Set(scope.harnesses), claude: new Map(), codex: new Set(), cents: 0,
+      dayOf: dayFormatter(scope.timezone),
     };
   }
 
@@ -599,7 +607,7 @@ class LocalAuditSession implements AuditSession {
     let latest = -Infinity, human = 0;
     const markMonth = (at: number | null) => {
       if (at === null) return;
-      const month = Number(scope.month.format(at)) - 1;
+      const month = Number(scope.dayOf(at).slice(5, 7)) - 1;
       progress.monthsRead |= 1 << month;
       if (at > latest) {
         latest = at;
@@ -611,13 +619,37 @@ class LocalAuditSession implements AuditSession {
       markMonth(p.at);
       if (p.kind === 'human' && !f.child && !f.automated) human++;
     }
+    // T3 bindings can admit a native source later, and a Grok parent can supersede child usage.
+    const countUsage = scope.harnesses.has(f.harness) && f.harness !== 'grok';
     if (allowed(f.project)) for (const u of f.usage) {
       if (!inRange(u.at)) continue;
-      progress.tokens += u.input + u.output + u.cacheRead + u.cacheWrite;
-      const price = this.book.lookup(u.model);
-      const fast = u.tier === 'fast' || (f.harness === 'codex' && u.tier === undefined && scope.codexFast);
-      if (price) progress.usd = (progress.usd ?? 0) + usageCost(u, price, fast);
       markMonth(u.at);
+      if (!countUsage) continue;
+      const tokens = usageTokens(u);
+      if (!u.key) {
+        // A keyless row cannot be replaced. Count only whole cents strictly below its price.
+        progress.tokens += tokens;
+        const price = this.book.lookupUsage(u);
+        if (price) {
+          const cost = tieredUsageCost(u, price, f.harness === 'codex' && scope.codexFast);
+          scope.cents += Math.max(0, Math.ceil(cost * 100) - 1);
+          if (scope.cents > 0) progress.usd = scope.cents / 100;
+        }
+      } else if (f.harness === 'claude' && !u.sidechain) {
+        // A non-sidechain copy wins over replays. A better copy can only increase its token total.
+        // Keyed cost and sidechains wait: a later copy can change the price or remove a replay.
+        const previous = scope.claude.get(u.key) ?? 0;
+        if (tokens > previous) {
+          scope.claude.set(u.key, tokens);
+          progress.tokens += tokens - previous;
+        }
+      } else if (f.harness === 'codex' && (u.key.startsWith('y:') || (u.key.startsWith('x:') && !u.key.endsWith('|')))) {
+        // These counter fingerprints include the request delta. Merge across sessions provisionally
+        // because another copy can establish a fork link. Other keys can vary in size by copy.
+        if (scope.codex.has(u.key)) continue;
+        scope.codex.add(u.key);
+        progress.tokens += tokens;
+      }
     }
     return human;
   }

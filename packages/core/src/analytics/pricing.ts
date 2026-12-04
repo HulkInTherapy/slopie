@@ -72,6 +72,10 @@ export class PriceBook {
     return {pricedAs: entry.id, estimated, rates, fast: fastMultiplier(entry.id), ...(entry.provider === 'xai' ? {inclusiveTiers: true} : {}), tiers: (entry.tiers ?? []).map(t => ({threshold: t.threshold, rates: toRates(t.rates, rates)}))};
   }
 
+  lookupUsage(u: UsageFact): ModelPrice | null {
+    return u.unpriced ? null : this.lookup(u.model);
+  }
+
   /** Price for a recorded model name; null when it is unknown and has no family. */
   lookup(model: string | null): ModelPrice | null {
     if (!model) return null;
@@ -137,4 +141,9 @@ export function usageCost(u: UsageFact, price: ModelPrice, fast = false): number
   const usd = (u.input * rates.input + u.output * rates.output + u.cacheRead * rates.cacheRead
     + write5m * rates.cacheWrite + write1h * rates.input * 2) / MILLION;
   return fast ? usd * price.fast : usd;
+}
+
+/** The recorded service tier takes precedence over the harness default. */
+export function tieredUsageCost(u: UsageFact, price: ModelPrice, fastDefault: boolean): number {
+  return usageCost(u, price, u.tier === undefined ? fastDefault : u.tier === 'fast');
 }
