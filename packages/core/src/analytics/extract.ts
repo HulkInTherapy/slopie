@@ -34,7 +34,7 @@ import {StreamHashes} from './copy-prune.js';
  * 8: deferred Codex compactions keep their request-time model/tier; unknown Codex identities stay unknown;
  *    per-prompt word lists replace per-file word counters; archive sources carry their native identity.
  */
-export const FACTS_VERSION = 13;
+export const FACTS_VERSION = 14;
 
 export type NativeHarness = Exclude<AuditHarness, 'opencode' | 'cursor' | 'gemini' | 'copilot' | 'antigravity'>;
 

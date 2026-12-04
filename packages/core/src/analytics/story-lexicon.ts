@@ -7,6 +7,8 @@
  * kept. Full prompt text is never cached.
  */
 
+import {highEntropyRule} from '../redact-rules.js';
+
 export const STORY_FEATURES_VERSION = 1;
 
 /** Compact per-prompt feature row. Short keys: thousands of these live in the derived cache. */
@@ -261,13 +263,15 @@ const STACK_LINE = /^\s*(?:at\s+(?:async\s+)?[\w$.<>[\]]*\s*\(?.*:\d+(?::\d+)?\)
 const EXCERPT_URL = /\b(?:https?|ftp|file|wss?):\/\/[^\s<>"'`]+|\bwww\.[^\s<>"'`]+/gi;
 /** Scheme-less links: a host with a common top-level domain, optionally with a path. */
 const EXCERPT_HOST = /\b(?:[a-z0-9-]+\.)+(?:com|org|net|io|dev|ai|app|co|so|me|xyz|gg|edu|gov|ly|to)\b(?:\/[^\s<>"'`]*)?/gi;
-const EXCERPT_EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}/g;
+const EXCERPT_EMAIL = /[\p{L}\p{M}\p{N}.!#$%&'*+/=?^_`{|}~-]+@[\p{L}\p{M}\p{N}-]+(?:\.[\p{L}\p{M}\p{N}-]+)*\.[\p{L}\p{M}]{2,}/gu;
 /** Redaction masks (`‹redacted:…›`, `[REDACTED…]`, `<redacted…>`) and well-known key prefixes. */
 const EXCERPT_SECRET = /‹redacted:[^›]*›|\[REDACTED[^\]]*\]|<redacted[^>]*>|\b(?:sk-[A-Za-z0-9_-]+|tvly-[A-Za-z0-9_-]+|AKIA[A-Z0-9]{8,}|gh[pousr]_[A-Za-z0-9]{8,}|xox[abpr]-[A-Za-z0-9-]+)/g;
 /** Absolute, home, relative-dot or Windows paths, and bare relative paths with a file extension or ≥2 slashes. */
 const EXCERPT_PATH = /(?:[A-Za-z]:\\(?:[^\s\\]+\\)*[^\s\\]*|(?:~|\.{1,2}|\$HOME)?\/[^\s/'"`()<>[\]{},;]+(?:\/[^\s/'"`()<>[\]{},;]*)+|\/[^\s/'"`()<>[\]{},;]+\.[A-Za-z0-9]{1,8}\b|[\w@.-]+(?:\/[\w@.-]+){2,}\/?|[\w@.-]+\/[\w@-]+\.[A-Za-z0-9]{1,8}\b)/g;
 /** Hashes, keys, ids, base64: ≥24 chars of [A-Za-z0-9_+/=-] with a digit (long plain words survive). */
 const EXCERPT_LONG = /[A-Za-z0-9_+=-]{24,}/g;
+// A marker embedded in a token signals that a scrubber left part of it behind.
+const PARTIAL_MASK = /[\p{L}\p{N}_+/@-]\[(?:link|email|redacted)\]|\[(?:link|email|redacted)\][\p{L}\p{N}_+/@-]/u;
 const MARKERS = /…\/\S*|\[(?:link|email|redacted)\]|…/g;
 /** `[label](target)`: typed prompts almost never carry one. */
 const MD_LINK = /\[[^\]\n]{1,200}\]\([^)\s]{1,500}\)/;
@@ -322,6 +326,8 @@ export function quoteExcerpt(text: string): string | null {
  * otherwise the prompt simply has no prose line.
  */
 export function excerptOf(text: string): {quote: string | null; withheld: boolean} {
+  // The hostname scrubber can remove the domain while leaving the quoted local part.
+  if (/"(?:[^"\\]|\\.)+"\s*@/.test(text)) return {quote: null, withheld: true};
   // Markdown links mean the prompt was written by an agent or pasted from one (reports relayed as prompts), not typed.
   if (MD_LINK.test(text)) return {quote: null, withheld: false};
   const lines = text.replace(PLACEHOLDER, '').split(LINE_BREAK);
@@ -336,6 +342,7 @@ export function excerptOf(text: string): {quote: string | null; withheld: boolea
     const machine = (capped.match(EXCERPT_MACHINE) ?? []).join('').length;
     if (machine > capped.trim().length * 0.25) continue;
     const line = scrubLine(capped.replace(EXCERPT_MACHINE, '…'));
+    if (SECRETISH.test(line) || PARTIAL_MASK.test(line) || highEntropyRule.scan(line).length) return {quote: null, withheld: true};
     if (!prose(line)) continue;
     proseLines.push(line);
     first ??= line;

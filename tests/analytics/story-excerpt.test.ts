@@ -77,6 +77,16 @@ describe('quoteExcerpt', () => {
     expect(excerptOf('/path/to/project/a.ts')).toEqual({quote: null, withheld: false});
   });
 
+  it.each([
+    'use qmxjvztakfdwypnqreusbhcligomxtvkdz for the synthetic request',
+    'send this to "Example Person"@example.museum tomorrow',
+    'use abcdefghijklmnopqrstuvwxyzabcdef as the synthetic identifier',
+    'use aZ7Mv2Yw9kL4dR8tN5pB6sF for the synthetic request',
+    'retry with abc‹redacted:generic:00000000›xyz after the synthetic run',
+  ])('withholds excerpts when a secret or email survives scrubbing (%s)', text => {
+    expect(excerptOf(text)).toEqual({quote: null, withheld: true});
+  });
+
   it('masks swears', () => {
     expect(quoteExcerpt('fix this damn build')).toBe('fix this d**n build');
   });

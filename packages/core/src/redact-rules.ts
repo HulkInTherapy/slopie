@@ -554,7 +554,7 @@ const ENTROPY_TOKEN = /[A-Za-z0-9+_-]{20,}={0,2}/g;
 /** Characters a `\x` json escape leaves glued to the front of a token. */
 const ESCAPE_LETTERS = 'ntrbfv';
 
-const highEntropyRule: Rule = {
+export const highEntropyRule: Rule = {
   id: 'high-entropy-token',
   type: 'entropy',
   source: '03 §5 (4.5 bits / 20 chars) + gitleaks entropy allowlists (MIT)',
