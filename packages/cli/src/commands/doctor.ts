@@ -14,8 +14,8 @@ import { runSetup } from './setup.js';
  */
 export async function runDoctor(o: GlobalOptions): Promise<number> {
   const t = themeFrom(o);
-  const opts = {...(o.claudeDir ? {claudeDir: o.claudeDir} : {}), ...(o.codexDir ? {codexDir: o.codexDir} : {}), ...(o.piDir ? {piDir: o.piDir} : {}), ...(o.potsherdDir ? {potsherdDir: o.potsherdDir} : {})};
-  const found = discover(['claude', 'codex', 'pi'], opts);
+  const opts = {...(o.claudeDir ? {claudeDir: o.claudeDir} : {}), ...(o.codexDir ? {codexDir: o.codexDir} : {}), ...(o.piDir ? {piDir: o.piDir} : {}), grokDir: o.grokDir, grokCliDir: o.grokCliDir, ...(o.potsherdDir ? {potsherdDir: o.potsherdDir} : {})};
+  const found = discover(['claude', 'codex', 'pi', 'grok', 'grok-cli'], opts);
   const census = Object.fromEntries([...found.census].map(([h, r]) => [h, {files: r.files, bytes: r.bytes}]));
   const records = paths.recordsDir();
   const state = ((): {sessions?: Record<string, unknown>} | null => {

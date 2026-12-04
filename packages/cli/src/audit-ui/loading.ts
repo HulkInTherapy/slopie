@@ -20,10 +20,10 @@ import { boardData, crashDetail, isLoading } from './view-model.js';
 export const MIN_STORY_MS = 2400;
 const OUTRO_MS = 950;
 
-const ORDER = ['claude', 'codex', 'pi', 'opencode', 'antigravity'] as const;
-const NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', pi: 'pi', opencode: 'OpenCode', antigravity: 'Antigravity' };
+const ORDER = ['claude', 'codex', 'pi', 'opencode', 'antigravity', 'grok', 'grok-cli'] as const;
+const NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', pi: 'pi', opencode: 'OpenCode', antigravity: 'Antigravity', grok: 'Grok Build', 'grok-cli': 'Grok CLI' };
 /** Shown only when present: their absence is not news. */
-const ONLY_WHEN_PRESENT = new Set<string>(['antigravity']);
+const ONLY_WHEN_PRESENT = new Set<string>(['antigravity', 'grok', 'grok-cli']);
 
 export interface HarnessRow {
   id: string;

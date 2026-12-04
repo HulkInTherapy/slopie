@@ -88,7 +88,8 @@ slide('hello', { scene: 'scene-dawn', hold: true, noBar: true }, function (s) {
   var go_ = el('button', 'pill go'); add(go_, el('span', '', D.eggs ? D.eggs.go : "let's go"));
   go_.addEventListener('click', function (e) { e.stopPropagation(); go(1); });
   var note = copy('helloNote', 0) ? lineNode(copy('helloNote', 0), 'minor') : null;
-  var text = add(el('div', 'hello-text'), greet, l1, l2, go_, note);
+  var sources = D.sourceNames ? el('div', 'minor', 'sources · ' + D.sourceNames.join(' · ')) : null;
+  var text = add(el('div', 'hello-text'), greet, l1, l2, go_, note, sources);
   add(s, stageBox, text);
   [hero.el, greet, l1, l2, go_, note].forEach(pre);
   peek.el.style.visibility = 'hidden';

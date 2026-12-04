@@ -417,7 +417,7 @@ function petNames(c: DetectorContext): Draft | null {
   };
 }
 
-export const family = (h: string) => (h.startsWith('claude') ? 'Claude Code' : h === 'codex' ? 'Codex' : h === 'pi' ? 'pi' : h === 'opencode' ? 'OpenCode' : h);
+export const family = (h: string) => (h.startsWith('claude') ? 'Claude Code' : h === 'codex' ? 'Codex' : h === 'pi' ? 'pi' : h === 'opencode' ? 'OpenCode' : h === 'grok' ? 'Grok Build' : h === 'grok-cli' ? 'Grok CLI' : h);
 const defectionMemo = new WeakMap<readonly StoryRow[], ReturnType<typeof computeDefection>>();
 export function defectionOf(rows: readonly StoryRow[]): ReturnType<typeof computeDefection> {
   if (!defectionMemo.has(rows)) defectionMemo.set(rows, computeDefection(rows));

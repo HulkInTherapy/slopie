@@ -2,7 +2,7 @@ import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
-import {createAuditSession, paths, type AuditEvent, type AuditHarness, type AuditOverviewOptions, type AuditSession, type AuditSnapshot} from '@potsherd/core';
+import {AUDIT_HARNESSES, createAuditSession, paths, type AuditEvent, type AuditHarness, type AuditOverviewOptions, type AuditSession, type AuditSnapshot} from '@potsherd/core';
 import {print, printJson, UserError} from '../output.js';
 import type {AuditOptions} from './audit.js';
 import {spawnBackgroundSync} from './memory.js';
@@ -23,7 +23,6 @@ export interface WrappedCommandOptions extends AuditOptions {
   open?: boolean;
 }
 
-const HARNESSES = ['claude', 'codex', 'pi', 'opencode', 'cursor', 'gemini', 'copilot', 'antigravity'];
 
 /** First name from `git config user.name`, read once, never stored anywhere but the page itself. */
 export function gitName(): string | null {
@@ -100,7 +99,7 @@ const home = (file: string) => { const h = process.env['HOME']; return h && file
  */
 export async function runWrapped(o: WrappedCommandOptions): Promise<number> {
   const harnesses = o.harness ? [...new Set(o.harness.split(',').map(h => h.trim()))] : undefined;
-  if (harnesses?.some(h => !HARNESSES.includes(h))) throw new UserError(`Choose sources from ${HARNESSES.join(',')}.`);
+  if (harnesses?.some(h => !AUDIT_HARNESSES.some(x => x === h))) throw new UserError(`Choose sources from ${AUDIT_HARNESSES.join(',')}.`);
   const zone = o.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   let win;
   try { win = yearWindow({year: o.year, all: o.all, zone}); } catch (err) { throw new UserError(`${(err as Error).message}. Use --year 2026, or --all.`); }
@@ -133,7 +132,7 @@ export async function runWrapped(o: WrappedCommandOptions): Promise<number> {
   }
 
   const options: AuditOverviewOptions = {
-    launch: true, claudeDir: o.claudeDir, codexDir: o.codexDir, piDir: o.piDir, opencodeDir: o.opencodeDir, potsherdDir: o.potsherdDir,
+    launch: true, claudeDir: o.claudeDir, codexDir: o.codexDir, piDir: o.piDir, opencodeDir: o.opencodeDir, grokDir: o.grokDir, grokCliDir: o.grokCliDir, potsherdDir: o.potsherdDir,
     harnesses: harnesses as AuditHarness[] | undefined, project: o.project, since, until, timezone: zone,
     ...(process.env['SLOPIE_AUDIT_CACHE_DIR'] ? {derivedCacheDir: process.env['SLOPIE_AUDIT_CACHE_DIR']} : {}),
   };

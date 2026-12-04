@@ -38,7 +38,7 @@ const SPINNER = ['◐', '◓', '◑', '◒'];
 const ASCII_SPINNER = ['-', '\\', '|', '/'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const SOURCE_NAMES = {claude: 'claude code', codex: 'codex', pi: 'pi', opencode: 'opencode',
-  cursor: 'cursor', gemini: 'gemini', copilot: 'copilot', antigravity: 'antigravity'};
+  cursor: 'cursor', gemini: 'gemini', copilot: 'copilot', antigravity: 'antigravity', grok: 'Grok Build', 'grok-cli': 'Grok CLI'};
 const number = new Intl.NumberFormat('en-US');
 const money = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD'});
 

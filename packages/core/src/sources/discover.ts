@@ -12,14 +12,16 @@ import {probeFile, type Probe} from '../analytics/copy-prune.js';
 import type {ScanJob} from '../analytics/scan-pool.js';
 import {claudeDesktopRoots, nativeAuditRoots} from '../analytics/native-census.js';
 import {ADAPTER_HARNESSES, antigravityCensus, discoverAdapter, type AdapterHarness} from '../analytics/adapter-facts.js';
+import {grokBuildInputs, grokRoots} from './grok.js';
 import type {SessionSource} from '../adapters/types.js';
 import type {AuditHarness, AuditOverviewOptions} from '../analytics/contracts.js';
 
 
 export interface Discovered {
-  jobs: ScanJob[];
+  jobs: (ScanJob & {mtimeMs: number})[];
   opencodeDatabases: string[];
   opencodeJson: string[];
+  grokCliDatabases: string[];
   /** Every Claude root's history.jsonl (first = primary for text rehydration). */
   historyFiles: string[];
   /** Codex thread ids imported from another agent. */
@@ -68,7 +70,7 @@ export type ProbeOf = (file: string, size: number, mtimeMs: number, known: Nativ
 const directProbe: ProbeOf = (file, _size, _mtime, known) => probeFile(file, known);
 
 export function discover(harnesses: readonly AuditHarness[], options: AuditOverviewOptions, onHarness?: (harness: AuditHarness, row: {files: number; bytes: number}) => void, probeOf: ProbeOf = directProbe): Discovered {
-  const result: Discovered = {jobs: [], opencodeDatabases: [], opencodeJson: [], historyFiles: [], codexImported: new Set(), statsFiles: [], census: new Map(), zstdUnsupported: 0, adapters: new Map(), unclassified: 0};
+  const result: Discovered = {jobs: [], opencodeDatabases: [], opencodeJson: [], grokCliDatabases: [], historyFiles: [], codexImported: new Set(), statsFiles: [], census: new Map(), zstdUnsupported: 0, adapters: new Map(), unclassified: 0};
   const seen = new Set<string>();
   const zstd = zstdSupport() !== null;
   // Archive copies are classified first so each harness row's census includes them.
@@ -97,6 +99,32 @@ export function discover(harnesses: readonly AuditHarness[], options: AuditOverv
       const list = discoverAdapter(harness as AdapterHarness, options);
       result.adapters.set(harness as AdapterHarness, list);
       const row = {files: list.length, bytes: list.reduce((n, x) => n + x.bytes, 0), roots: 1};
+      result.census.set(harness, row);
+      onHarness?.(harness, row);
+      continue;
+    }
+    if (harness === 'grok' || harness === 'grok-cli') {
+      const roots = grokRoots(options);
+      const explicit = options.claudeDir ?? options.codexDir ?? options.piDir ?? options.opencodeDir
+        ?? options.cursorDir ?? options.geminiDir ?? options.copilotDir ?? options.antigravityDir;
+      const row = {files: 0, bytes: 0, roots: 1};
+      if (harness === 'grok' && (options.grokDir || (!explicit && !options.grokCliDir))) {
+        const {files, parents} = grokBuildInputs(roots.build);
+        for (const f of files) {
+          result.jobs.push({...f, harness, grokParent: parents.get(path.basename(path.dirname(f.file)))});
+          row.files++;
+          row.bytes += f.size;
+        }
+      } else if (harness === 'grok-cli' && (options.grokCliDir || (!explicit && !options.grokDir))) {
+        try {
+          const s = fs.lstatSync(roots.cli);
+          if (s.isFile()) {
+            result.grokCliDatabases.push(roots.cli);
+            row.files++;
+            row.bytes += s.size;
+          }
+        } catch { /* absent */ }
+      }
       result.census.set(harness, row);
       onHarness?.(harness, row);
       continue;

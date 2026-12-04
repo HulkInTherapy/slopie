@@ -5,7 +5,8 @@ import type {LaunchAudit,AuditTone,SemanticPeriod} from './launch-contracts.js';
 export type * from './story-contracts.js';
 export {STORY_VERSION} from './story-contracts.js';
 
-export type AuditHarness = Extract<Harness, 'claude'|'codex'|'pi'|'opencode'|'cursor'|'gemini'|'copilot'|'antigravity'>;
+export const AUDIT_HARNESSES = ['claude', 'codex', 'pi', 'opencode', 'cursor', 'gemini', 'copilot', 'antigravity', 'grok', 'grok-cli'] as const satisfies readonly Harness[];
+export type AuditHarness = typeof AUDIT_HARNESSES[number];
 export const AUDIT_INTENTS = ['feature_build','bug_fix','ui_design','tests','refactor','code_review','pr_management','research','explanation_learning','planning_architecture','deploy_operations','documentation_writing','agent_coordination','other','mixed','insufficient_context'] as const;
 export type AuditIntent = typeof AUDIT_INTENTS[number];
 export type AuditState = 'discovering'|'parsing'|'normalizing'|'ready'|'partial'|'cancelled'|'error';
@@ -39,7 +40,7 @@ export interface AuditPromptLex {
 }
 /** d direct profanity, np non-prose profanity, y addresses "you", p positive, ng negated praise, q quoted line, n negative wording; sp display spans [text,start,end]; ns no displayable span. */
 export interface AuditLangLine {d?:1;np?:1;y?:1;p?:1;ng?:1;q?:1;n?:1;sp?:readonly (readonly [string,number,number])[];ns?:1;}
-export interface AuditPrompt { /** Recorded per-input cwd; undefined only for legacy snapshots. */ project?:string|null; /** Internal precomputed lexical data; when present the text may be empty. */ lex?:AuditPromptLex; id: string; conversationId: string; role: 'user'; originBasis: 'claude_prompt_id'|'codex_human_marker'|'pi_user_projection'|'opencode_user_projection'|'unknown'; identityBasis: string; eligibleHuman: boolean; /** Observed native user role, without universal human attestation. */ eligibleNativeInput?:boolean; /** False for known orchestration channels; role counts are separate. */ languageEligible?:boolean; excludedReason: string|null; eventAt: string|null; text: string; route: AuditEvidenceRoute; }
+export interface AuditPrompt { /** Recorded per-input cwd; undefined only for legacy snapshots. */ project?:string|null; /** Internal precomputed lexical data; when present the text may be empty. */ lex?:AuditPromptLex; id: string; conversationId: string; role: 'user'; originBasis: 'claude_prompt_id'|'codex_human_marker'|'pi_user_projection'|'opencode_user_projection'|'grok_user_projection'|'unknown'; identityBasis: string; eligibleHuman: boolean; /** Observed native user role, without universal human attestation. */ eligibleNativeInput?:boolean; /** False for known orchestration channels; role counts are separate. */ languageEligible?:boolean; excludedReason: string|null; eventAt: string|null; text: string; route: AuditEvidenceRoute; }
 export interface AuditPromptPage { snapshotId: string; conversationId: string; prompts: readonly AuditPrompt[]; offset: number; total: number|null; nextOffset: number|null; coverage: AuditCoverage; }
 export interface AuditEvidence { state: 'available'|'stale'|'unavailable'; text: string|null; role: string|null; eventAt: string|null; route: AuditEvidenceRoute; gapCodes: readonly string[]; }
 export interface AuditInsight { id: string; basis: 'deterministic'|'semantic'; caption: string; publicCaption: string; value: AuditMetric; conversationIds: readonly string[]; promptIds: readonly string[]; definition: string; }
@@ -81,6 +82,7 @@ export interface AuditOverviewOptions {
   cursorDir?: string; geminiDir?: string; copilotDir?: string;
   /** Antigravity: `~/.gemini/antigravity` and its app state database (chats and days only; prompts are encrypted). */
   antigravityDir?: string; antigravityStateDb?: string;
+  grokDir?: string; grokCliDir?: string;
   harnesses?: readonly AuditHarness[]; project?: string; since?: string; until?: string; timezone?: string;
   signal?: AbortSignal; maxSourceBytes?: number; maxCandidates?: number; maxTotalBytes?:number; maxPrompts?:number; maxRecordsPerSource?:number;
   /** Bounded private snapshot disk allowance; default/max4GiB, streaming memory bounded separately. */

@@ -166,7 +166,7 @@ export class Engine {
   // ------------------------------------------------------------ helpers
   resolve(sid: string | undefined | null): {s: S | null; err: string | null} {
     let id = (sid ?? '').trim();
-    if (id.split(':').length === 2 && ['claude', 'codex', 'pi', 'antigravity'].includes(id.split(':')[0]!)) id = id.split(':')[1]!;
+    if (id.split(':').length === 2 && ['claude', 'codex', 'pi', 'antigravity', 'grok', 'grok-cli'].includes(id.split(':')[0]!)) id = id.split(':')[1]!;
     if (!id) return {s: null, err: 'session is required'};
     let hits = [...this.sessions.values()].filter(s => s.id === id || s.key.endsWith(':' + id));
     if (!hits.length && id.length >= 6) hits = [...this.sessions.values()].filter(s => s.id.startsWith(id) || s.key.split(':').slice(1).join(':').startsWith(id));
@@ -449,7 +449,7 @@ export class Engine {
           emit(parent, '');
           const c = kids[0];
           if (c && shown < k) {
-            lines.push(`    ↳ ${c.s.parent_kind === 'delegated' ? 'delegated' : 'subagent'}: ${ttl(c.s) || c.s.id} (t${c.row.n}) · ${c.s.harness} ${c.s.id} · ${c.s.n_turns} turns${tag(c)}`);
+            lines.push(`    ↳ ${c.s.parent_kind ?? 'child'}: ${ttl(c.s) || c.s.id} (t${c.row.n}) · ${c.s.harness} ${c.s.id} · ${c.s.n_turns} turns${tag(c)}`);
             emit(c, '    ');
           }
           if (kids.length > 1) lines.push(`    +${kids.length - 1} more child threads matched: ${this.call({parent: parent.s.id})}`);
@@ -725,8 +725,8 @@ export class Engine {
     let why = s.best ? 'its raw source is gone' : 'it has no raw source (prompt history only)';
     if (s.best && fs.existsSync(s.best)) {
       try {
-        const sub = s.harness === 'claude' && s.parent_kind === 'subagent' ? s.parent : null;
-        const parsed = readSession(s.best, s.harness as Harness, sub, {text: Number.MAX_SAFE_INTEGER, output: Number.MAX_SAFE_INTEGER});
+        const sub = s.parent_kind === 'subagent' ? s.parent : null;
+        const parsed = readSession(s.best, s.harness as Harness, sub, {text: Number.MAX_SAFE_INTEGER, output: Number.MAX_SAFE_INTEGER}, s.id);
         // Raw, uncapped text: grepHits scrubs every field it matches before a snippet is cut from it.
         if (parsed && parsed.turns.length >= s.n_turns) return {turns: parsed.turns, partial: null};
         why = 'its raw source no longer matches the record';

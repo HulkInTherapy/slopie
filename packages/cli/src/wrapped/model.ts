@@ -7,7 +7,7 @@
  */
 import type {AuditSnapshot} from '../../../core/src/analytics/contracts.js';
 import type {AuditStory, StoryCard} from '../../../core/src/analytics/story-contracts.js';
-import {modelName} from '../audit-ui/format.js';
+import {harnessName, modelName} from '../audit-ui/format.js';
 import {hx} from '../audit-ui/gfx/color.js';
 import {zonedYearStart} from './window.js';
 import {COPY, line, type Line} from './copy.js';
@@ -84,6 +84,7 @@ export interface WrappedData {
   generatedAt: string;
   /** Set when the window opens before the first log line (the year started before the logs did). */
   logsStart: string | null;
+  sourceNames?: string[];
   totals: {prompts: number; sessions: number; activeDays: number; projects: number};
   tokens: {value: number; short: string; novels: number; tier: number};
   /** The ladder, lowest first; the hidden top tier's name travels only when it is reached. */
@@ -360,6 +361,9 @@ export function wrappedModel(snapshot: AuditSnapshot, o: WrappedOptions = {}): W
     name: cleanName(o.name),
     generatedAt: (o.now ?? new Date()).toISOString(),
     logsStart,
+    ...(snapshot.sources.some(s => (s.harness === 'grok' || s.harness === 'grok-cli') && s.conversations > 0) ? {
+      sourceNames: snapshot.sources.filter(s => s.conversations > 0).map(s => harnessName(s.harness)),
+    } : {}),
     totals: {prompts: t?.prompts ?? 0, sessions: t?.sessions ?? 0, activeDays, projects: t?.projects ?? 0},
     tokens: {value: tokens, short: shortNumber(tokens), novels: Math.round(tokens / 120_000), tier},
     tiers: TIERS.map((x, i) => ({id: x.id, name: x.hidden && tier < i ? '???' : x.name, min: x.min, minShort: x.min ? shortNumber(x.min) : '0', hidden: !!x.hidden})),

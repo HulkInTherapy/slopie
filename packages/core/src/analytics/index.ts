@@ -15,7 +15,7 @@ import * as paths from '../paths.js';
 import {sourceId} from '../sources/identity.js';
 import {NORMALIZATION_VERSION} from '../sources/privacy.js';
 import {clock, digest} from './source.js';
-import {extractFile, finishExternalFacts, parseHistory, readHistory, stripText, type HistoryData, type HistoryEntry, type NativeHarness, type SourceFacts} from './extract.js';
+import {extractFile, finishExternalFacts, grokFacts, parseHistory, readHistory, stripText, type HistoryData, type HistoryEntry, type NativeHarness, type SourceFacts} from './extract.js';
 import {probeFile, pruneCopies, type PrefixRelation, type Probe} from './copy-prune.js';
 import {buildStoryTable} from './story-table.js';
 import {buildStory} from './story.js';
@@ -32,6 +32,7 @@ import {FactsCache} from './facts-cache.js';
 import {inlineScanExecutor, type ScanExecutor, type ScanJob, type ScanResult} from './scan-pool.js';
 import {ADAPTER_HARNESSES, adapterKey, antigravityFacts, readAdapterSources} from './adapter-facts.js';
 import {discover} from '../sources/discover.js';
+import {readGrokCli} from '../sources/grok.js';
 import {assertPolicy, loadPolicy, type Policy} from '../sources/policy.js';
 import {extractOpenCodeDatabase, extractOpenCodeJson} from './opencode-facts.js';
 import {DerivedCache} from './derived-cache.js';
@@ -45,6 +46,7 @@ import {FreeJevProvider, FREE_JEV_MODEL, type FreeJevResponse} from './free-jev.
 import {runLaunchSemantics, REQUESTED_USER_QUESTION_VERSION, selectedSegments, buildLaunchRequest} from './launch-semantics.js';
 import {JevSessionRunner, type SemanticConversationInput} from './jev-session.js';
 import type {ContextRecord, ContextSegment, LaunchAudit, LaunchFacts, LaunchSemantics, SemanticPeriod} from './launch-contracts.js';
+import {AUDIT_HARNESSES} from './contracts.js';
 import type {
   AuditCoverage, AuditEvent, AuditEvidence, AuditEvidenceRoute, AuditHarness, AuditMetric, AuditOverviewOptions, AuditProject,
   AuditPrompt, AuditPromptJudgment, AuditSemanticPreview, AuditSemanticSelection, AuditSemantics, AuditSession, AuditSnapshot,
@@ -53,8 +55,7 @@ import type {
 export * from './contracts.js';
 export {composeJevJudgments} from './jev-session.js';
 
-const HARNESSES: AuditHarness[] = ['claude', 'codex', 'pi', 'opencode', 'cursor', 'gemini', 'copilot', 'antigravity'];
-const LAUNCH_ORDER: AuditHarness[] = ['codex', 'claude', 'opencode', 'pi', 'cursor', 'gemini', 'copilot', 'antigravity'];
+const LAUNCH_ORDER: AuditHarness[] = ['codex', 'claude', 'opencode', 'pi', 'cursor', 'gemini', 'copilot', 'antigravity', 'grok', 'grok-cli'];
 /** Appended tails up to this size are parsed on the main thread; bigger ones go to the pool. */
 const RESUME_MAX_BYTES = 64 * 1024 * 1024;
 /**
@@ -201,8 +202,8 @@ class LocalAuditSession implements AuditSession {
 
   constructor(private readonly options: AuditOverviewOptions) {
     this.id = options.sessionIdentity ?? randomUUID();
-    const harnesses = options.harnesses ? [...new Set(options.harnesses)] : options.launch ? LAUNCH_ORDER : HARNESSES;
-    if (!harnesses.every(h => HARNESSES.includes(h))) throw new Error('unsupported audit harness');
+    const harnesses = options.harnesses ? [...new Set(options.harnesses)] : options.launch ? LAUNCH_ORDER : AUDIT_HARNESSES;
+    if (!harnesses.every(h => AUDIT_HARNESSES.includes(h))) throw new Error('unsupported audit harness');
     const timezone = options.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
     new Intl.DateTimeFormat('en-US', {timeZone: timezone}).format();
     const from = options.since ? clock(options.since) : null, to = options.until ? clock(options.until) : null;
@@ -309,7 +310,7 @@ class LocalAuditSession implements AuditSession {
       {
         const candidates = [];
         for (const job of found.jobs as (ScanJob & {mtimeMs: number})[]) {
-          if (job.harness === 'auto') continue;
+          if (job.harness === 'auto' || job.harness === 'grok') continue;
           const probe = cache.probe(job.file, job.size, job.mtimeMs, () => probeFile(job.file, job.harness as NativeHarness, !job.archive));
           if (probe) candidates.push({file: job.file, probe, archive: !!job.archive});
         }
@@ -353,23 +354,23 @@ class LocalAuditSession implements AuditSession {
       this.publish({sources: this.current.sources.map(s => {
         const c = found.census.get(s.harness)!;
         return {...s, state: c.files ? 'available' : 'absent', candidateFiles: c.files,
-          census: {checked: true, files: c.files, bytes: c.bytes, roots: c.roots, unit: s.harness === 'opencode' && found.opencodeDatabases.length ? 'database' : 'file'}};
+          census: {checked: true, files: c.files, bytes: c.bytes, roots: c.roots, unit: (s.harness === 'opencode' && found.opencodeDatabases.length) || s.harness === 'grok-cli' ? 'database' : 'file'}};
       })}, true);
 
       // ---- cached facts first; appended files resume from their old end; read the rest
       const facts: SourceFacts[] = [];
       const toRead: ScanJob[] = [];
       const resumable: {job: ScanJob & {mtimeMs: number}; previous: SourceFacts}[] = [];
-      const jobsTotal = found.jobs.length + found.zstdUnsupported;
+      const jobsTotal = found.jobs.length + found.zstdUnsupported + found.grokCliDatabases.length;
       let checked = 0;
       for (const job of found.jobs as (ScanJob & {mtimeMs: number})[]) {
         // Loading cached shards takes a while on big machines: keep the loading screen moving.
         if ((++checked & 31) === 0 && performance.now() - this.lastTick >= 50) { this.tick(facts.length, jobsTotal); await new Promise(resolve => setImmediate(resolve)); }
         const hit = cache.get(job.file, job.size, job.mtimeMs, tz);
-        if (hit) { facts.push(hit); this.count(hit, job.size, true); continue; }
+        if (hit && (job.harness !== 'grok' || hit.grokParent === job.grokParent)) { facts.push(hit); this.count(hit, job.size, true); continue; }
         const previous = cache.previous(job.file);
         if (previous?.resume && previous.tz === tz && previous.size < job.size && job.size - previous.size <= RESUME_MAX_BYTES) resumable.push({job, previous});
-        else toRead.push({file: job.file, harness: job.harness, size: job.size, timezone: tz, ...(job.archive ? {archive: true} : {})});
+        else toRead.push({...job, timezone: tz});
       }
       // Copies of a compressed rollout: verified while the rollout is decompressed by its reader; if the
       // rollout is not being read (cached), the copy is simply read (or taken from the cache) itself.
@@ -388,7 +389,7 @@ class LocalAuditSession implements AuditSession {
       }
       const hashes = new Map<string, NonNullable<SourceFacts['copyHashes']>>();
       const cacheHits = facts.length;
-      let total = found.jobs.length + found.zstdUnsupported;
+      let total = found.jobs.length + found.zstdUnsupported + found.grokCliDatabases.length;
       const failures: string[] = [];
       for (let i = 0; i < found.zstdUnsupported; i++) failures.push('zstd_unsupported');
       this.progress('parsing', 'Reading history', cacheHits, total);
@@ -435,6 +436,13 @@ class LocalAuditSession implements AuditSession {
       }
       if (found.opencodeJson.length) {
         try { extra.push(...extractOpenCodeJson(found.opencodeJson).map(f => stripText(finishExternalFacts(f, {timezone: tz})))); } catch { failures.push('opencode_storage_unreadable'); }
+      }
+      for (const file of found.grokCliDatabases) {
+        const dbFacts: SourceFacts[] = [];
+        try {
+          readGrokCli(file, s => dbFacts.push(stripText(grokFacts(s, 0, 0, {timezone: tz}))), {transcript: false, maxStoreBytes: this.options.maxStoreBytes});
+          extra.push(...dbFacts);
+        } catch { failures.push('grok_cli_database_unreadable'); }
       }
       const adapterStats = {parsed: 0};
       extra.push(...await readAdapterSources(ADAPTER_HARNESSES.filter(h => harnesses.includes(h)), found.adapters, tz, failures, cache, adapterStats));
@@ -661,12 +669,13 @@ class LocalAuditSession implements AuditSession {
           childConversations: 0, slashCommands: 0, userMessages: 0, excluded: {}, promptsReadable: false,
           activeDays: act?.days ?? 0, firstDay: act?.first ?? null, lastDay: act?.last ?? null, projects: act?.projects ?? 0} as AuditSourceCapability;
       }
+      const grok = s.harness === 'grok' || s.harness === 'grok-cli';
+      const missingUsage = hasData && (promptOnly || (grok && !h.responses));
       return {
-        ...s, state: hasData ? 'available' : s.candidateFiles ? 'available' : 'absent',
-        conversations: h.conversations, humanPrompts: h.humanPrompts, humanOrigin: promptOnly ? 'projection' : 'native_marker',
+        ...s, state: hasData || s.candidateFiles ? 'available' : 'absent',
+        conversations: h.conversations, humanPrompts: h.humanPrompts, humanOrigin: promptOnly || grok ? 'projection' : 'native_marker',
         evidence: hasData ? 'transient' : 'unavailable', usage: h.responses ? 'reported' : 'unavailable',
-        // Prompt-only harnesses: cost is unknown, never $0.
-        firstUnsupportedStep: promptOnly && hasData ? 'usage' : null, gapCodes: promptOnly && hasData ? ['usage_not_recorded'] : [],
+        firstUnsupportedStep: missingUsage ? 'usage' : null, gapCodes: missingUsage ? ['usage_not_recorded'] : [],
         childConversations: h.childConversations, slashCommands: h.slashCommands, userMessages: h.userMessages,
         responses: h.responses, costUsd: h.costUsd, excluded: h.excluded,
       } as AuditSourceCapability;
@@ -768,7 +777,7 @@ class LocalAuditSession implements AuditSession {
       recordedResponses: a.responses, knownTokenResponses: a.responses, pricedResponses: a.responses - a.unpricedResponses,
       referencePricedResponses: 0, equivalentPricedResponses: a.responses - a.unpricedResponses, referenceProviders: [],
       unknownModelResponses: a.inferredModelResponses + a.unpricedResponses, unpricedResponses: a.unpricedResponses, unpricedTokens: a.unpricedTokens,
-      gaps: [...(a.estimatedCostUsd > 0 ? ['price_estimated_from_model_family'] : []), ...(a.unpricedResponses ? ['unpriced_model_usage'] : [])],
+      gaps: [...(a.familyPriceEstimate ? ['price_estimated_from_model_family'] : []), ...(a.aggregatePriceEstimate ? ['context_tier_estimated_from_aggregate_usage'] : []), ...(a.unpricedResponses ? ['unpriced_model_usage'] : [])],
       costByHarness, estimatedValueUsd: a.estimatedCostUsd, compactionResponses: a.compactionResponses,
       cacheReadTokens: a.tokens.cacheRead, cacheWriteTokens: a.tokens.cacheWrite,
     } as LaunchFacts;
@@ -797,6 +806,8 @@ class LocalAuditSession implements AuditSession {
   private async runEnrichment(): Promise<void> {
     const launch = this.current.launch;
     if (!launch?.story || offline() || this.options.launchPrepareOnly) return;
+    // Quotes and derived Grok activity remain local even in an online audit.
+    if (this.current.sources.some(s => (s.harness === 'grok' || s.harness === 'grok-cli') && s.conversations > 0)) return;
     const recipients = ['OpenCode Zen', 'TypeSafe/Jev'];
     const provider = new FreeJevProvider({
       route: {kind: 'zen-public'}, timeoutMs: 8000,
@@ -836,9 +847,16 @@ class LocalAuditSession implements AuditSession {
           parseHistory(fs.readFileSync(file, 'utf8'), {timezone: tz}).entries.forEach((e, i) => { if (e.kind === 'human') texts.set(`history:${i}`, e.text); });
         } else {
           const conv = this.result?.conversations.find(c => c.file === file);
-          const harness = (conv?.conversation.harness ?? (file.includes(`${path.sep}.codex${path.sep}`) || path.basename(file).startsWith('rollout-') ? 'codex' : 'claude')) as NativeHarness;
-          if (harness === 'opencode' as AuditHarness) continue;
-          for (const p of extractFile(file, harness, {timezone: tz}).prompts) if (p.kind === 'human') texts.set(p.key, p.text);
+          const harness = conv?.conversation.harness ?? (file.includes(`${path.sep}.codex${path.sep}`) || path.basename(file).startsWith('rollout-') ? 'codex' : 'claude');
+          const addTexts = (facts: SourceFacts) => {
+            for (const p of facts.prompts) if (p.kind === 'human') texts.set(p.key, p.text);
+          };
+          if (harness === 'opencode') continue;
+          if (harness === 'grok-cli') {
+            readGrokCli(file, s => addTexts(grokFacts(s, 0, 0, {timezone: tz})), {transcript: false, maxStoreBytes: this.options.maxStoreBytes});
+          } else {
+            addTexts(extractFile(file, harness as NativeHarness, {timezone: tz}));
+          }
         }
         for (const p of list) {
           const key = p.route.basis === 'transient_snapshot' ? p.route.recordKey : null;
@@ -874,7 +892,8 @@ class LocalAuditSession implements AuditSession {
       return;
     }
     this.rehydrateRecent();
-    const segmented = segmentContext(this.contextRecords(a, true).filter(r => r.role !== 'user' || r.text), {gaps: ['requested_user_context_only']});
+    const context = this.contextRecords(a, true).filter(r => r.harness !== 'grok' && r.harness !== 'grok-cli' && (r.role !== 'user' || r.text));
+    const segmented = segmentContext(context, {gaps: ['requested_user_context_only']});
     this.launchSegments = segmented.segments;
     const sourceVersion = this.current.commitment ?? this.id;
     const privacyVersion = digest(JSON.stringify([this.policy?.ignoredList ?? [], [...this.policy?.forgotten ?? []].sort(), this.current.scope.project, NORMALIZATION_VERSION]));

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
-import { agentNote, antigravity, paths } from '@potsherd/core';
+import { agentNote, antigravity, discover, paths } from '@potsherd/core';
 import { confirm, fold, print, printJson, themeFrom, UserError, type GlobalOptions } from '../output.js';
 import { LEGACY_WHAT, legacyChanges, type LegacyTarget } from './setup-legacy.js';
 
@@ -265,7 +265,9 @@ export async function runSetup(o: SetupOptions): Promise<number> {
       return {client: c, detected: detected(o).includes(c), installed: pending.length === 0, missing: pending.map(p => p.what), refresh: refreshOf(o, c)};
     });
     // Read-only sources: synced from their files, no hook to install (Antigravity has no hook mechanism).
-    const readOnly = [{client: 'antigravity', detected: antigravity.antigravityPresent(), mode: 'read only'}];
+    const grok = discover(['grok', 'grok-cli'], o).census;
+    const readOnly = [{client: 'antigravity', detected: antigravity.antigravityPresent(), mode: 'read only'},
+      ...[...grok].map(([client, r]) => ({client, detected: r.files > 0, mode: 'read only'}))];
     if (o.json) printJson({records: paths.recordsDir(), index: indexAge(), clients: rows, readOnly});
     else {
       print(`  index   ${indexAge()}`);
@@ -275,6 +277,9 @@ export async function runSetup(o: SetupOptions): Promise<number> {
       fold(text, Math.max(20, t.width - 12)).forEach((row, i) => print(`  ${i ? ''.padEnd(8) : r.client.padEnd(8)}${row}`));
     }
     if (!o.json && readOnly[0]!.detected) fold('read only: no hook; titles, agent messages and plans are synced, prompts are encrypted', Math.max(20, t.width - 16)).forEach((row, i) => print(`  ${i ? ''.padEnd(12) : 'antigravity '}${row}`));
+    if (!o.json) for (const r of readOnly.slice(1)) {
+      if (r.detected) print(`  ${r.client.padEnd(12)}read only: sessions are synced`);
+    }
     return 0;
   }
   if (!clients.length) {

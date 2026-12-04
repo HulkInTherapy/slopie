@@ -18,6 +18,7 @@ export interface ModelPrice {
   /** Multiplier for responses served on the fast / priority tier. */
   fast: number;
   rates: Rates;
+  inclusiveTiers?: boolean;
   tiers: readonly {threshold: number; rates: Rates}[];
 }
 
@@ -68,7 +69,7 @@ export class PriceBook {
 
   private price(entry: CatalogEntry, estimated: boolean): ModelPrice {
     const rates = toRates(entry.rates);
-    return {pricedAs: entry.id, estimated, rates, fast: fastMultiplier(entry.id), tiers: (entry.tiers ?? []).map(t => ({threshold: t.threshold, rates: toRates(t.rates, rates)}))};
+    return {pricedAs: entry.id, estimated, rates, fast: fastMultiplier(entry.id), ...(entry.provider === 'xai' ? {inclusiveTiers: true} : {}), tiers: (entry.tiers ?? []).map(t => ({threshold: t.threshold, rates: toRates(t.rates, rates)}))};
   }
 
   /** Price for a recorded model name; null when it is unknown and has no family. */
@@ -86,6 +87,8 @@ export class PriceBook {
     // Exact endpoint, then the same endpoint without a Bedrock revision (':0'), then the canonical alias.
     const hit = this.exact.get(raw) ?? this.exact.get(raw.replace(/:\d+$/, '')) ?? this.canonical.get(norm);
     if (hit) return this.price(hit, false);
+    // Unknown Grok variants can have materially different rates even in the same series.
+    if (/^grok(?:-|$)/.test(norm)) return null;
     // Closest family member: the longest shared leading run of name tokens,
     // then the nearest version among those.
     const want = tokens(norm);
@@ -124,10 +127,11 @@ const MILLION = 1_000_000;
 
 /** USD cost of one response at the given price; `fast` applies the priority-tier multiplier. */
 export function usageCost(u: UsageFact, price: ModelPrice, fast = false): number {
+  if (u.reportedCostUsd !== undefined) return u.reportedCostUsd;
   let rates = price.rates;
-  if (price.tiers.length) {
+  if (!u.aggregateUsage && price.tiers.length) {
     const context = u.input + u.cacheRead + u.cacheWrite;
-    for (const tier of price.tiers) if (context > tier.threshold) rates = tier.rates;
+    for (const tier of price.tiers) if (context > tier.threshold || (price.inclusiveTiers && context === tier.threshold)) rates = tier.rates;
   }
   const write1h = Math.min(u.cacheWrite1h, u.cacheWrite), write5m = u.cacheWrite - write1h;
   const usd = (u.input * rates.input + u.output * rates.output + u.cacheRead * rates.cacheRead

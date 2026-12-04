@@ -1,20 +1,20 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import {createAuditSession, publicAuditSnapshot, type AuditHarness, type AuditOverviewOptions, type AuditScope, type AuditSession, type AuditTone} from '@potsherd/core';
+import {AUDIT_HARNESSES, createAuditSession, publicAuditSnapshot, type AuditHarness, type AuditOverviewOptions, type AuditScope, type AuditSession, type AuditTone} from '@potsherd/core';
 import {print, printJson, themeFrom, UserError} from '../output.js';
 import type {AuditOptions} from './audit.js';
 
 /** New route only. Legacy branches never import or initialize the terminal UI. */
 export async function runAuditOverview(o: AuditOptions, {redactStory = false} = {}): Promise<number> {
   const harnesses = o.harness ? [...new Set(o.harness.split(',').map(h => h.trim()))] : undefined;
-  if (harnesses?.some(h => !['claude', 'codex', 'pi', 'opencode', 'cursor', 'gemini', 'copilot', 'antigravity'].includes(h))) throw new UserError('Choose overview sources from claude,codex,pi,opencode,cursor,gemini,copilot,antigravity.');
+  if (harnesses?.some(h => !AUDIT_HARNESSES.some(x => x === h))) throw new UserError(`Choose overview sources from ${AUDIT_HARNESSES.join(',')}.`);
   if (o.export && path.extname(o.export).toLowerCase() !== '.svg') throw new UserError('Use a .svg path for the safe share preview.');
   if (o.tone && !['elegant', 'witty', 'chaotic', 'roast'].includes(o.tone)) throw new UserError('Choose a tone: elegant, witty, chaotic, roast.');
   // Local by default. Only an explicit --online lets the session reach the free hosted model.
   if (o.online) process.env['SLOPIE_ONLINE'] = '1';
   let options: AuditOverviewOptions = {
     launch: true, tone: o.tone as AuditTone | undefined,
-    claudeDir: o.claudeDir, codexDir: o.codexDir, piDir: o.piDir, opencodeDir: o.opencodeDir, potsherdDir: o.potsherdDir,
+    claudeDir: o.claudeDir, codexDir: o.codexDir, piDir: o.piDir, opencodeDir: o.opencodeDir, grokDir: o.grokDir, grokCliDir: o.grokCliDir, potsherdDir: o.potsherdDir,
     harnesses: harnesses as AuditHarness[] | undefined, project: o.project, since: o.since, until: o.until, timezone: o.timezone,
     // Developer/benchmark seam: point the derived cache somewhere else (e.g. a fresh dir for a cold run).
     ...(process.env['SLOPIE_AUDIT_CACHE_DIR'] ? {derivedCacheDir: process.env['SLOPIE_AUDIT_CACHE_DIR']} : {}),

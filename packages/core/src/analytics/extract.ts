@@ -22,6 +22,7 @@ import type {AuditHarness, AuditPromptLex} from './contracts.js';
 import {deriveStory, promptLex, isAgentTool, usageWeight, type StoryTextFacts, type TurnEvent, type TurnStats} from './story-extract.js';
 import {excerptOf, featurize, hasSensitiveTopic, safeQuote, topicWords, vocabularyWords, type PromptFeatures} from './story-lexicon.js';
 import {localClock} from './story-time.js';
+import {readGrokBuild, grokBuildStat, type GrokSession} from '../sources/grok.js';
 import {StreamHashes} from './copy-prune.js';
 
 /**
@@ -36,7 +37,7 @@ import {StreamHashes} from './copy-prune.js';
  */
 export const FACTS_VERSION = 14;
 
-export type NativeHarness = Exclude<AuditHarness, 'opencode' | 'cursor' | 'gemini' | 'copilot' | 'antigravity'>;
+export type NativeHarness = Exclude<AuditHarness, 'opencode' | 'cursor' | 'gemini' | 'copilot' | 'antigravity' | 'grok-cli'>;
 
 export interface UsageFact {
   /** De-duplication key (see `aggregate.ts`); null when the record has no stable identity. */
@@ -67,6 +68,14 @@ export interface UsageFact {
   tier?: 'fast' | 'standard';
   /** Codex remote compaction request (token_usage_record). */
   compaction?: boolean;
+  /** Durable per-model billing total, when complete. Grok stores totals per prompt and model. */
+  reportedCostUsd?: number;
+  /** Multiple calls reported together, so request-level pricing tiers cannot be reconstructed. */
+  aggregateUsage?: boolean;
+  /** Persisted usage belongs to a session, with no verified mapping to a prompt. */
+  unlinkedUsage?: boolean;
+  /** Inherited from a Grok fork ancestor. */
+  inherited?: boolean;
 }
 
 export type PromptKind = 'human' | 'command' | 'answer' | 'excluded';
@@ -95,6 +104,8 @@ export interface PromptFact {
   /** Story: first prose line, shortened and masked (opening/closing slots only); `exw` when withheld for a sensitive topic. */
   excerpt?: string;
   exw?: 1;
+  /** Inherited from a Grok fork ancestor. */
+  inherited?: boolean;
   /** Story: stats of the turn this prompt started, from this file. */
   t?: TurnStats;
   /** Codex: not inside a real (non-import) turn; replayed history when the thread was imported from another agent. */
@@ -125,6 +136,9 @@ export interface SourceFacts {
   startedAt: string | null;
   /** Session this one was forked/branched from (Codex `forked_from_id`, pi `parentSession`): copied events count once. */
   forkedFrom?: string | null;
+  /** Grok Build's on-disk subagent links and prompt-ledger attribution. */
+  grokParent?: string;
+  grokBilledChildren?: {id: string; from: number; through: number; billedAt: number}[];
   /** Read from potsherd's rescue archive (a copy of a session a harness may have deleted). */
   archived?: boolean;
   firstAt: number | null;
@@ -151,6 +165,7 @@ export interface ExtractOptions {
   archive?: boolean;
   /** Compressed source: also hash the decompressed head and the TAIL bytes before each of these offsets (copy-prune.ts). */
   checks?: readonly number[];
+  grokParent?: string;
 }
 
 const MAX_PROMPT_CHARS = 4000;
@@ -244,7 +259,7 @@ interface Builder {
   sidechainFile?: boolean;
 }
 
-function makeBuilder(file: string, harness: NativeHarness, size: number, mtimeMs: number): Builder {
+function makeBuilder(file: string, harness: AuditHarness, size: number, mtimeMs: number): Builder {
   return {
     facts: {
       v: FACTS_VERSION, harness, file, size, mtimeMs,
@@ -275,7 +290,7 @@ function addUsage(b: Builder, u: UsageFact): void {
   answered(b, u.model, u.provider);
 }
 
-function addPrompt(b: Builder, key: string, at: number | null, project: string | null, kind: PromptKind, reason: string | null, text: string): void {
+function addPrompt(b: Builder, key: string, at: number | null, project: string | null, kind: PromptKind, reason: string | null, text: string, inherited = false): void {
   if (b.seenPrompts.has(key)) return;
   b.seenPrompts.add(key);
   if (kind === 'human' && hasExclusionMarker(text)) b.facts.excluded = true;
@@ -284,6 +299,7 @@ function addPrompt(b: Builder, key: string, at: number | null, project: string |
     key, at, project, kind, reason,
     text: kind === 'human' ? clean(text.length > MAX_PROMPT_CHARS ? text.slice(0, MAX_PROMPT_CHARS) : text) : '',
     ...(kind === 'human' && hasSensitiveTopic(text) ? {exw: 1 as const} : {}),
+    ...(inherited ? {inherited} : {}),
     before: b.currentModel, beforeProvider: b.currentProvider, after: null, afterProvider: null,
   };
   b.facts.prompts.push(prompt);
@@ -698,6 +714,61 @@ function piLine(b: Builder, line: Buffer): void {
   }
 }
 
+/** Builds usage, prompt and detector facts from the same projection the records reader uses. */
+export function grokFacts(s: GrokSession, size: number, mtimeMs: number, options: ExtractOptions): SourceFacts {
+  const b = makeBuilder(s.sources[0]!, s.harness, size, mtimeMs);
+  const f = b.facts;
+  f.sessionId = s.id;
+  f.project = s.project;
+  f.title = s.title && clean(s.title);
+  f.startedAt = s.start;
+  f.automated = !!s.automated;
+  f.child = s.parentKind === 'subagent';
+  f.parentId = f.child ? s.parent : null;
+  f.forkedFrom = s.forksFrom;
+  f.grokParent = options.grokParent;
+  f.malformed = s.malformed;
+  f.grokBilledChildren = s.billedChildren?.map(c => ({id: c.id, from: Date.parse(c.from), through: Date.parse(c.through), billedAt: Date.parse(c.billedAt)}));
+  touch(b, time(s.start));
+  touch(b, time(s.end));
+  const events = [
+    ...s.turns.map(t => ({at: time(t.ts), turn: t} as const)),
+    ...s.usage.map(u => ({at: time(u.at), usage: u} as const)),
+  ].sort((a, b) => (a.at ?? 0) - (b.at ?? 0) || Number('usage' in a) - Number('usage' in b));
+  for (const e of events) {
+    const at = e.at;
+    if ('turn' in e) {
+      const t = e.turn;
+      if (t.role === 'USER') {
+        const c = classifyText(t.text);
+        addPrompt(b, t.key, at, f.project, c.kind, c.reason, c.text, t.inherited);
+      } else if (t.role === 'TOOL' && at !== null) {
+        b.events.push({at, tools: 1, subs: 0, weight: 0});
+      }
+      continue;
+    }
+    const u = e.usage;
+    const model = u.model && clean(u.model);
+    const provider = model && /^(?:(?:xai|x-ai)\/)?grok(?:-|$)/i.test(model) ? 'xai' : null;
+    const fact: UsageFact = {key: u.key, at, model, provider, input: u.input, output: u.output, cacheRead: u.cacheRead,
+      cacheWrite: u.cacheWrite, cacheWrite1h: 0, reasoning: u.reasoning, inferredModel: u.inferredModel,
+      reportedCostUsd: u.reportedCostUsd, inherited: u.inherited, aggregateUsage: u.modelCalls !== 1, unlinkedUsage: s.harness === 'grok-cli'};
+    // grok-dev records usage before saving the transcript and usually leaves message_seq null.
+    if (fact.unlinkedUsage) {
+      f.usage.push(fact);
+      touch(b, at);
+    } else addUsage(b, fact);
+    if (at !== null) b.events.push({at, tools: 0, subs: u.source === 'task' ? 1 : 0, weight: usageWeight(u.input, u.output, u.cacheRead, u.cacheWrite)});
+  }
+  for (const ts of s.spawns ?? []) {
+    const at = time(ts);
+    if (at !== null) b.events.push({at, tools: 0, subs: 1, weight: 0});
+  }
+  b.events.sort((a, b) => a.at - b.at);
+  finishStory(b, f.harness, options);
+  return f;
+}
+
 /* ------------------------------------------------------------ driver --- */
 
 const CHUNK = 4 * 1024 * 1024;
@@ -733,6 +804,12 @@ export interface ResumeState {
  * the same append-only file any more.
  */
 export function extractFile(file: string, requested: NativeHarness | 'auto', options: ExtractOptions = {}, previous?: SourceFacts): SourceFacts {
+  if (requested === 'grok') {
+    const stat = grokBuildStat(file);
+    const session = stat && readGrokBuild(file, options.grokParent, false);
+    if (!session || !stat) throw new Error('grok_transcript_unreadable');
+    return grokFacts(session, stat.size, stat.mtimeMs, options);
+  }
   const fd = fs.openSync(file, 'r');
   let zst: ZstdStream | null = null;
   try {
@@ -1012,6 +1089,8 @@ export interface HistoryEntry {
   excerpt?: string;
   /** The excerpt was withheld for a sensitive topic. */
   exw?: 1;
+  /** Inherited from a Grok fork ancestor. */
+  inherited?: boolean;
 }
 
 /** Story word counters of history.jsonl, per Claude session, keyed by local date ('' = undated). */

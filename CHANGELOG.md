@@ -2,6 +2,11 @@
 
 Public releases use package versions. Internal development phase numbers are planning milestones, not product versions. This public release consolidates a development snapshot; the original private development branches are preserved separately.
 
+## Unreleased
+
+- Wrapped, audit, sync and search now read Grok Build and Superagent Grok CLI history locally. Grok Build contributes its recorded prompts, tools, model usage and subagent links. Superagent contributes its saved conversations and session usage.
+- Added xAI reference prices, including cached input and long context rates where published.
+
 ## 1.9.11 (2026-12-04)
 
 ### Wrapped v3: frost

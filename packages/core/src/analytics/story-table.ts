@@ -109,7 +109,7 @@ export function buildStoryTable(input: StoryTableInput): StoryTable {
   for (const ref of refs) promptConvs.add(ref.prompt.conversationId);
   const convOf = new Map<SourceFacts, string | null>();
   for (const {u, s} of a.story.rows) {
-    if (u.at === null) continue;
+    if (u.at === null || u.unlinkedUsage) continue;
     let conv = convOf.get(s);
     if (conv === undefined) { const c = sid(s.harness, s.child && s.parentId ? s.parentId : s.sessionId); conv = promptConvs.has(c) ? c : null; convOf.set(s, conv); }
     if (conv === null) continue;
