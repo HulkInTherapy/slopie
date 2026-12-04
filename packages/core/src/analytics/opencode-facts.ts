@@ -9,6 +9,7 @@ import type {AuditSqliteSnapshot} from '../audit-sqlite.js';
 import {FACTS_VERSION, classifyText, type SourceFacts, type UsageFact} from './extract.js';
 import {openNativeInputs, openSessions, openUsageMetadata, selectOpenSchema} from './opencode.js';
 import {readLegacyOpenCode} from './opencode-json.js';
+import {hasSensitiveTopic} from './story-lexicon.js';
 import {clean} from './source.js';
 
 type Rec = Record<string, unknown>;
@@ -61,6 +62,7 @@ function toFacts(file: string, size: number, mtimeMs: number, session: {id: stri
       key: `opencode:${session.id}:${p.key}`, at, project: session.project,
       kind: session.parent ? 'excluded' : c.kind, reason: session.parent ? 'subagent_parent_written' : c.reason,
       text: !session.parent && c.kind === 'human' ? clean(c.text.slice(0, 4000)) : '',
+      ...(!session.parent && c.kind === 'human' && hasSensitiveTopic(c.text) ? {exw: 1 as const} : {}),
       before: before?.model ?? null, beforeProvider: before?.provider ?? null, after: after?.model ?? null, afterProvider: after?.provider ?? null,
     });
   }

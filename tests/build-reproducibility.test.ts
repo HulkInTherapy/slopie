@@ -20,7 +20,7 @@ describe('canonical bundle working directory', () => {
     }, 65_000);
   }
 
-  it('includes the Instrument Serif license in the CLI tarball', () => {
+  it('ships every embedded Wrapped font licence in the CLI tarball, and no stale one', () => {
     const cwd = path.join(root, 'packages', 'cli');
     const build = spawnSync(process.execPath, [path.join(cwd, 'build.mjs')], {cwd, encoding: 'utf8', timeout: 30_000});
     expect(build.error, build.stderr).toBeUndefined();
@@ -28,9 +28,9 @@ describe('canonical bundle working directory', () => {
     const pack = spawnSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], {cwd, encoding: 'utf8', timeout: 30_000});
     expect(pack.error, pack.stderr).toBeUndefined();
     expect(pack.status, pack.stderr).toBe(0);
-    expect(JSON.parse(pack.stdout)[0].files).toEqual(expect.arrayContaining([
-      expect.objectContaining({path: 'licenses/instrument-serif-OFL.txt'}),
-    ]));
+    const files = (JSON.parse(pack.stdout)[0].files as {path: string}[]).map(f => f.path);
+    for (const font of ['bricolage-grotesque', 'doto', 'departure-mono', 'geist']) expect(files).toContain(`licenses/${font}-OFL.txt`);
+    expect(files).not.toContain('licenses/instrument-serif-OFL.txt');
   }, 65_000);
 
 });

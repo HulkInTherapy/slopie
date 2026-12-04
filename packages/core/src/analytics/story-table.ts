@@ -52,6 +52,8 @@ export interface StoryRow {
   q: string | null;
   /** Safe first-line excerpt for an opening or closing prompt. */
   excerpt?: string;
+  /** The excerpt was withheld for a sensitive topic: no other prompt of the conversation stands in for it. */
+  excerptWithheld?: boolean;
   typed: boolean;
   angry: boolean;
   polite: boolean;
@@ -132,10 +134,10 @@ export function buildStoryTable(input: StoryTableInput): StoryTable {
     if (fact.at === null) undated++;
     if (!fact.f || fact.at === null) continue;
     const s = ref.source;
-    let f = fact.f, q = fact.q ?? null, excerpt = fact.excerpt, isTyped = ref.history;
+    let f = fact.f, q = fact.q ?? null, excerpt = fact.excerpt, withheld = fact.exw === 1, isTyped = ref.history;
     if (s && s.harness === 'claude' && !s.child) {
       const match = matchTyped(typed, s, fact.at);
-      if (match) { f = match.f!; q = match.q ?? null; excerpt = match.excerpt; isTyped = true; }
+      if (match) { f = match.f!; q = match.q ?? null; excerpt = match.excerpt; withheld ||= match.exw === 1; isTyped = true; }
     }
     const harness: StoryHarness = ref.history ? 'claude_hist' : (s?.harness ?? 'claude');
     const local = clock(fact.at);
@@ -146,7 +148,7 @@ export function buildStoryTable(input: StoryTableInput): StoryTable {
       intr: t ? t.x === 1 : null, prevIntr: null,
       costUsd: null, costTotalUsd: null, outTokens: null, durS: t?.d ?? null, tools: t ? t.tl : null, subs: t ? t.sa : null,
       day: local.day, month: local.month, hour: local.hour, minute: local.minute, dow: local.dow,
-      f, q, ...(excerpt ? {excerpt} : {}), typed: isTyped, angry: f.sw > 0 || f.ins > 0, polite: has(f, FLAG.polite),
+      f, q: withheld ? null : q, ...(excerpt && !withheld ? {excerpt} : {}), ...(withheld ? {excerptWithheld: true} : {}), typed: isTyped, angry: f.sw > 0 || f.ins > 0, polite: has(f, FLAG.polite),
     };
     rows.push(row);
     const list = byConv.get(row.conv) ?? [];

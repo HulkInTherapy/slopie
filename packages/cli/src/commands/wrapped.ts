@@ -6,7 +6,7 @@ import {createAuditSession, paths, type AuditEvent, type AuditHarness, type Audi
 import {print, printJson, UserError} from '../output.js';
 import type {AuditOptions} from './audit.js';
 import {spawnBackgroundSync} from './memory.js';
-import {wrappedModel, type WrappedData} from '../wrapped/model.js';
+import {cleanName, wrappedModel, type WrappedData} from '../wrapped/model.js';
 import {renderWrappedPage} from '../wrapped/page.js';
 import {yearWindow} from '../wrapped/window.js';
 import {hasDisplay, openFile} from '../wrapped/open.js';
@@ -28,7 +28,7 @@ const HARNESSES = ['claude', 'codex', 'pi', 'opencode', 'cursor', 'gemini', 'cop
 /** First name from `git config user.name`, read once, never stored anywhere but the page itself. */
 export function gitName(): string | null {
   try {
-    return execFileSync('git', ['config', '--get', 'user.name'], {encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000}).trim() || null;
+    return cleanName(execFileSync('git', ['config', '--get', 'user.name'], {encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000})) || null;
   } catch {
     return null;
   }
@@ -67,7 +67,7 @@ export function publicWrapped(d: WrappedData) {
     managing: d.managing ? {total: d.managing.total, months: d.managing.months.map(m => ({...m})), firstMonth: d.managing.firstMonth, peakMonth: d.managing.peakMonth, peak: d.managing.peak} : null,
     verdict: {id: d.verdict.id, name: d.verdict.name, tagline: d.verdict.tagline, blurb: d.verdict.blurb},
     // fixed labels and the code letters; the line is built from counts only
-    personality: {id: d.personality.id, name: d.personality.name, code: d.personality.code, line: d.personality.line, traits: [...d.personality.traits]},
+    personality: {id: d.personality.id, name: d.personality.name, code: d.personality.code, rarity: d.personality.rarity, line: d.personality.line, traits: [...d.personality.traits]},
     lengths: d.lengths ? {months: d.lengths.months.map(m => ({...m})), first: d.lengths.first, last: d.lengths.last, ratio: d.lengths.ratio} : null,
     facts: [...d.facts],
   };

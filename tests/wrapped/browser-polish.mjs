@@ -1,0 +1,258 @@
+// Run with PLAYWRIGHT_MODULE and CHROME_EXECUTABLE pointed at a local Playwright/Chrome install.
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath, pathToFileURL} from 'node:url';
+import {test} from 'node:test';
+
+const require = createRequire(import.meta.url);
+const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright-core');
+
+function luminance(color) {
+  const channels = color.startsWith('#')
+    ? color.slice(1).match(/../g).map(n => parseInt(n, 16))
+    : color.match(/[\d.]+/g).slice(0, 3).map(Number);
+  const [r, g, b] = channels.map(n => n / 255).map(n => n <= .04045 ? n / 12.92 : ((n + .055) / 1.055) ** 2.4);
+  return .2126 * r + .7152 * g + .0722 * b;
+}
+
+function variant(html, change) {
+  return html.replace(/(<script type="application\/json" id="wrapped-data">)(.*?)<\/script>/, (_, tag, json) => {
+    const data = JSON.parse(json);
+    change(data);
+    return tag + JSON.stringify(data).replaceAll('<', '\\u003c') + '</script>';
+  });
+}
+
+async function show(page, id) {
+  const card = page.locator('#card');
+  for (let i = 0; i < 16; i++) {
+    const current = await card.getAttribute('data-slide');
+    if (current === id) break;
+    if (current === 'share') {
+      await page.getByRole('button', {name: 'replay'}).click();
+      await page.mouse.move(0, 0);
+    } else await page.keyboard.press('ArrowRight');
+  }
+  await page.locator(`.s-${id}.on:not(.out)`).waitFor({state: 'attached'});
+}
+
+test('Wrapped polish on the synthetic demo', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'wrapped-browser-test-'));
+  t.after(() => rmSync(dir, {recursive: true, force: true}));
+  const demo = join(dir, 'demo.html');
+  execFileSync(process.execPath, [fileURLToPath(new URL('../../scripts/make-wrapped-demo.mjs', import.meta.url)), demo]);
+  const excerpt = 'Can you check the Synthetic API?';
+  const html = readFileSync(demo, 'utf8').replace(/("(?:first|last)":\{"text":)"[^"]+"/g, `$1${JSON.stringify(excerpt)}`);
+  writeFileSync(demo, html);
+  const browser = await chromium.launch({executablePath: process.env.CHROME_EXECUTABLE});
+  t.after(() => browser.close());
+  const page = await browser.newPage({reducedMotion: 'reduce'});
+
+  await t.test('first and last quotes use Geist and keep the original case', async () => {
+    await page.goto(pathToFileURL(demo).href);
+    for (const id of ['first', 'last']) {
+      await show(page, id);
+      const quote = await page.locator(`.s-${id} .note q`).evaluate(q => {
+        const style = getComputedStyle(q);
+        return {text: q.textContent, font: style.fontFamily, size: style.fontSize, casing: style.textTransform};
+      });
+      assert.match(quote.font, /^Geist\b/);
+      assert.deepEqual({text: quote.text, size: quote.size, casing: quote.casing}, {text: excerpt, size: '17px', casing: 'none'});
+    }
+  });
+
+  await t.test('inline Doto headline numbers meet 4.5:1 on the paper in both themes', async () => {
+    for (const colorScheme of ['light', 'dark']) {
+      await page.emulateMedia({colorScheme});
+      await page.goto(pathToFileURL(demo).href);
+      if (await page.locator('html').getAttribute('data-theme') !== colorScheme) await page.locator('#theme').click();
+      for (const id of ['days', 'clock', 'manners', 'length', 'projects', 'team']) {
+        await show(page, id);
+        const number = await page.locator(`.s-${id} .hl :is(.dn, .num.inline)`).first().evaluate(el => {
+          const style = getComputedStyle(el), card = el.closest('#card');
+          const paper = getComputedStyle(card).getPropertyValue(card.dataset.mood === 'night' ? '--card-bg' : '--paper').trim();
+          return {color: style.color, paper, weight: style.fontWeight, font: style.fontFamily, opacity: style.opacity};
+        });
+        const values = [luminance(number.color), luminance(number.paper)];
+        const ratio = (Math.max(...values) + .05) / (Math.min(...values) + .05);
+        assert.ok(ratio >= 4.5, `${id} in ${colorScheme}: ${ratio}`);
+        assert.match(number.font, /^Doto\b/);
+        assert.equal(number.weight, '600');
+        assert.equal(number.opacity, '1');
+      }
+    }
+  });
+
+  await t.test('the share card stays centred and all buttons fit', async () => {
+    for (const [width, height, rows] of [[1440, 900, [4]], [1280, 720, [4]], [390, 844, [2, 2]]]) {
+      await page.setViewportSize({width, height});
+      await show(page, 'share');
+      const buttons = page.locator('.share-btns button');
+      await buttons.last().waitFor();
+      await page.evaluate(() => document.fonts.ready);
+      const card = await page.locator('.share-card').boundingBox();
+      assert.ok(Math.abs((card.y + card.height / 2) - height / 2) <= 1);
+      const positions = new Map();
+      for (const button of await buttons.all()) {
+        const box = await button.boundingBox();
+        assert.ok(box.x >= card.x - 1 && box.x + box.width <= card.x + card.width + 1);
+        assert.ok(box.y >= card.y + card.height + 23 && height - box.y - box.height >= 32);
+        positions.set(box.y, (positions.get(box.y) || 0) + 1);
+        const contentFits = await button.evaluate(el => el.scrollWidth <= el.clientWidth);
+        assert.ok(contentFits, `${await button.textContent()} overflows at ${width} × ${height}`);
+      }
+      assert.deepEqual([...positions.values()], rows);
+      const field = await page.getByRole('textbox', {name: 'name on card'}).boundingBox();
+      assert.ok(field.y + field.height <= height - 4);
+      await show(page, 'hello');
+    }
+  });
+
+  await t.test('the share name starts prefilled and clearing it persists only in localStorage', async () => {
+    await show(page, 'share');
+    const field = page.getByRole('textbox', {name: 'name on card'});
+    const defaultName = await field.inputValue();
+    assert.ok(defaultName);
+    await field.fill('Synthetic');
+    assert.equal(await page.evaluate(() => localStorage.getItem('slopie.shareName')), 'Synthetic');
+    await field.fill('');
+    await page.reload();
+    await show(page, 'share');
+    assert.equal(await field.inputValue(), '');
+    await page.evaluate(() => localStorage.removeItem('slopie.shareName'));
+    await show(page, 'hello');
+  });
+
+  await t.test('skipping the 50B reveal removes both overlays immediately', async () => {
+    const unlockDemo = join(dir, 'unlock.html');
+    writeFileSync(unlockDemo, variant(html, data => {
+      data.tokens = {...data.tokens, total: 50e9, short: '50B', tier: data.tiers.length - 1};
+    }));
+    const tab = await browser.newPage({reducedMotion: 'no-preference'});
+    try {
+      await tab.goto(pathToFileURL(unlockDemo).href);
+      await show(tab, 'tokens');
+      await tab.locator('#pause').click();
+      await tab.locator('#card .dim').waitFor({state: 'attached'});
+      assert.equal(await tab.locator('#card .cracks').count(), 1);
+      const exit = await tab.evaluate(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight'}));
+        const card = document.querySelector('#card');
+        return {slide: card.dataset.slide, overlays: card.querySelectorAll('.dim, .cracks').length};
+      });
+      assert.notEqual(exit.slide, 'tokens');
+      assert.equal(exit.overlays, 0);
+    } finally { await tab.close(); }
+  });
+
+  await t.test('Chrome draws zero frames when the share screen is idle or the story is hidden', async () => {
+    const tab = await browser.newPage({reducedMotion: 'no-preference'});
+    try {
+      await tab.addInitScript(() => {
+        const probe = window.frameProbe = {frames: 0, draws: 0};
+        const raf = window.requestAnimationFrame;
+        window.requestAnimationFrame = cb => raf.call(window, time => { probe.frames++; cb(time); });
+        for (const method of ['clearRect', 'fillRect', 'drawImage']) {
+          const draw = CanvasRenderingContext2D.prototype[method];
+          CanvasRenderingContext2D.prototype[method] = function (...args) { probe.draws++; return draw.apply(this, args); };
+        }
+      });
+      const counters = () => tab.evaluate(() => ({...window.frameProbe}));
+      const expectIdle = async label => {
+        const start = await counters();
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        const end = await counters();
+        assert.deepEqual({frames: end.frames - start.frames, draws: end.draws - start.draws}, {frames: 0, draws: 0}, label);
+      };
+      await tab.goto(pathToFileURL(demo).href);
+      await show(tab, 'share');
+      await tab.waitForFunction(() => document.querySelector('.share-card')?.width === 720);
+      await expectIdle('idle share screen');
+
+      await show(tab, 'team');
+      const start = await counters();
+      await tab.waitForFunction(n => window.frameProbe.draws > n + 2, start.draws);
+      // Headless Chrome keeps its tabs visible. Drive the visibility event with the page hidden.
+      await tab.evaluate(() => {
+        Object.defineProperty(document, 'hidden', {configurable: true, value: true});
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await expectIdle('hidden tab');
+      await tab.evaluate(() => {
+        delete document.hidden;
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      const after = await counters();
+      await tab.waitForFunction(n => window.frameProbe.draws > n + 2, after.draws);
+    } finally { await tab.close(); }
+  });
+
+  await t.test('reduced motion renders the team canvas once', async () => {
+    const tab = await browser.newPage({reducedMotion: 'reduce'});
+    try {
+      await tab.addInitScript(() => {
+        window.teamPaints = 0;
+        const clear = CanvasRenderingContext2D.prototype.clearRect;
+        CanvasRenderingContext2D.prototype.clearRect = function (...args) {
+          if (this.canvas.matches('.orbits > canvas')) window.teamPaints++;
+          return clear.apply(this, args);
+        };
+      });
+      await tab.goto(pathToFileURL(demo).href);
+      await show(tab, 'team');
+      await tab.waitForFunction(() => window.teamPaints > 0);
+      await new Promise(resolve => setTimeout(resolve, 350));
+      assert.equal(await tab.evaluate(() => window.teamPaints), 1);
+    } finally { await tab.close(); }
+  });
+
+  await t.test('a team of twelve without monthly data draws all twelve sprites on one orbit', async () => {
+    const smallDemo = join(dir, 'small-team.html');
+    writeFileSync(smallDemo, variant(html, data => {
+      data.managing = {total: 12, months: [], firstMonth: null, peakMonth: null, peak: 0};
+    }));
+    const tab = await browser.newPage({reducedMotion: 'reduce'});
+    try {
+      await tab.addInitScript(() => {
+        window.ringRadii = [];
+        window.teamSprites = 0;
+        const arc = CanvasRenderingContext2D.prototype.arc;
+        const draw = CanvasRenderingContext2D.prototype.drawImage;
+        CanvasRenderingContext2D.prototype.arc = function (x, y, r, ...rest) {
+          if (this.canvas.matches('.orbits > canvas')) window.ringRadii.push(r);
+          return arc.call(this, x, y, r, ...rest);
+        };
+        CanvasRenderingContext2D.prototype.drawImage = function (...args) {
+          if (this.canvas.matches('.orbits > canvas')) window.teamSprites++;
+          return draw.apply(this, args);
+        };
+      });
+      await tab.goto(pathToFileURL(smallDemo).href);
+      await show(tab, 'team');
+      await tab.locator('.s-team .num', {hasText: '12'}).waitFor();
+      assert.deepEqual(await tab.evaluate(() => [window.teamSprites, new Set(window.ringRadii).size]), [12, 1]);
+    } finally { await tab.close(); }
+  });
+
+  await t.test('the settled censored chips scatter and the hearts retain their stacks', async () => {
+    await show(page, 'manners');
+    const settled = page.locator('.s-manners.on:not(.out) .bubble');
+    await page.locator('.s-manners.on:not(.out) .bubble[style*="transform: translate"]:not([style*="opacity: 0"])').first().waitFor();
+    const bubbles = await settled.evaluateAll(els => els.map(el => {
+      const style = getComputedStyle(el), matrix = new DOMMatrix(style.transform);
+      return {swear: el.classList.contains('swear'), x: matrix.e, y: matrix.f, angle: matrix.b,
+        scale: Math.hypot(matrix.a, matrix.b), background: style.backgroundColor};
+    }));
+    const chips = bubbles.filter(b => b.swear), hearts = bubbles.filter(b => !b.swear);
+    assert.ok(chips.length > 10 && hearts.length > 1);
+    assert.ok(new Set(chips.map(b => Math.round(b.y))).size > 10);
+    assert.ok(chips.some(b => Math.abs(b.angle) > .1));
+    assert.ok(Math.max(...chips.map(b => b.scale)) - Math.min(...chips.map(b => b.scale)) > .25);
+    assert.ok(chips.every(b => b.background.startsWith('color(srgb') && Number(b.background.split('/')[1]?.slice(0, -1)) < 1));
+    assert.ok(hearts.every(b => b.angle === 0 && b.scale === 1 && b.background === 'rgb(255, 230, 238)'));
+  });
+});

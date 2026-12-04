@@ -10,19 +10,25 @@ import type {AuditStory, StoryCard} from '../../../core/src/analytics/story-cont
 import {modelName} from '../audit-ui/format.js';
 import {hx} from '../audit-ui/gfx/color.js';
 import {zonedYearStart} from './window.js';
+import {COPY, line, type Line} from './copy.js';
+import {personalityCode, pickPersonality, type PersonalityId, type PersonalitySignals, type Rarity} from './personality.js';
 
-export const WRAPPED_VERSION = 1;
+export const WRAPPED_VERSION = 3;
 
 /* ── tiers ──────────────────────────────────────────────────────────────── */
 
-export interface Tier {id: string; name: string; min: number; line: string}
-/** Fixed thresholds on the year's tokens (cache included, as every tool reports them). Tiers, not a ranking. */
+export interface Tier {id: string; name: string; min: number; hidden?: boolean}
+/**
+ * Fixed thresholds on the year's tokens (cache included, as every tool reports them). Tiers, not a ranking.
+ * The last one is hidden: the ladder shows it as a locked "???" row until somebody reaches it.
+ */
 export const TIERS: readonly Tier[] = [
-  {id: 'tourist', name: 'Tourist', min: 0, line: 'a light year. your agent barely knew you.'},
-  {id: 'regular', name: 'Regular', min: 100e6, line: 'a steady hand. you used it like a power tool.'},
-  {id: 'power', name: 'Power User', min: 1e9, line: 'it was there every week. so were you.'},
-  {id: 'billionaire', name: 'Token Billionaire', min: 5e9, line: "you didn't use AI this year. you employed it."},
-  {id: 'boss', name: 'Final Boss', min: 20e9, line: "you didn't use AI this year. you employed a whole floor of it."},
+  {id: 'tourist', name: 'Tourist', min: 0},
+  {id: 'regular', name: 'Regular', min: 100e6},
+  {id: 'billionaire', name: 'Token Billionaire', min: 1e9},
+  {id: 'tycoon', name: 'Token Tycoon', min: 10e9},
+  {id: 'boss', name: 'Final Boss', min: 20e9},
+  {id: 'singularity', name: 'The Singularity', min: 50e9, hidden: true},
 ];
 export function tierOf(tokens: number): number {
   let i = 0;
@@ -32,25 +38,38 @@ export function tierOf(tokens: number): number {
 
 /* ── personalities ──────────────────────────────────────────────────────── */
 
-/** The page palette (hex literals go through hx so the bundler never turns them into id-like numbers). */
-const PAL = {cobalt: hx('2747ff'), ultramarine: hx('1b2bbf'), sky: hx('7fb2ff'), coral: hx('ff5a4e'), tangerine: hx('ff9a3c'),
-  butter: hx('ffd84d'), rose: hx('ff7eb6'), violet: hx('8b5cff'), mint: hx('5ed6b4')};
+/** The frost palette (hex literals go through hx so the bundler never turns them into id-like numbers). */
+const PAL = {peri: hx('4c5bf0'), blush: hx('f6b8c4'), peach: hx('ffd2b0'), lilac: hx('cdbdf6'), ice: hx('bfd8ff'), mint: hx('bfebdd'),
+  lavender: hx('b9a8ff'), pink: hx('ff9ec7'), gold: hx('f2c66d'), night: hx('101a5c')};
 const css = (n: number) => '#' + n.toString(16).padStart(6, '0');
 
-export type PersonalityId = 'boss' | 'night_owl' | 'hothead' | 'sweetheart' | 'architect';
-export const PERSONALITIES: Readonly<Record<PersonalityId, {name: string; palette: [string, string]; traits: string[]; blurb: string; generic: string}>> = {
-  boss: {name: 'The Boss', palette: [css(PAL.cobalt), css(PAL.butter)], traits: ['Delegator', 'Parallel thinker', 'Big picture', 'Hands off keys'],
-    blurb: 'you run a team of agents.', generic: "You run a team of agents. You don't code anymore, you manage."},
-  night_owl: {name: 'The Night Owl', palette: [css(PAL.ultramarine), css(PAL.violet)], traits: ['After hours', 'Deep focus', 'Past midnight', 'Unsleeping'],
-    blurb: 'your best work happens after everyone is asleep.', generic: 'You work while the world sleeps. Your agent never sleeps either.'},
-  hothead: {name: 'The Hothead', palette: [css(PAL.coral), css(PAL.tangerine)], traits: ['Unfiltered', 'High voltage', 'Zero patience', 'Thick-skinned agent'],
-    blurb: 'you say what you mean, loudly.', generic: 'You say what you mean, loudly. Your agent has thick skin.'},
-  sweetheart: {name: 'The Sweetheart', palette: [css(PAL.rose), css(PAL.sky)], traits: ['Please and thanks', 'Patient', 'Warm-hearted', 'First spared'],
-    blurb: 'please, thank you, great job.', generic: "You say please to a machine. It'll remember that."},
-  architect: {name: 'The Architect', palette: [css(PAL.mint), css(PAL.cobalt)], traits: ['Spec-first', 'Long-form', 'Plans ahead', 'Few retries'],
-    blurb: 'calm, precise, thorough.', generic: 'You write specs, not prompts.'},
+export type {PersonalityId, Rarity} from './personality.js';
+interface PersonalityDef {name: string; palette: [string, string]; traits: string[]; blurb: string; generic: string; legendary?: boolean; scene: 'snow' | 'night'}
+/** One-liners take {n}; `generic` is the line when the number is missing. */
+export const PERSONALITIES: Readonly<Record<PersonalityId, PersonalityDef & {line: string}>> = {
+  boss: {name: 'The Boss', palette: [css(PAL.peri), css(PAL.peach)], traits: ['delegator', 'parallel thinker', 'big picture', 'hands off keys'], scene: 'snow',
+    blurb: 'you run a team of agents.', line: "{n} subagents. you don't code anymore. you manage.", generic: "you run a team of agents. you don't code anymore."},
+  night_owl: {name: 'The Night Owl', palette: [css(PAL.lavender), css(PAL.ice)], traits: ['after hours', 'deep focus', 'past midnight', 'unsleeping'], scene: 'night',
+    blurb: 'your best work happens after everyone is asleep.', line: '{n}% of your prompts landed after 10pm.', generic: 'you work while the world sleeps.'},
+  hothead: {name: 'The Hothead', palette: [css(PAL.blush), css(PAL.peach)], traits: ['unfiltered', 'high voltage', 'zero patience', 'thick-skinned agent'], scene: 'snow',
+    blurb: 'you say what you mean, loudly.', line: '{n} f-bombs per thank-you. your agent has thick skin.', generic: 'you say what you mean, loudly.'},
+  sweetheart: {name: 'The Sweetheart', palette: [css(PAL.pink), css(PAL.blush)], traits: ['please and thanks', 'patient', 'warm-hearted', 'first spared'], scene: 'snow',
+    blurb: 'please, thank you, great job.', line: "you thanked a machine {n} times. it'll remember that.", generic: "you say please to a machine. it'll remember that."},
+  architect: {name: 'The Architect', palette: [css(PAL.ice), css(PAL.peri)], traits: ['spec-first', 'long-form', 'plans ahead', 'few retries'], scene: 'snow',
+    blurb: 'calm, precise, thorough.', line: 'median prompt: {n} words. you write specs, not prompts.', generic: 'you write specs, not prompts.'},
+  speedrunner: {name: 'The Speedrunner', palette: [css(PAL.mint), css(PAL.ice)], traits: ['few words', 'fast hands', 'keep going', 'no small talk'], scene: 'snow',
+    blurb: 'why use many word when few do trick.', line: "{n}% of your prompts were four words or less. efficient.", generic: 'why use many word when few do trick.'},
+  collector: {name: 'The Collector', palette: [css(PAL.lilac), css(PAL.mint)], traits: ['model hopper', 'curious', 'side-by-side', 'no favourites'], scene: 'snow',
+    blurb: 'every model, at least once.', line: '{n} models this year. commitment issues.', generic: 'every model, at least once. commitment issues.'},
+  machine: {name: 'The Machine', palette: [css(PAL.peach), css(PAL.mint)], traits: ['every day', 'unstoppable', 'streak keeper', 'no days off'], scene: 'snow',
+    blurb: 'you just keep showing up.', line: '{n} days in a row. touch grass (after this).', generic: 'you just keep showing up. touch grass.'},
+  overlord: {name: 'The Overlord', palette: [css(PAL.gold), css(PAL.peri)], traits: ['commander', 'army of agents', 'token furnace', 'bow'], scene: 'night', legendary: true,
+    blurb: 'an army of agents answers to you.', line: 'an army of agents and {n} tokens. bow.', generic: 'an army of agents answers to you. bow.'},
+  vampire: {name: 'The Vampire', palette: [css(PAL.lavender), css(PAL.pink)], traits: ['nocturnal', 'relentless', 'no sunlight', 'eternal streak'], scene: 'night', legendary: true,
+    blurb: 'nights, every night.', line: "you haven't seen daylight since {n}.", generic: "you haven't seen daylight in months."},
+  volcano: {name: 'The Volcano', palette: [css(PAL.pink), css(PAL.peach)], traits: ['eruptive', 'magma-hot', 'unfiltered', 'agent hr case'], scene: 'snow', legendary: true,
+    blurb: 'the loudest keyboard in the building.', line: 'your agent files hr complaints in its sleep.', generic: 'your agent files hr complaints in its sleep.'},
 };
-const ORDER: PersonalityId[] = ['boss', 'night_owl', 'hothead', 'sweetheart', 'architect'];
 
 /* ── the view-model ─────────────────────────────────────────────────────── */
 
@@ -67,7 +86,8 @@ export interface WrappedData {
   logsStart: string | null;
   totals: {prompts: number; sessions: number; activeDays: number; projects: number};
   tokens: {value: number; short: string; novels: number; tier: number};
-  tiers: readonly {name: string; min: number; minShort: string}[];
+  /** The ladder, lowest first; the hidden top tier's name travels only when it is reached. */
+  tiers: readonly {id: string; name: string; min: number; minShort: string; hidden: boolean}[];
   tierLine: string;
   /** `usd` is rounded for display; `exact` keeps the cents for the plan multiple. */
   /** `multiple`: the API bill over a $200/month plan for the active months. */
@@ -79,6 +99,7 @@ export interface WrappedData {
     after10Pct: number; beforeNinePct: number; angriestHour: number | null; calmestHour: number | null} | null;
   models: {options: string[]; answer: string; bars: {label: string; pct: number; maker: string}[]} | null;
   eras: {first: string; last: string; segments: {label: string; months: number; from: string}[]} | null;
+  /** Always present when there are prompts (counted from every prompt, not from a detector that may not fire). */
   manners: {fbombs: number; thanks: number; ratio: number | null; nemesis: string | null; softSpot: string | null} | null;
   talk: {phrase: string | null; phraseCount: number; runnersUp: {phrase: string; count: number}[]; petName: string | null; petCount: number;
     nudge: string | null; nudgeCount: number} | null;
@@ -87,10 +108,14 @@ export interface WrappedData {
   managing: {total: number; months: {month: string; n: number}[]; firstMonth: string | null; peakMonth: string | null; peak: number} | null;
   verdict: {id: PersonalityId; name: string; tagline: string; blurb: string};
   /** The page's own words from the first and the latest prompt of the window: page only, never an image. */
-  first: {text: string | null; when: string; day: string} | null;
-  last: {text: string | null; when: string; day: string; soFar: boolean} | null;
+  /** `fallback`: the quote is from another prompt of the same session (the first one was all paths or code). */
+  first: {text: string | null; when: string; day: string; hour: number | null; fallback: boolean} | null;
+  last: {text: string | null; when: string; day: string; soFar: boolean; fallback: boolean} | null;
   lengths: {months: {month: string; words: number}[]; first: number; last: number; ratio: number} | null;
-  personality: {id: PersonalityId; name: string; code: string; line: string; blurb: string; traits: string[]; palette: [string, string]};
+  personality: {id: PersonalityId; name: string; code: string; line: string; blurb: string; traits: string[]; palette: [string, string];
+    rarity: Rarity; score: number; legendary: boolean; scene: 'snow' | 'night'};
+  /** Every line slopie says, picked by the data (copy.ts). */
+  copy: Record<string, Line[]>;
   /** The three most surprising facts, safe for a public image: counts and fixed labels only, never anything typed. */
   facts: string[];
 }
@@ -246,13 +271,14 @@ export function wrappedModel(snapshot: AuditSnapshot, o: WrappedOptions = {}): W
   }
   const eras = segments.length ? {first: segments[0]!.label, last: segments.at(-1)!.label, segments} : null;
 
-  // ── manners
+  // ── manners: counted from every prompt (story.signals); the detector card is only the fallback for older stories
+  const sig = signalsOf(story);
   const tvs = card('thanks_vs_swears');
-  const fbombs = numOf(tvs, 'fbombs') ?? numOf(tvs, 'fwords'), thanks = numOf(tvs, 'thanks');
+  const fbombs = sig?.fbombs ?? numOf(tvs, 'fbombs') ?? numOf(tvs, 'fwords') ?? 0, thanks = sig?.thanks ?? numOf(tvs, 'thanks') ?? 0;
   const nemesis = modelLabel(story?.models.worst?.label ?? story?.models.worst?.model);
   const softSpot = modelLabel(story?.models.best?.label ?? story?.models.best?.model);
-  const manners = fbombs !== null && thanks !== null && (fbombs > 0 || thanks > 0)
-    ? {fbombs, thanks, ratio: thanks > 0 && fbombs > 0 ? Math.round((fbombs / thanks) * 10) / 10 : null, nemesis, softSpot} : null;
+  const manners = (t?.prompts ?? 0) > 0 || fbombs > 0 || thanks > 0
+    ? {fbombs, thanks, ratio: thanks > 0 && fbombs > 0 ? Math.round((Math.max(fbombs, thanks) / Math.min(fbombs, thanks)) * 10) / 10 : null, nemesis, softSpot} : null;
 
   // ── talk
   const h = story?.highlights;
@@ -281,7 +307,7 @@ export function wrappedModel(snapshot: AuditSnapshot, o: WrappedOptions = {}): W
 
   // ── managing
   const orch = card('orchestrator');
-  const subMonths = (orch?.chart.series[0]?.points ?? []).filter(p => typeof p.x === 'string' && inYear(p.x)).map(p => ({month: String(p.x), n: p.y}));
+  const subMonths = (orch?.chart.series[0]?.points ?? []).filter(p => typeof p.x === 'string' && inYear(p.x) && p.y > 0).map(p => ({month: String(p.x), n: p.y}));
   const subsTotal = t?.subagents ?? 0;
   const peakM = subMonths.reduce<{month: string; n: number} | null>((b, m) => (!b || m.n > b.n ? m : b), null);
   const managing = subsTotal >= 5 ? {total: subsTotal, months: subMonths, firstMonth: subMonths.find(m => m.n > 0)?.month ?? null,
@@ -290,10 +316,11 @@ export function wrappedModel(snapshot: AuditSnapshot, o: WrappedOptions = {}): W
   // ── first and latest words, prompt length
   const zone = story?.timezone ?? snapshot.scope.timezone ?? 'UTC';
   const fp = h?.firstPrompt, lp = h?.latestPrompt;
-  const first = fp ? {text: fp.quote ?? null, when: whenOf(fp.at, zone) ?? dayLabel(fp.day), day: fp.day} : null;
+  const first = fp ? {text: fp.quote ?? null, when: whenOf(fp.at, zone) ?? dayLabel(fp.day), day: fp.day, hour: hourOf(fp.at, zone),
+    fallback: (fp as {fallback?: boolean}).fallback === true} : null;
   const lastDayStr = lp?.day ?? '';
   const last = lp ? {text: lp.quote ?? null, when: whenOf(lp.at, zone) ?? dayLabel(lp.day), day: lp.day,
-    soFar: year === null || lastDayStr < `${year}-12-28`} : null;
+    soFar: year === null || lastDayStr < `${year}-12-28`, fallback: (lp as {fallback?: boolean}).fallback === true} : null;
   const lenCard = card('prompt_length_evolution');
   const lenPts = (lenCard?.chart.series[0]?.points ?? []).filter(p => typeof p.x === 'string' && fin(p.y)).map(p => ({month: String(p.x), words: Math.round(p.y)}));
   const lengths = lenPts.length >= 3 ? (() => {
@@ -303,9 +330,26 @@ export function wrappedModel(snapshot: AuditSnapshot, o: WrappedOptions = {}): W
 
   // ── personality
   const streak = Math.max(longestRun(counts), streakAll);
-  const personality = personalityOf(story, {after10Pct, late, persona, fbombs, thanks, subs: subsTotal, sessions: t?.sessions ?? 0, prompts: t?.prompts ?? 0,
-    words: t?.words ?? 0, medianWords: lengths?.last ?? numOf(card('prompt_length_evolution'), 'now_median_words')});
-  void streak;
+  const nightShare = Math.round([22, 23, 0, 1, 2, 3, 4].reduce((a, h) => a + (hours[h] ?? 0), 0) / totalH * 100);
+  const medianWords = sig?.medianWords ?? numOf(lenCard, 'now_median_words') ?? lengths?.last ?? ((t?.words ?? 0) / Math.max(1, t?.prompts ?? 0));
+  const signals: PersonalitySignals = {
+    prompts: sig?.prompts ?? t?.prompts ?? 0,
+    nightPct: sig?.nightPct ?? (datedPrompts ? nightShare : 0),
+    swears: sig?.swears ?? numOf(tvs, 'swears') ?? fbombs,
+    fbombs, thanks,
+    please: sig?.please ?? numOf(tvs, 'please') ?? 0,
+    medianWords,
+    planPrompts: sig?.planPrompts ?? 0,
+    shortPromptPct: sig?.shortPromptPct ?? 0,
+    nudges: sig?.nudges ?? numOf(cont, 'count') ?? 0,
+    subagents: subsTotal,
+    // older stories lack per-session counts: assume every session took part (the conservative reading)
+    sessionsWithSubagents: sig?.sessionsWithSubagents ?? (subsTotal > 0 ? Math.max(1, t?.sessions ?? 1) : 0),
+    subagentsInThoseSessions: sig?.subagentsInThoseSessions ?? subsTotal,
+    distinctModels: sig?.distinctModels ?? new Set((story?.modelShare.rows ?? []).map(r => modelLabel(r.label || r.model))).size,
+    streak, activeDays, tokens,
+  };
+  const personality = personalityOf(signals, {late, after10Pct, firstActive: sortedDays.find(d => (byDay.get(d) ?? 0) > 0) ?? null, tokens});
   const verdict = {id: personality.id, name: personality.name, tagline: personality.line, blurb: personality.blurb};
 
   const data: WrappedData = {
@@ -318,16 +362,18 @@ export function wrappedModel(snapshot: AuditSnapshot, o: WrappedOptions = {}): W
     logsStart,
     totals: {prompts: t?.prompts ?? 0, sessions: t?.sessions ?? 0, activeDays, projects: t?.projects ?? 0},
     tokens: {value: tokens, short: shortNumber(tokens), novels: Math.round(tokens / 120_000), tier},
-    tiers: TIERS.map(x => ({name: x.name, min: x.min, minShort: x.min ? shortNumber(x.min) : '0'})),
-    tierLine: TIERS[tier]!.line,
+    tiers: TIERS.map((x, i) => ({id: x.id, name: x.hidden && tier < i ? '???' : x.name, min: x.min, minShort: x.min ? shortNumber(x.min) : '0', hidden: !!x.hidden})),
+    tierLine: COPY.tokens.tier[TIERS[tier]!.id] ?? '',
     bill,
     calendar: {start: days[0] ?? '', counts, span: year !== null ? 'year' : 'last 53 weeks', activeDays, streak, busiest},
     clock: datedPrompts === 0 ? null : {hours, peakHour: story?.rhythm.peakHour ?? null, persona, lateNightPct: late, after10Pct, beforeNinePct,
       angriestHour: numOf(owl, 'angriest_hour') ?? numOf(owl, 'angriestHour'), calmestHour: numOf(owl, 'calmest_hour') ?? numOf(owl, 'calmestHour')},
     models, eras, manners, talk, priciest, projects, managing, verdict, first, last, lengths, personality,
     facts: [],
+    copy: {},
   };
   data.facts = factsOf(data);
+  data.copy = copyOf(data);
   return data;
 }
 
@@ -338,10 +384,10 @@ function localDay(iso: string, tz: string): string | null {
   catch { return iso.slice(0, 10); }
 }
 
-/** First name only, trimmed and bounded. Anything odd falls back to "you". */
+/** The first token of a Git identity is eligible only if it looks like a first name. */
 export function cleanName(raw: string | null | undefined): string {
-  const first = (raw ?? '').normalize('NFC').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').trim().split(/\s+/)[0] ?? '';
-  return [...first].slice(0, 24).join('') || 'you';
+  const first = (raw ?? '').trim().split(/\s+/)[0]?.normalize('NFC') ?? '';
+  return /^\p{L}{2,20}$/u.test(first) ? first : '';
 }
 
 const PLAN_USD = 200;
@@ -371,50 +417,55 @@ function whenOf(iso: string | undefined, zone: string): string | null {
   } catch { return null; }
 }
 
-interface PersonalityNumbers {after10Pct: number; late: number | null; persona: string; fbombs: number | null; thanks: number | null; subs: number;
-  sessions: number; prompts: number; words: number; medianWords: number | null}
-const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
+/** The story's per-prompt counts (story.signals, facts v11+); null for older stories. */
+interface StorySignalsLike {prompts?: number; nightPct?: number; swears?: number; fbombs?: number; thanks?: number; please?: number; medianWords?: number;
+  planPrompts?: number; shortPromptPct?: number; nudges?: number; sessionsWithSubagents?: number; subagentsInThoseSessions?: number; distinctModels?: number}
+function signalsOf(story: AuditStory | null): StorySignalsLike | null {
+  const raw = (story as {signals?: unknown} | null)?.signals;
+  if (!raw || typeof raw !== 'object') return null;
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) if (fin(v)) out[k] = v;
+  return out as StorySignalsLike;
+}
 
-/**
- * One of five personalities: score each from the story's own metrics (and the 22-way archetype scorer's
- * best match for it), take the highest; ties go in list order. Four axes make the code (N/D S/P B/H L/Q).
- */
-function personalityOf(story: AuditStory | null, n: PersonalityNumbers): WrappedData['personality'] {
-  const arch = (...ids: string[]) => Math.max(0, ...ids.map(id => story?.archetype?.scores?.find(x => x.id === id)?.score ?? 0));
-  const prompts = Math.max(1, n.prompts), sessions = Math.max(1, n.sessions);
-  const fb = n.fbombs ?? 0, th = n.thanks ?? 0;
-  const subsPer = n.subs / sessions;
-  const avgWords = n.words / prompts;
-  const words = n.medianWords ?? avgWords;
-  const scores: Record<PersonalityId, number> = {
-    boss: Math.max(clamp01(subsPer / 0.7) * clamp01(n.subs / 40), arch('conductor', 'autopilot') * 0.9),
-    night_owl: Math.max(clamp01(Math.max(n.late ?? 0, n.after10Pct * 1.2) / 50), arch('night_shift') * 0.9),
-    hothead: Math.max(clamp01((fb / prompts) / 0.04) * (fb > th ? 1 : 0.4), arch('sailor', 'jekyll_hyde', 'boss_fighter', 'interrupter') * 0.9),
-    sweetheart: Math.max(clamp01((th / prompts) / 0.025) * (fb <= th ? 1 : 0.35), arch('diplomat', 'loyalist') * 0.9),
-    architect: Math.max(clamp01(words / 220) * 0.9, arch('architect', 'interrogator') * 0.9),
-  };
-  let id: PersonalityId = 'boss';
-  for (const k of ORDER) if (scores[k] > scores[id]) id = k;
-  const code = [n.persona === 'night owl' ? 'N' : 'D', fb > th ? 'S' : 'P', subsPer >= 0.3 || n.subs >= 100 ? 'B' : 'H', words >= 60 ? 'L' : 'Q'].join('');
-  const P = PERSONALITIES[id];
-  const none = n.prompts === 0;
-  let line = P.generic;
-  if (!none) {
-    if (id === 'boss' && n.subs >= 5) line = `${int(n.subs)} subagents. You don't code anymore, you manage.`;
-    else if (id === 'night_owl') line = n.late !== null && n.late >= 5 ? `${Math.round(n.late)}% of your days ended after 1am. Your agent never sleeps either.`
-      : n.after10Pct >= 5 ? `${n.after10Pct}% of your prompts landed after 10pm. Your agent never sleeps either.` : line;
-    else if (id === 'hothead' && fb > 0) line = th > 0 ? `${Math.round(fb / th * 10) / 10} f-bombs per thank-you. Your agent has thick skin.`
-      : `${int(fb)} f-bombs and not one thank-you. Your agent has thick skin.`;
-    else if (id === 'sweetheart' && th > 0) line = `You thanked a machine ${int(th)} times. It'll remember that.`;
-    else if (id === 'architect' && words >= 1) line = `Median prompt: ${int(words)} words. You write specs, not prompts.`;
+function hourOf(iso: string | undefined, zone: string): number | null {
+  const t = iso ? Date.parse(iso) : NaN;
+  if (!Number.isFinite(t)) return null;
+  try { return Number(new Intl.DateTimeFormat('en-US', {timeZone: zone, hour: 'numeric', hourCycle: 'h23'}).format(t)) % 24; } catch { return null; }
+}
+
+/** One of eight personalities (or three legendary ones), scored against a typical heavy user: personality.ts. */
+function personalityOf(s: PersonalitySignals, x: {late: number | null; after10Pct: number; firstActive: string | null; tokens: number}): WrappedData['personality'] {
+  const pick = pickPersonality(s);
+  const P = PERSONALITIES[pick.id];
+  const r1 = (v: number) => Math.round(v * 10) / 10;
+  let n: string | null = null;
+  if (s.prompts > 0) {
+    switch (pick.id) {
+      case 'boss': n = s.subagents >= 5 ? int(s.subagents) : null; break;
+      case 'night_owl': n = s.nightPct >= 5 ? String(Math.round(s.nightPct)) : null; break;
+      case 'hothead': n = s.fbombs > 0 && s.thanks > 0 ? String(r1(s.fbombs / s.thanks)) : null; break;
+      case 'sweetheart': n = s.thanks > 0 ? int(s.thanks) : null; break;
+      case 'architect': n = s.medianWords >= 1 ? int(s.medianWords) : null; break;
+      case 'speedrunner': n = s.shortPromptPct >= 1 ? String(Math.round(s.shortPromptPct)) : null; break;
+      case 'collector': n = s.distinctModels >= 2 ? String(s.distinctModels) : null; break;
+      case 'machine': n = s.streak >= 2 ? String(s.streak) : null; break;
+      case 'overlord': n = shortNumber(x.tokens); break;
+      case 'vampire': n = x.firstActive ? MONTHS_LONG[Number(x.firstActive.slice(5, 7)) - 1]!.toLowerCase() : null; break;
+      case 'volcano': n = ''; break;
+    }
   }
-  return {id, name: P.name, code, line, blurb: P.blurb, traits: [...P.traits], palette: [...P.palette]};
+  let text = n !== null ? P.line.replace('{n}', n) : P.generic;
+  // hothead with no thank-yous: the ratio would divide by zero
+  if (pick.id === 'hothead' && n === null && s.fbombs > 0) text = `${int(s.fbombs)} f-bombs and not one thank-you. your agent has thick skin.`;
+  return {id: pick.id, name: P.name, code: personalityCode(s), line: text, blurb: P.blurb, traits: [...P.traits], palette: [...P.palette],
+    rarity: pick.rarity, score: pick.score, legendary: !!P.legendary, scene: P.scene};
 }
 
 /** Public-safe facts for the share card, most surprising first. Numbers only: no names, no quotes. */
 function factsOf(d: WrappedData): string[] {
   const out: [number, string][] = [];
-  if (d.manners?.ratio && d.manners.ratio >= 1.5) out.push([90, `${d.manners.ratio} f-bombs per thank-you`]);
+  if (d.manners?.ratio && d.manners.fbombs > d.manners.thanks && d.manners.ratio >= 1.5) out.push([90, `${d.manners.ratio} f-bombs per thank-you`]);
   else if (d.manners && d.manners.thanks > d.manners.fbombs * 2 && d.manners.thanks >= 10) out.push([70, `${int(d.manners.thanks)} thank-yous, ${int(d.manners.fbombs)} f-bombs`]);
   if (d.priciest && d.priciest.usd >= 5) out.push([85, `one prompt cost ${usd(d.priciest.usd)}`]);
   if (d.managing && d.managing.total >= 50) out.push([80, `${int(d.managing.total)} subagents launched`]);
@@ -431,4 +482,90 @@ export function postText(d: WrappedData, multiple: number | null): string {
   const parts = [`my ${d.year === null ? 'year' : d.year} with coding agents: ${d.tokens.short.toLowerCase()} tokens`];
   if (d.bill) parts.push(`, ${usd(d.bill.usd)} at api prices${multiple && multiple >= 1.5 ? ` (≈${Math.round(multiple)}× my plan)` : ''}`);
   return `${parts.join('')}. apparently i'm ${d.verdict.name.toLowerCase()}. npx slopie`;
+}
+
+/* ── copy: every line slopie says, picked by the data (the templates live in copy.ts) ── */
+
+const lower = (s: string) => s.toLowerCase().replace(/\s?(am|pm)$/, '$1');
+const r1 = (n: number) => (n >= 100 ? int(n) : (Math.round(n * 10) / 10).toString());
+
+export function copyOf(d: WrappedData): Record<string, Line[]> {
+  const C = COPY, out: Record<string, Line[]> = {};
+  const nextYear = d.year !== null ? String(d.year + 1) : 'next-year';
+
+  out['hello'] = [line(C.hello.greet, {name: d.name}), line(C.hello.watching[d.year === null ? 1 : 0]!), line(C.hello.ask)];
+  if (d.range) out['helloNote'] = [line(C.hello.covers, {range: d.range.toLowerCase()})];
+  else if (d.logsStart) out['helloNote'] = [line(C.hello.logsStart, {day: dayLabel(d.logsStart).toLowerCase()})];
+
+  if (d.first) {
+    const f = d.first, when = lower(f.when), h = f.hour, jan1 = f.day.endsWith('-01-01');
+    const t = jan1 && h !== null && h < 6 ? C.first.hangover : jan1 ? C.first.newYear : f.day.slice(5) > '01-14' && d.year !== null ? C.first.lateJan
+      : h === null ? C.first.midday : h < 5 ? C.first.smallHours : h < 9 ? C.first.dawn : h < 18 ? C.first.midday : C.first.evening;
+    out['first'] = [line(t, {when}), line(f.text === null ? C.first.none : f.fallback ? C.first.fallback : C.first.said)];
+  }
+
+  out['tokens'] = [line(C.tokens.pre), line(C.tokens.post), line(d.tierLine)];
+
+  if (d.bill) {
+    const m = d.bill.multiple;
+    out['bill'] = [line(C.bill.pre), line(m >= 1.5 ? C.bill.plans : m >= 1 ? C.bill.onePlan : C.bill.covered, {m: r1(m)})];
+  }
+
+  {
+    const n = d.calendar.activeDays, cal = d.calendar;
+    const quip = n >= 250 ? C.days.gym : n >= 150 ? C.days.job : n >= 60 ? C.days.regular : C.days.rare;
+    const busiest = cal.busiest ? dayLabel(cal.busiest.day).toLowerCase() : '';
+    out['days'] = [line(C.days.head[cal.span === 'year' ? 0 : 1]!, {n: int(n)}), line(quip)];
+    if (busiest) out['days'].push(line(cal.streak > 1 ? C.days.note : C.days.noteNoStreak, {streak: cal.streak, busiest}));
+  }
+
+  if (d.clock) {
+    const k = d.clock;
+    out['clock'] = k.persona === 'night owl'
+      ? [k.lateNightPct !== null && k.lateNightPct >= 10 ? line(C.clock.owlHead, {pct: Math.round(k.lateNightPct)}) : line(C.clock.owlHeadLate, {pct: k.after10Pct}), line(C.clock.owl)]
+      : k.persona === 'early bird' ? [line(C.clock.birdHead, {pct: k.beforeNinePct}), line(C.clock.bird)]
+        : [line(C.clock.dayHead, {hour: hour12(k.peakHour ?? 14)}), line(C.clock.day)];
+  }
+
+  if (d.models) {
+    const pct = d.models.bars[0]?.pct ?? 0;
+    out['models'] = [line(C.models.head, {model: d.models.answer.toLowerCase()}), line(pct >= 60 ? C.models.loyal : pct >= 35 ? C.models.mostly : C.models.roams, {pct})];
+  }
+
+  if (d.manners) {
+    const {fbombs: f, thanks: t} = d.manners;
+    const v = f === 0 && t === 0 ? C.manners.business : f === 0 ? C.manners.angel : t === 0 ? C.manners.rude : f === t ? C.manners.even : f > t ? C.manners.salty : C.manners.sweet;
+    const r = f > 0 && t > 0 ? r1(Math.max(f, t) / Math.min(f, t)) : '0';
+    out['manners'] = v.map(x => line(x, {r, f: int(f), t: int(t)}));
+  }
+
+  if (d.talk && (d.talk.phrase || d.talk.nudge)) {
+    const T = d.talk;
+    out['talk'] = T.phrase
+      ? [line(C.talk.head, {phrase: T.phrase, n: int(T.phraseCount)}), line('{p}.', {p: T.phrase.replace(/[.!?…]+$/, '')})]
+      : [line(C.talk.nudgeHead, {phrase: T.nudge!, n: int(T.nudgeCount)}), line(C.talk.nudge)];
+  }
+
+  if (d.lengths) {
+    const L = d.lengths, up = L.last >= L.first, m0 = monthShort(L.months[0]!.month).toLowerCase(), m1 = monthShort(L.months.at(-1)!.month).toLowerCase();
+    const vars = {r: r1(up ? Math.max(L.ratio, 1) : L.first / Math.max(1, L.last)), a: int(L.first), b: int(L.last), m0, m1};
+    out['length'] = [line(up ? C.length.longer : C.length.shorter, vars), line(!up ? C.length.shrank : L.last >= 100 ? C.length.essays : C.length.grew, vars)];
+  }
+
+  if (d.priciest) out['priciest'] = [line(C.priciest.pre), line(d.priciest.timesMedian >= 50 ? C.priciest.worth : C.priciest.splurge, {x: int(d.priciest.timesMedian)})];
+
+  if (d.projects) {
+    const n = d.projects.total;
+    out['projects'] = [line(C.projects.head, {n: int(n)}), line(n >= 40 ? C.projects.many : n >= 8 ? C.projects.some : C.projects.few, {next: nextYear})];
+  }
+
+  if (d.managing) {
+    const M = d.managing;
+    out['team'] = [line(C.team.head, {n: int(M.total)}), line(C.team.raise)];
+    if (M.peakMonth && M.peak > 0) out['team'].push(line(C.team.peak, {n: int(M.peak), month: monthLong(M.peakMonth).toLowerCase()}));
+  }
+
+  if (d.last) out['last'] = [line(d.last.fallback ? C.last.fallback : d.last.soFar ? C.last.soFar : C.last.head)];
+  out['personality'] = [line(C.personality.drumroll)];
+  return out;
 }

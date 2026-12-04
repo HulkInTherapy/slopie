@@ -6,7 +6,9 @@ import {fileURLToPath} from 'node:url';
 import {PassThrough} from 'node:stream';
 import {afterEach, describe, expect, it} from 'vitest';
 import {publicWrapped, scanUsable} from '../../packages/cli/src/commands/wrapped.js';
-import {postText, wrappedModel} from '../../packages/cli/src/wrapped/model.js';
+import {copyOf, postText, wrappedModel} from '../../packages/cli/src/wrapped/model.js';
+import {CLIENT} from '../../packages/cli/src/wrapped/client.js';
+import {plain} from '../../packages/cli/src/wrapped/copy.js';
 import {openerFor, openFile} from '../../packages/cli/src/wrapped/open.js';
 import {privateDir, UnsafePathError, writePrivateFile} from '../../packages/cli/src/wrapped/write.js';
 import {bareArgv} from '../../packages/cli/src/bare.js';
@@ -15,8 +17,6 @@ import {storySnapshot} from '../audit-ui/story-fixture.js';
 import type {AuditSnapshot} from '../../packages/core/src/analytics/contracts.js';
 
 // SYNTHETIC data only. The SENTINEL strings stand in for anything a person typed.
-const here = path.dirname(fileURLToPath(import.meta.url));
-const CLIENT = fs.readFileSync(path.join(here, '../../packages/cli/src/wrapped/client.js'), 'utf8');
 const PHRASE = 'sentinelphrase', PET = 'sentinelpet', NUDGE = 'sentinelnudge', QUOTE = 'sentinel quote text', GITNAME = 'Sentinelname';
 
 function typed(archetype = 'conductor'): AuditSnapshot {
@@ -47,7 +47,7 @@ describe('review fixes', () => {
   });
 
   it('1: the share images draw counts and fixed labels only; no typed text reaches the canvas', () => {
-    const body = /function renderShare\(wide, scaleTo\) \{([\s\S]*?)\n  \}\n/.exec(CLIENT)![1]!;
+    const body = /\nfunction renderShare\(wide, scaleTo, keys\) \{([\s\S]*?)\n\}\n/.exec(CLIENT)![1]!;
     for (const typedField of ['D.talk', 'D.projects', 'D.priciest', 'D.last', '.quote', 'first.text', '.phrase', 'petName', 'nudge']) expect(body, typedField).not.toContain(typedField);
     // the one prompt-related line is the first prompt's time, never its text
     expect(body).toContain("'first prompt: ' + D.first.when");
@@ -161,7 +161,7 @@ describe('review fixes', () => {
     const d = wrappedModel(storySnapshot(), {year: 2026, name: null});
     expect(d.bill!.exact).toBeCloseTo(6412.51, 2);
     expect(d.bill!.multiple).toBe(Math.round(6412.51 / (200 * d.bill!.activeMonths) * 10) / 10);
-    expect(CLIENT).toContain('what a $200 Max plan costs over');
+    expect(plain(copyOf(d)['bill']![1]!)).toBe(d.bill!.multiple >= 1.5 ? `that's ${d.bill!.multiple} max plans. anthropic says thanks.` : expect.any(String));
     expect(CLIENT).not.toMatch(/of 2026/);
     expect(postText(d, 31)).toContain('(≈31× my plan)');
   });
