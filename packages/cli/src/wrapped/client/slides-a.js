@@ -5,7 +5,7 @@ var S = [];
 /** cfg: {scene, mood: 'night' (light text over a night scene in both themes), dur, hold, noBar} */
 function slide(id, cfg, build) { S.push({ id: id, cfg: cfg || {}, build: build }); }
 var hideState = { first: store('slopie.hide.first') === '1', last: store('slopie.hide.last') === '1', pri: store('slopie.show.pri') !== '1' };
-var me = { name: store('slopie.name') || D.name };
+var me = { name: store('slopie.name') || D.name || 'you' };
 var pr = D.personality;
 
 /* ── shared pieces ────────────────────────────────────────────────────── */

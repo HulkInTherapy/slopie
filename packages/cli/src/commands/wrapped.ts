@@ -6,7 +6,7 @@ import {createAuditSession, paths, type AuditEvent, type AuditHarness, type Audi
 import {print, printJson, UserError} from '../output.js';
 import type {AuditOptions} from './audit.js';
 import {spawnBackgroundSync} from './memory.js';
-import {wrappedModel, type WrappedData} from '../wrapped/model.js';
+import {cleanName, wrappedModel, type WrappedData} from '../wrapped/model.js';
 import {renderWrappedPage} from '../wrapped/page.js';
 import {yearWindow} from '../wrapped/window.js';
 import {hasDisplay, openFile} from '../wrapped/open.js';
@@ -28,7 +28,7 @@ const HARNESSES = ['claude', 'codex', 'pi', 'opencode', 'cursor', 'gemini', 'cop
 /** First name from `git config user.name`, read once, never stored anywhere but the page itself. */
 export function gitName(): string | null {
   try {
-    return execFileSync('git', ['config', '--get', 'user.name'], {encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000}).trim() || null;
+    return cleanName(execFileSync('git', ['config', '--get', 'user.name'], {encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000})) || null;
   } catch {
     return null;
   }

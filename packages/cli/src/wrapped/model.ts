@@ -384,10 +384,10 @@ function localDay(iso: string, tz: string): string | null {
   catch { return iso.slice(0, 10); }
 }
 
-/** First name only, trimmed and bounded. Anything odd falls back to "you". */
+/** The first token of a Git identity is eligible only if it looks like a first name. */
 export function cleanName(raw: string | null | undefined): string {
-  const first = (raw ?? '').normalize('NFC').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').trim().split(/\s+/)[0] ?? '';
-  return [...first].slice(0, 24).join('') || 'you';
+  const first = (raw ?? '').trim().split(/\s+/)[0]?.normalize('NFC') ?? '';
+  return /^\p{L}{2,20}$/u.test(first) ? first : '';
 }
 
 const PLAN_USD = 200;

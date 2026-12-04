@@ -97,7 +97,7 @@ describe('the Wrapped page', () => {
     const parsed = JSON.parse(block) as WrappedData;
     expect(parsed.projects!.top.map(p => p.name)).toEqual(HOSTILE);
     expect(parsed.priciest!.quote).toBe(HOSTILE.join(' '));
-    expect(parsed.name).toBe('<img');
+    expect(parsed.name).toBe('');
     expect(scriptJson({a: '</script>\u2028&'})).toBe('{"a":"\\u003c/script\\u003e\\u2028\\u0026"}');
   });
 

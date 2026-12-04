@@ -1,5 +1,5 @@
 // share: the two share images (story 1080×1920, wide 1600×900) and the share page. Counts and fixed labels
-// only: no prompt text and no project names ever reach these canvases.
+// plus the name chosen for the card.
 function sharePal() {
   return isDark() ? { paper: '#070a1f', paper2: '#101a5c', ink: '#eef0ff', muted: '#a4a9d6', line: 'rgba(238,240,255,.16)', acc: '#b9a8ff', glow: '#ff9ec7', grain: .16, blend: 'screen', dark: true }
     : { paper: '#f4f5f9', paper2: '#eef0fb', ink: '#1a1d2b', muted: '#6e7387', line: 'rgba(26,29,43,.12)', acc: '#4c5bf0', glow: '#f6b8c4', grain: .14, blend: 'multiply', dark: false };
@@ -10,7 +10,7 @@ function shareAssets(cb) {
   keys.forEach(function (k) { loadImg(k, function (img) { shareImgs[k] = img; if (--left === 0) cb(keys); }); });
 }
 
-/** Counts only: no prompt text, no project names, ever. */
+/** Render the selected card name alongside the public stats. */
 function renderShare(wide, scaleTo, keys) {
   var W = wide ? 1600 : 1080, H = wide ? 900 : 1920, k = scaleTo ? scaleTo / W : 1, cv = document.createElement('canvas'), t = sharePal();
   cv.width = Math.round(W * k); cv.height = Math.round(H * k);
@@ -32,7 +32,7 @@ function renderShare(wide, scaleTo, keys) {
     bg2.fillStyle = fade; bg2.fillRect(0, 0, W, bh);
     g.drawImage(band, 0, H - bh);
   }
-  var who = me.name === 'you' ? 'YOUR' : me.name.toUpperCase() + '’S', label = who + ' ' + (D.year !== null ? D.year : 'WRAPPED');
+  var who = shareName ? shareName.toUpperCase() + '’S' : 'YOUR', label = who + ' ' + (D.year !== null ? D.year : 'WRAPPED');
   function mono(sz, col, align) { g.font = '400 ' + sz + 'px "Departure Mono", ui-monospace, monospace'; g.fillStyle = col; g.textAlign = align || 'left'; if ('letterSpacing' in g) g.letterSpacing = (sz * .08) + 'px'; }
   function plainSp() { if ('letterSpacing' in g) g.letterSpacing = '0px'; }
   function display(sz, col, align) { g.font = '440 ' + sz + 'px "Bricolage Grotesque", ui-sans-serif, sans-serif'; g.fillStyle = col; g.textAlign = align || 'left'; if ('letterSpacing' in g) g.letterSpacing = (-sz * .02) + 'px'; }
@@ -131,10 +131,14 @@ function renderShare(wide, scaleTo, keys) {
   return cv;
 }
 
+var shareName = store('slopie.shareName');
+if (shareName === null) shareName = D.name;
 var shareView = document.getElementById('share-view'), previewCv = null;
 function drawPreview() {
   if (!previewCv) return;
+  var target = previewCv;
   shareAssets(function (keys) {
+    if (previewCv !== target) return;
     var src = renderShare(false, 720, keys); previewCv.width = src.width; previewCv.height = src.height;
     previewCv.getContext('2d').drawImage(src, 0, 0);
   });
@@ -150,7 +154,17 @@ function openShare(T) {
     var x = el('button', 'pill' + (b[3] ? '' : ' ghost')); x.appendChild(icon(b[1])); x.appendChild(el('span', '', b[0]));
     x.addEventListener('click', function (e) { e.stopPropagation(); b[2](); }); btns.appendChild(x);
   });
-  add(shareView, frame, btns);
+  var nameLabel = el('label', 'share-name', 'name on card'), nameInput = el('input');
+  nameInput.type = 'text'; nameInput.maxLength = 24; nameInput.autocomplete = 'off'; nameInput.spellcheck = false;
+  nameInput.value = shareName;
+  nameInput.addEventListener('input', function () {
+    shareName = nameInput.value.trim();
+    store('slopie.shareName', shareName);
+    drawPreview();
+  });
+  nameInput.addEventListener('keydown', function (e) { e.stopPropagation(); });
+  nameLabel.appendChild(nameInput);
+  add(shareView, frame, add(el('div', 'share-controls'), btns, nameLabel));
   document.body.classList.add('sharing');
   drawPreview();
   pre(frame); pre(btns);

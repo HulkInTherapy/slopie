@@ -59,7 +59,7 @@ describe('Wrapped view-model', () => {
 
   it('still picks a personality, with its generic line, when there is no story', () => {
     const d = wrappedModel(readySnapshot(), {year: 2026, name: null});
-    expect(d.name).toBe('you');
+    expect(d.name).toBe('');
     expect(Object.keys(PERSONALITIES)).toContain(d.personality.id); // no story: the calendar still says something
     expect(d.personality.line.length).toBeGreaterThan(0);
     expect(d.manners).toBeNull(); // no prompts, no manners
@@ -91,10 +91,12 @@ describe('Wrapped view-model', () => {
     expect(d.copy['first']![1]!.map(p => p[0]).join('')).toBe("first thing you typed that wasn't a file path:");
   });
 
-  it('cleans the name to one bounded first word', () => {
+  it('accepts only a first token of 2–20 Unicode letters for a Git name', () => {
     expect(cleanName('  Ada  Lovelace ')).toBe('Ada');
-    expect(cleanName('x'.repeat(80))).toHaveLength(24);
-    expect(cleanName(' ')).toBe('you');
-    expect(cleanName(undefined)).toBe('you');
+    expect(cleanName('Élodie Example')).toBe('Élodie');
+    expect(cleanName('李華 Example')).toBe('李華');
+    for (const identity of ['x'.repeat(21), 'X', 'build42', 'person@example.com', 'x.y', 'build_bot', undefined]) {
+      expect(cleanName(identity)).toBe('');
+    }
   });
 });

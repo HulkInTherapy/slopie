@@ -98,8 +98,25 @@ test('Wrapped polish on the synthetic demo', async t => {
         assert.ok(contentFits, `${await button.textContent()} overflows at ${width} × ${height}`);
       }
       assert.deepEqual([...positions.values()], rows);
+      const field = await page.getByRole('textbox', {name: 'name on card'}).boundingBox();
+      assert.ok(field.y + field.height <= height - 4);
       await show(page, 'hello');
     }
+  });
+
+  await t.test('the share name starts prefilled and clearing it persists only in localStorage', async () => {
+    await show(page, 'share');
+    const field = page.getByRole('textbox', {name: 'name on card'});
+    const defaultName = await field.inputValue();
+    assert.ok(defaultName);
+    await field.fill('Synthetic');
+    assert.equal(await page.evaluate(() => localStorage.getItem('slopie.shareName')), 'Synthetic');
+    await field.fill('');
+    await page.reload();
+    await show(page, 'share');
+    assert.equal(await field.inputValue(), '');
+    await page.evaluate(() => localStorage.removeItem('slopie.shareName'));
+    await show(page, 'hello');
   });
 
   await t.test('the settled censored chips scatter and the hearts retain their stacks', async () => {

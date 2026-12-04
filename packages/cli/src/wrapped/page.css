@@ -368,7 +368,10 @@ body.sharing #share-view {
 body.sharing #share-top { display: flex; position: fixed; z-index: 11; top: 16px; left: 16px; right: 16px; }
 .share-frame { grid-row: 2; width: var(--share-width); }
 .share-card { width: 100%; aspect-ratio: 9 / 16; border-radius: 22px; box-shadow: var(--shadow); background: var(--paper); }
-.share-btns { grid-row: 3; align-self: start; width: var(--share-width); margin-top: var(--share-gap); display: grid; grid-template-columns: repeat(var(--share-columns), auto); grid-auto-rows: var(--share-button); gap: var(--share-button-gap); }
+.share-controls { grid-row: 3; align-self: start; width: var(--share-width); }
+.share-btns { margin-top: var(--share-gap); display: grid; grid-template-columns: repeat(var(--share-columns), auto); grid-auto-rows: var(--share-button); gap: var(--share-button-gap); }
+.share-name { display: flex; align-items: center; gap: 8px; margin-top: 6px; font: 400 11px/1 var(--pixel); color: var(--muted); }
+.share-name input { flex: 1; min-width: 0; height: 22px; border: 1px solid currentColor; border-radius: 6px; padding: 0 6px; color: var(--ink); background: var(--paper); font: inherit; }
 .share-btns .pill { min-width: 0; padding: 0 3px; font-size: 12px; gap: 3px; }
 .share-btns .pill svg { width: 13px; height: 13px; flex-shrink: 0; }
 @media (max-width: 420px), (max-height: 690px) {
