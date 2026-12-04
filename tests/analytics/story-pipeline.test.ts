@@ -205,6 +205,25 @@ describe('story in the audit pipeline', () => {
     expect(() => extractFile(file, 'codex', {timezone: 'UTC'}, first)).toThrow(ResumeMismatch);
   });
 
+  it('counts history-only relays as excluded without inventing conversations on cold or resumed scans', async () => {
+    const {dirs, options, write} = home();
+    const relay = {display: '<task-notification>synthetic relay</task-notification>', timestamp: at(0), sessionId: 'relay-only'};
+    const hist = write(path.join(dirs.claude, 'history.jsonl'), [relay]);
+    expect((await run(options)).metrics.conversations.value).toBe(0);
+    fs.appendFileSync(hist, jsonl([
+      {...relay, timestamp: at(1)},
+      {display: 'Check the synthetic widget', timestamp: at(2), sessionId: 'typed'},
+    ]));
+    const resumed = await run(options);
+    const cold = await run({...options, derivedCacheDir: path.join(dirs.cache, 'fresh')});
+    for (const snapshot of [resumed, cold]) {
+      expect(snapshot.metrics.conversations.value).toBe(1);
+      expect(snapshot.sources.find(s => s.harness === 'claude')).toMatchObject({
+        userMessages: 3, humanPrompts: 1, conversations: 1, excluded: {task_notification: 2},
+      });
+    }
+  });
+
   it('extends history.jsonl incrementally and re-reads it when it was rewritten', async () => {
     const {dirs, options, write} = home();
     const hist = write(path.join(dirs.claude, 'history.jsonl'), [{display: 'first synthetic prompt', timestamp: Date.parse(at(0)), project: '/work/synthetic-old', sessionId: 'gone'}]);

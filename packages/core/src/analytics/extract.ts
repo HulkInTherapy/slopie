@@ -1000,6 +1000,7 @@ export interface HistoryEntry {
   at: number | null;
   project: string | null;
   kind: PromptKind;
+  reason?: string;
   /** Empty once stripped (cache); story fields below stay. */
   text: string;
   /** The user pasted content into this prompt. */
@@ -1100,7 +1101,7 @@ export function parseHistory(raw: string, options: ExtractOptions = {}, into: Hi
     const classified = classifyText(display);
     const kind = display.startsWith('/') ? 'command' : classified.kind;
     const text = kind === 'human' ? clean(classified.text.slice(0, MAX_PROMPT_CHARS)) : '';
-    const entry: HistoryEntry = {sessionId: str(r.sessionId), at: time(r.timestamp), project: str(r.project), kind, text};
+    const entry: HistoryEntry = {sessionId: str(r.sessionId), at: time(r.timestamp), project: str(r.project), kind, text, ...(classified.reason ? {reason: classified.reason} : {})};
     if (kind === 'human') {
       const pasted = isRec(r.pastedContents) && Object.keys(r.pastedContents).length > 0;
       if (pasted) entry.paste = true;

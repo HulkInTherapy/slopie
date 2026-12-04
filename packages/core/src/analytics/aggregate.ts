@@ -443,14 +443,13 @@ export function aggregate(input: AggregateInput): Aggregate {
       if (transcriptSessions.has(session)) return;
       if (policy.forgotten.has(sid('claude', session))) return;
       if (!inRange(h.at) || !projectAllowed(h.project)) return;
-      if (!historySessions.has(session)) {
-        historySessions.add(session);
-        conversationFor('claude', session, null, null, h.project, null).conversation.coverage.gapCodes = ['transcript_deleted_history_only'];
-      }
-      const entry = conversations.get(sid('claude', session))!;
-      countPrompt('claude', {kind: h.kind, reason: null});
+      countPrompt('claude', {kind: h.kind, reason: h.reason ?? null});
+      if (h.kind !== 'human') return;
+      historySessions.add(session);
+      const entry = conversationFor('claude', session, null, null, h.project, null);
+      entry.conversation.coverage.gapCodes = ['transcript_deleted_history_only'];
       const origin = input.historyOrigins?.[i];
-      if (h.kind === 'human') addHuman(entry, 'claude', h, `history:${origin ? origin.index : i}`, origin?.file ?? input.historyFile!, 'claude_history_jsonl', null);
+      addHuman(entry, 'claude', h, `history:${origin ? origin.index : i}`, origin?.file ?? input.historyFile!, 'claude_history_jsonl', null);
     });
     historyOnlyConversations = historySessions.size;
   }
