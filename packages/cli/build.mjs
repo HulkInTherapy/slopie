@@ -1,5 +1,5 @@
 import { build } from 'esbuild';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -62,12 +62,9 @@ for (const file of ['LICENSE', 'NOTICE', 'README.md']) {
   if (existsSync(from)) copyFileSync(from, path.join(here, file));
 }
 
-mkdirSync(path.join(here,'licenses'),{recursive:true});
-
-copyFileSync(path.join(repo,'licenses','models-dev-MIT.txt'),path.join(here,'licenses','models-dev-MIT.txt'));
-
-copyFileSync(path.join(repo,'licenses','ccusage-MIT.txt'),path.join(here,'licenses','ccusage-MIT.txt'));
-
-copyFileSync(path.join(repo,'licenses','geist-OFL.txt'),path.join(here,'licenses','geist-OFL.txt'));
-
-copyFileSync(path.join(repo,'licenses','instrument-serif-OFL.txt'),path.join(here,'licenses','instrument-serif-OFL.txt'));
+// Third-party licences (data, code and the Wrapped page's embedded fonts) travel with the package.
+rmSync(path.join(here, 'licenses'), {recursive: true, force: true}); // no stale licence for a font that left
+mkdirSync(path.join(here, 'licenses'), {recursive: true});
+for (const file of readdirSync(path.join(repo, 'licenses'))) {
+  if (file.endsWith('.txt')) copyFileSync(path.join(repo, 'licenses', file), path.join(here, 'licenses', file));
+}
