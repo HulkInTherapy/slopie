@@ -18,6 +18,7 @@ if (D.models) slide('models', { scene: null, cls: 'glass-room' }, function (s) {
   var rows = Array.prototype.slice.call(rest.children);
   [head, quip, top].concat(rows).forEach(pre);
   return {
+    buddy: { pose: { prop: 'headphones', eyes: 'happy', mouth: 'smile' }, at: corner('br', sz(.24, 84, 116), -.04, -.03), delay: 700 },
     enter: function (T) {
       stagger(T, [head], 80, 0);
       T.at(380, function () {
@@ -37,7 +38,7 @@ if (D.models) slide('models', { scene: null, cls: 'glass-room' }, function (s) {
 if (D.manners) slide('manners', { scene: 'scene-noon', cls: 'mirror' }, function (s) {
   var M = D.manners, f = M.fbombs, t = M.thanks, sweet = t > f;
   var head = lineNode(copy('manners', 0), 'hl'), quip = lineNode(copy('manners', 1), 'line quip');
-  var arena = el('div', 'arena'), mascot = Mascot(f === 0 && t === 0 ? 'base' : sweet ? 'love' : 'ears', 96, { cls: 'm-manners' });
+  var arena = el('div', 'arena');
   var total = f + t, cap = 40, nF = total ? Math.round(Math.min(cap, total) * f / total) : 0, nT = total ? Math.min(cap, total) - nF : 0;
   if (f > 0 && !nF) { nF = 1; nT = Math.max(0, nT - 1); }
   if (t > 0 && !nT) { nT = 1; nF = Math.max(0, nF - 1); }
@@ -51,14 +52,16 @@ if (D.manners) slide('manners', { scene: 'scene-noon', cls: 'mirror' }, function
   }
   bubbles.sort(function (a, b) { return a.ord - b.ord; });
   var labF = add(el('div', 'stack-lab l'), bigNum(int(f), 'sm'), el('span', 'kick', 'f-bombs')), labT = add(el('div', 'stack-lab r'), bigNum(int(t), 'sm'), el('span', 'kick', 'thank-yous'));
-  add(arena, labF, labT, mascot.el);
+  add(arena, labF, labT);
   add(s, kicker('manners'), head, arena, quip);
-  [head, quip, labF, labT, mascot.el].forEach(pre);
+  [head, quip, labF, labT].forEach(pre);
   bubbles.forEach(function (b) { b.e.style.opacity = '0'; });
   return {
+    // hothead: steam and angry brows; sweetheart: blush, heart eyes and a heart balloon
+    buddy: { pose: f === 0 && t === 0 ? { mouth: 'smile' } : sweet ? { eyes: 'heart', mouth: 'smile', fx: ['blush'], prop: 'balloon' } : { eyes: 'angry', brows: 'angry', mouth: 'worried', fx: ['steam-puffs'] },
+      at: onEl(arena, .5, 1, sz(.24, 84, 112)), delay: 200 },
     enter: function (T) {
       stagger(T, [head], 80, 0);
-      T.at(200, function () { shown(mascot.el); T.anim(mascot.el, [{ opacity: 0, transform: 'scale(.7)' }, { opacity: 1, transform: 'none' }], { feel: 'pop' }); mascot.alive(T); });
       var W = arena.clientWidth, H = arena.clientHeight, bw = 38, bh = 26, gap = 4, rowsMax = Math.max(3, Math.floor((H - 96) / (bh + gap)) - 1);
       var colsT = Math.max(1, Math.ceil(nT / rowsMax));
       var cloud = rng(f * 31 + t), cloudW = W * .64 - bw, cloudH = H - 136;
@@ -107,12 +110,41 @@ if (D.talk && (D.talk.phrase || D.talk.nudge)) slide('talk', { scene: null, cls:
   add(s, kicker('catchphrase'), said, big, echoes, counter, punch);
   [said, counter, punch].concat(echoEls).forEach(pre);
   return {
+    // a speech-bubble mouth: it says it too
+    buddy: { pose: { mouth: 'open', brows: 'raised' }, at: corner('br', sz(.24, 84, 116), -.04, -.03), delay: 500, enter: function () { Buddy.say('…', 2600, 1400); } },
     enter: function (T) {
       stagger(T, [said], 60, 0);
       typewrite(T, big, '“' + phrase + '”', 55, 400, function () {
         echoEls.forEach(function (e, i) { T.at(150 + i * 170, function () { shown(e); T.anim(e, [{ opacity: 0, transform: 'translateY(-14px)' }, { opacity: 1 - (i + 1) / (nEcho + 1.5), transform: 'none' }], { feel: 'settle' }); }); });
         T.at(200, function () { shown(counter); T.anim(counter, [{ opacity: 0 }, { opacity: 1 }], { dur: 300 }); countUp(T, counter.firstChild, count, int, 1100 + nEcho * 120, 0); });
         stagger(T, [punch], 1500 + nEcho * 120, 0);
+      });
+    }
+  };
+});
+
+/* ── 8b. what you call your agent: a name tag slapped on ─────────────── */
+if (D.talk && D.talk.petName && D.talk.petCount > 0 && copy('nickname', 0)) slide('nickname', { scene: 'scene-dawn', cls: 'mirror' }, function (s) {
+  var T0 = D.talk, kind = T0.petKind || 'pet', head = lineNode(copy('nickname', 0), 'hl'), quip = lineNode(copy('nickname', 1), 'line quip');
+  var tag = el('div', 'nametag ' + kind), nm = el('div', 'nt-name', T0.petName);
+  add(tag, el('div', 'nt-top', 'hello, my name is'), nm);
+  nm.style.setProperty('--len', String(Math.max(3, Array.from(T0.petName).length)));
+  var others = (T0.petOthers || []).slice(0, 3), also = others.length ? el('p', 'minor also', 'also: ' + others.map(function (o) { return '“' + o.term + '” ×' + int(o.count); }).join(' · ')) : null;
+  add(s, kicker('what you call it'), head, tag, quip, also);
+  [head, tag, quip, also].forEach(pre);
+  // a pet name makes it blush; an insult stings; its own name makes it proud
+  var pose = kind === 'name' ? { eyes: 'happy', mouth: 'grin', brows: 'raised' } : kind === 'insult' ? { eyes: 'crying', brows: 'worried', mouth: 'worried', fx: [] } : { eyes: 'happy', mouth: 'smile', fx: ['blush'] };
+  return {
+    buddy: { pose: pose, at: corner('br', sz(.25, 86, 120), -.05, -.04), delay: 900 },
+    enter: function (T) {
+      stagger(T, [head], 80, 0);
+      T.at(520, function () { shown(tag); T.anim(tag, [{ opacity: 0, transform: 'scale(1.5) rotate(-12deg)' }, { opacity: 1, transform: 'rotate(-3deg)' }], { feel: 'pop' }); });
+      T.at(760, function () { shake(T, document.getElementById('card'), 3, 260); });
+      stagger(T, [quip, also], 1500, 160);
+      T.at(1900, function () {
+        if (kind === 'name') Buddy.react(pose, 1400, { f: [{ transform: 'none' }, { transform: 'rotate(-5deg) translateY(4%)', offset: .25 }, { transform: 'none', offset: .5 }, { transform: 'rotate(-5deg) translateY(4%)', offset: .75 }, { transform: 'none' }], o: { dur: 900, easing: 'ease-in-out', fill: 'none' } });
+        else if (kind === 'pet') { Buddy.pop('heart'); Buddy.react({ eyes: 'heart', mouth: 'smile', fx: ['blush'] }, 1500); }
+        else Buddy.react(pose, 1200, { f: [{ transform: 'none' }, { transform: 'scale(.94,1.04) translateY(3%)' }, { transform: 'none' }], o: { dur: 700, fill: 'none' } });
       });
     }
   };
@@ -138,15 +170,15 @@ if (D.lengths) slide('length', { scene: 'scene-sky', cls: 'mirror' }, function (
     var t = sv('text', { x: e[0], y: H + 20, 'text-anchor': e[2], class: 'mn' }, svg); t.textContent = e[1];
   });
   add(scroll, el('i', 'rod'), sheet, el('i', 'rod b'));
-  var mascot = Mascot('reading', 96, { cls: 'm-length' });
-  add(s, kicker('longer prompts'), head, scroll, quip, mascot.el);
-  [head, quip, mascot.el].forEach(pre);
+  add(s, kicker('longer prompts'), head, scroll, quip);
+  [head, quip].forEach(pre);
   ln.style.strokeDashoffset = reduced ? '0' : '1';
   dots.forEach(function (g) { g.style.opacity = reduced ? '' : '0'; });
   return {
+    // the long receipt, read like a scroll
+    buddy: { pose: { prop: 'receipt', eyes: 'wide', brows: 'raised', mouth: 'open' }, at: corner('bl', sz(.24, 84, 116), .04, -.06), delay: 250 },
     enter: function (T) {
       stagger(T, [head], 80, 0);
-      T.at(250, function () { shown(mascot.el); T.anim(mascot.el, [{ opacity: 0, transform: 'translateY(30px)' }, { opacity: 1, transform: 'none' }], { feel: 'bounce' }); mascot.alive(T); });
       var full = sheet.scrollHeight;
       T.tween(1700, function (k) { sheet.style.height = (k * full).toFixed(1) + 'px'; ln.style.strokeDashoffset = String(1 - Ease.inOutSine(clamp(k * 1.08 - .04, 0, 1))); }, { delay: 450, ease: Ease.inOutCubic });
       dots.forEach(function (g, i) { T.at(600 + i * 1550, function () { g.style.opacity = ''; T.anim(g, [{ transform: 'scale(0)' }, { transform: 'scale(1)' }], { feel: 'pop' }); }); });
@@ -166,6 +198,7 @@ if (D.priciest) slide('priciest', { scene: 'scene-spotlight', dur: 8000 }, funct
   add(s, kicker('priciest prompt'), lead, coinBox, num, quip, card);
   [lead, quip, card, coin, shadow].forEach(pre); num.style.opacity = '0';
   return {
+    buddy: { pose: { prop: 'monocle', brows: 'raised', mouth: 'worried', fx: ['sweat-drop'] }, at: corner('bl', sz(.22, 80, 108), .03, -.01), delay: 1400 },
     enter: function (T) {
       stagger(T, [lead], 80, 0);
       shown(coin); shown(shadow);
@@ -202,6 +235,7 @@ if (D.projects) slide('projects', { scene: null, cls: 'desk' }, function (s) {
   add(s, kicker('projects'), head, deck, quip, away);
   [head, quip, away, edge].concat(cards).forEach(pre);
   return {
+    buddy: { pose: { prop: 'hard-hat', mouth: 'grin' }, at: corner('br', sz(.24, 84, 116), -.04, -.02), delay: 900 },
     enter: function (T) {
       stagger(T, [head], 80, 0);
       T.at(300, function () { shown(edge); T.anim(edge, [{ opacity: 0, transform: 'translateY(20px)' }, { opacity: 1, transform: 'none' }], { feel: 'settle' }); });
@@ -227,14 +261,15 @@ if (D.managing) slide('team', { scene: 'scene-snowfield', cls: 'mirror', dur: 94
   head.setAttribute('aria-label', 'you hired ' + int(M.total) + ' subagents.');
   var quip = lineNode(copy('team', 1), 'line quip'), note = copy('team', 2) ? lineNode(copy('team', 2), 'minor') : null;
   var box = el('div', 'orbits'), spin = el('div', 'spin'), field = el('canvas', 'field'), tw = el('canvas', 'twinkle'), halo = el('canvas', 'halo');
-  var big = Mascot('base', 92, { cls: 'm-team' }), plus = el('span', 'plus'), peak = el('span', 'peak');
-  add(spin, field, tw); add(box, halo, spin, big.el, peak, plus);
+  var plus = el('span', 'plus'), peak = el('span', 'peak');
+  add(spin, field, tw); add(box, halo, spin, peak, plus);
   add(s, kicker('your team'), head, box, quip, note);
-  [head, quip, note, big.el, plus, peak, halo, tw].forEach(pre);
+  [head, quip, note, plus, peak, halo, tw].forEach(pre);
   return {
+    // the manager, whistle and clipboard, in the middle of its galaxy
+    buddy: { pose: { prop: 'manager', eyes: 'happy', mouth: 'grin' }, at: onEl(box, .5, .62, function (r) { return clamp(box.offsetWidth * .3, 74, 104); }), delay: 200 },
     enter: function (T) {
       stagger(T, [head], 80, 0);
-      T.at(200, function () { shown(big.el); T.anim(big.el, [{ opacity: 0, transform: 'translate(-50%,-50%) scale(.6)' }, { opacity: 1, transform: 'translate(-50%,-50%)' }], { feel: 'bounce' }); big.alive(T); });
       galaxy(T, { box: box, spin: spin, field: field, tw: tw, halo: halo, peak: peak, plus: plus }, M, n, function () { stagger(T, [quip, note], 0, 160); });
     }
   };
@@ -341,18 +376,19 @@ function galaxy(T, V, M, counter, done) {
 
 /* ── 13. last words ───────────────────────────────────────────────────── */
 if (D.last) slide('last', { scene: 'scene-night-snow', mood: 'night', dur: 8200 }, function (s) {
-  var lead = lineNode(copy('last', 0), 'hl sm'), card = promptCard(D.last, 'last'), mascot = Mascot('goodbye', 110, { cls: 'm-last' });
+  var lead = lineNode(copy('last', 0), 'hl sm'), card = promptCard(D.last, 'last');
   card.classList.add('paper', 'night');
-  add(s, kicker('last words'), lead, card, mascot.el);
-  [lead, card, mascot.el].forEach(pre);
+  add(s, kicker('last words'), lead, card);
+  [lead, card].forEach(pre);
   return {
+    // waves goodbye, with a tiny tear
+    buddy: { pose: { eyes: 'crying', mouth: 'smile', fx: ['blush'], wave: true }, at: corner('br', sz(.26, 88, 124), -.06, -.1), delay: 1200 },
     enter: function (T) {
       Specks.snow(1);
       stagger(T, [lead], 100, 0);
       T.at(500, function () { shown(card); T.anim(card, [{ opacity: 0, transform: 'translateY(50px)' }, { opacity: 1, transform: 'rotate(.8deg)' }], { feel: 'settle', dur: 900 }); });
       var q = card.querySelector('q');
       if (q && !hideState.last) typewrite(T, q, D.last.text, 18, 950);
-      T.at(1200, function () { shown(mascot.el); T.anim(mascot.el, [{ opacity: 0, transform: 'translateY(40px)' }, { opacity: 1, transform: 'none' }], { feel: 'bounce' }); mascot.el.classList.add('waving'); });
     },
     leave: function () { Specks.snow(0); }
   };
@@ -378,7 +414,7 @@ slide('personality', { scene: pr.scene === 'night' ? 'scene-night' : 'scene-snow
         var cg = cnv.getContext('2d'); cg.shadowColor = 'rgba(76,91,240,.25)'; cg.shadowBlur = 22; cg.shadowOffsetY = 14; cg.drawImage(st, 20, 6, 400, 400);
         cnv.className = 'emb-img'; emb.appendChild(cnv);
       }
-      else { var m = Mascot('base', 150); emb.appendChild(m.el); }
+      else emb.appendChild(miniFigure({ prop: 'crown', mouth: 'grin' }, 'emb-fig'));
     });
     if (pr.rarity === 'legendary') f.appendChild(el('div', 'ribbon', 'legendary'));
     add(f, el('div', 'foil'), emb, el('div', 'pname', pr.name.toLowerCase()), el('p', 'pline', pr.line), add(el('div', 'pmeta'), el('span', 'rarity', pr.rarity), el('span', 'code', pr.code)));
@@ -388,6 +424,8 @@ slide('personality', { scene: pr.scene === 'night' ? 'scene-night' : 'scene-snow
   add(s, kicker('who you are'), lead, table);
   [lead].concat(cards).forEach(pre);
   return {
+    // on the edge of its seat through the shuffle; the reveal gets a reaction to match the rarity
+    buddy: { pose: { eyes: 'wide', brows: 'raised', mouth: 'open' }, at: corner('tl', sz(.19, 70, 96), -.01, .01), delay: 300 },
     enter: function (T) {
       stagger(T, [lead], 80, 0);
       cards.forEach(function (c, i) { T.at(300 + i * 120, function () { shown(c); T.anim(c, [{ opacity: 0, transform: 'translateY(60px) rotate(' + (i - 1) * 6 + 'deg)' }, { opacity: 1, transform: 'none' }], { feel: 'settle', fill: 'backwards' }); }); });
@@ -402,6 +440,8 @@ slide('personality', { scene: pr.scene === 'night' ? 'scene-night' : 'scene-snow
       T.at(1100, function () { order = [2, 1, 0]; place(520); });
       T.at(1750, function () { order = [2, 0, 1]; place(520); });
       T.at(2450, function () { order = [1, 0, 2]; place(520); }); // the chosen card back in the middle
+      T.at(1100, function () { Music.duck(true); });
+      T.onDispose(function () { Music.duck(false); });
       T.at(3250, function () {
         cards.forEach(function (c, i) { if (i !== 1) { c.classList.add('away'); } });
         cards[1].classList.add('chosen');
@@ -415,7 +455,11 @@ slide('personality', { scene: pr.scene === 'night' ? 'scene-night' : 'scene-snow
   function reveal(T, c) {
     var cb = document.getElementById('card').getBoundingClientRect(), b = c.getBoundingClientRect(), x = b.left - cb.left + b.width / 2, y = b.top - cb.top + b.height * .32;
     c.classList.add('revealed');
-    if (pr.rarity === 'common') return;
+    T.at(1600, function () { Music.duck(false); });
+    var R = pr.rarity;
+    if (R === 'legendary') { Buddy.react({ eyes: 'wide', brows: 'raised', mouth: 'open', fx: [] }, 900, 'boing'); T.at(950, function () { Buddy.pose({ eyes: 'happy', mouth: 'grin', fx: ['sparkles', 'blush'], prop: 'trophy', wave: true }); Buddy.boing(); }); }
+    else Buddy.react(R === 'common' ? { eyes: 'happy', mouth: 'smile' } : { eyes: 'star', mouth: 'grin', fx: ['sparkles'] }, 60000, 'boing');
+    if (R === 'common') return;
     FX.sparkle(x, y, pr.rarity === 'rare' ? 10 : 24, { speed: pr.rarity === 'rare' ? 1.8 : 3.4, ring: b.width * .3 });
     if (pr.rarity === 'legendary') {
       var gold = ['#f2c66d', '#ffe7a8', '#ffffff', '#ff9ec7', '#b9a8ff'];

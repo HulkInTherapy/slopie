@@ -121,6 +121,8 @@ export interface WrappedData {
   copy: Record<string, Line[]>;
   /** The three most surprising facts, safe for a public image: counts and fixed labels only, never anything typed. */
   facts: string[];
+  /** The same facts as share-card chips: a value over a short fixed label. */
+  chips: {v: string; l: string}[];
 }
 
 export interface WrappedOptions {
@@ -383,10 +385,11 @@ export function wrappedModel(snapshot: AuditSnapshot, o: WrappedOptions = {}): W
     clock: datedPrompts === 0 ? null : {hours, peakHour: story?.rhythm.peakHour ?? null, persona, lateNightPct: late, after10Pct, beforeNinePct,
       angriestHour: numOf(owl, 'angriest_hour') ?? numOf(owl, 'angriestHour'), calmestHour: numOf(owl, 'calmest_hour') ?? numOf(owl, 'calmestHour')},
     models, eras, manners, talk, priciest, projects, managing, verdict, first, last, lengths, personality,
-    facts: [],
+    facts: [], chips: [],
     copy: {},
   };
-  data.facts = factsOf(data);
+  const fx = factsOf(data);
+  data.facts = fx.facts; data.chips = fx.chips;
   data.copy = copyOf(data);
   return data;
 }
@@ -476,19 +479,23 @@ function personalityOf(s: PersonalitySignals, x: {late: number | null; after10Pc
     rarity: pick.rarity, score: pick.score, legendary: !!P.legendary, scene: P.scene};
 }
 
-/** Public-safe facts for the share card, most surprising first. Numbers only: no names, no quotes. */
-function factsOf(d: WrappedData): string[] {
-  const out: [number, string][] = [];
-  if (d.manners?.ratio && d.manners.fbombs > d.manners.thanks && d.manners.ratio >= 1.5) out.push([90, `${d.manners.ratio} f-bombs per thank-you`]);
-  else if (d.manners && d.manners.thanks > d.manners.fbombs * 2 && d.manners.thanks >= 10) out.push([70, `${int(d.manners.thanks)} thank-yous, ${int(d.manners.fbombs)} f-bombs`]);
-  if (d.priciest && d.priciest.usd >= 5) out.push([85, `one prompt cost ${usd(d.priciest.usd)}`]);
-  if (d.managing && d.managing.total >= 50) out.push([80, `${int(d.managing.total)} subagents launched`]);
-  if (d.clock && d.clock.lateNightPct !== null && d.clock.lateNightPct >= 25) out.push([75, `${Math.round(d.clock.lateNightPct)}% of days ended after 1am`]);
-  if (d.calendar.streak >= 10) out.push([70, `a ${d.calendar.streak}-day streak`]);
-  if (d.talk && d.talk.nudgeCount >= 20) out.push([65, `${int(d.talk.nudgeCount)} one-word nudges to keep going`]);
-  if (d.calendar.activeDays > 0) out.push([50, `${d.calendar.activeDays} days at the keyboard`]);
-  out.push([40, `${int(d.totals.prompts)} prompts`]);
-  return out.sort((a, b) => b[0] - a[0]).slice(0, 3).map(([, s]) => s);
+/**
+ * Public-safe facts for the share card, most surprising first. Numbers only: no names, no quotes. Each is a
+ * sentence (facts) and the same fact as a chip, a value over a short fixed label (chips), for the card.
+ */
+function factsOf(d: WrappedData): {facts: string[]; chips: {v: string; l: string}[]} {
+  const out: [number, string, string, string][] = [];
+  if (d.manners?.ratio && d.manners.fbombs > d.manners.thanks && d.manners.ratio >= 1.5) out.push([90, `${d.manners.ratio} f-bombs per thank-you`, `${d.manners.ratio}`, 'f-bombs per thanks']);
+  else if (d.manners && d.manners.thanks > d.manners.fbombs * 2 && d.manners.thanks >= 10) out.push([70, `${int(d.manners.thanks)} thank-yous, ${int(d.manners.fbombs)} f-bombs`, int(d.manners.thanks), 'thank-yous']);
+  if (d.priciest && d.priciest.usd >= 5) out.push([85, `one prompt cost ${usd(d.priciest.usd)}`, usd(d.priciest.usd), 'priciest prompt']);
+  if (d.managing && d.managing.total >= 50) out.push([80, `${int(d.managing.total)} subagents launched`, int(d.managing.total), 'subagents']);
+  if (d.clock && d.clock.lateNightPct !== null && d.clock.lateNightPct >= 25) out.push([75, `${Math.round(d.clock.lateNightPct)}% of days ended after 1am`, `${Math.round(d.clock.lateNightPct)}%`, 'days past 1am']);
+  if (d.calendar.streak >= 10) out.push([70, `a ${d.calendar.streak}-day streak`, String(d.calendar.streak), 'day streak']);
+  if (d.talk && d.talk.nudgeCount >= 20) out.push([65, `${int(d.talk.nudgeCount)} one-word nudges to keep going`, int(d.talk.nudgeCount), 'one-word nudges']);
+  if (d.calendar.activeDays > 0) out.push([50, `${d.calendar.activeDays} days at the keyboard`, String(d.calendar.activeDays), 'days at it']);
+  out.push([40, `${int(d.totals.prompts)} prompts`, int(d.totals.prompts), 'prompts']);
+  const top = out.sort((a, b) => b[0] - a[0]).slice(0, 3);
+  return {facts: top.map(f => f[1]), chips: top.map(f => ({v: f[2], l: f[3]}))};
 }
 
 /** The pre-written post (lowercase voice). `multiple` comes from the plan the user picks on the page. */
@@ -553,6 +560,11 @@ export function copyOf(d: WrappedData): Record<string, Line[]> {
     out['manners'] = v.map(x => line(x, {r, f: int(f), t: int(t)}));
   }
 
+  if (d.talk?.petName && d.talk.petCount > 0) {
+    const T = d.talk, kind = T.petKind ?? 'pet', N = C.nickname;
+    out['nickname'] = [line(kind === 'name' ? N.name : kind === 'insult' ? N.insult : N.pet, {term: T.petName!, n: int(T.petCount), times: T.petCount === 1 ? 'time' : 'times'}),
+      line(kind === 'name' ? N.nameQuip : kind === 'insult' ? N.insultQuip : N.petQuip)];
+  }
   if (d.talk && (d.talk.phrase || d.talk.nudge)) {
     const T = d.talk;
     out['talk'] = T.phrase

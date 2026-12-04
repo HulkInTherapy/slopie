@@ -107,6 +107,15 @@ export const COPY = {
     nudgeHead: "you typed *'{phrase}'* {n} times.",
     nudge: 'why use many word when few do trick.',
   },
+  nickname: {
+    kicker: 'what you call it',
+    name: 'you called it *{term}* {n} {times}.',
+    nameQuip: 'it answered every single time. good bot.',
+    pet: 'you called your agent *{term}* {n} {times}.',
+    petQuip: 'it called you nothing. rude.',
+    insult: 'you called it *{term}* {n} {times}.',
+    insultQuip: "it still said 'you're absolutely right.'",
+  },
   length: {
     kicker: 'longer prompts',
     longer: 'your prompts got *{r}×* longer.',

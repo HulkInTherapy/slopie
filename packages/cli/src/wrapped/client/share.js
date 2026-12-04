@@ -3,16 +3,16 @@
 function sharePal() {
   // contrast: ink and labels are >= 4.5:1 on both the paper and the panel (checked in tests/wrapped/page.test.ts)
   return isDark() ? { paper: '#070a1f', paper2: '#101a5c', ink: '#eef0ff', label: '#b8bde8', line: 'rgba(238,240,255,.18)', acc: '#b9a8ff', onAcc: '#070a1f', glow: '#ff9ec7',
-    milk: 'rgba(170,180,255,.10)', sheen: 'rgba(238,240,255,.10)', panelSolid: '#2a3170', cellOn: '#cdbfff', cellOff: 'rgba(238,240,255,.12)',
+    milk: 'rgba(170,180,255,.10)', chip: 'rgba(170,180,255,.10)', chipRim: 'rgba(238,240,255,.22)', chipSolid: '#1a2160', sheen: 'rgba(238,240,255,.10)', panelSolid: '#2a3170', cellOn: '#cdbfff', cellOff: 'rgba(238,240,255,.12)',
     blobs: [['#b9a8ff', .08, .1, .45, .26], ['#ff9ec7', .95, .9, .4, .16], ['#4c5bf0', .6, .2, .5, .22]], grain: .12, blend: 'screen', dark: true,
     wash: [['#b9a8ff', .10, .12, .1], ['#ff9ec7', .06, .9, .05], ['#4c5bf0', .22, .5, 1.05]] }
     : { paper: '#f4f5f9', paper2: '#eef0fb', ink: '#1a1d2b', label: '#555b70', line: 'rgba(26,29,43,.16)', acc: '#4c5bf0', onAcc: '#ffffff', glow: '#f6b8c4',
-    milk: 'rgba(255,255,255,.42)', sheen: 'rgba(255,255,255,.5)', panelSolid: '#ebe8f4', cellOn: '#4c5bf0', cellOff: 'rgba(26,29,43,.09)',
+    milk: 'rgba(255,255,255,.42)', chip: 'rgba(255,255,255,.6)', chipRim: 'rgba(255,255,255,.95)', chipSolid: '#f7f7fc', sheen: 'rgba(255,255,255,.5)', panelSolid: '#ebe8f4', cellOn: '#4c5bf0', cellOff: 'rgba(26,29,43,.09)',
     blobs: [['#cdbdf6', .06, .1, .42, .55], ['#ffd2b0', .96, .88, .42, .5], ['#bfd8ff', .7, .05, .45, .5], ['#f6b8c4', .2, .95, .35, .35]], grain: .10, blend: 'multiply', dark: false,
     wash: [['#cdbdf6', .34, .1, .06], ['#bfd8ff', .36, .92, .1], ['#ffd2b0', .3, .08, .98], ['#f6b8c4', .22, .95, .9]] };
 }
 var shareImgs = {};
-function shareKeys() { return ['emblem-' + pr.id.replace(/_/g, '-'), isDark() ? 'hero-2026-dark' : 'hero-2026-light']; }
+function shareKeys() { return ['emblem-' + pr.id.replace(/_/g, '-'), isDark() ? 'hero-2026-dark' : 'hero-2026-light', 'mascot-hero']; }
 function shareAssets(cb) {
   var keys = shareKeys(), left = keys.length;
   keys.forEach(function (k) { loadImg(k, function (img) { shareImgs[k] = img; if (--left === 0) cb(keys); }); });
@@ -73,7 +73,7 @@ function renderShare(wide, scaleTo, keys) {
     glow.addColorStop(0, rgba(pr.palette[0], t.dark ? .42 : .4)); glow.addColorStop(.6, rgba(pr.palette[1], .14)); glow.addColorStop(1, rgba(pr.palette[1], 0));
     g.fillStyle = glow; g.fillRect(cx - s, cy - s, s * 2, s * 2);
     if (emblem) g.drawImage(stippled(emblem, Math.round(s), Math.round(s), .35), cx - s / 2, cy - s / 2, s, s);
-    else { var c = document.createElement('canvas'); c.width = c.height = Math.round(s); drawBlob(c.getContext('2d'), Math.round(s * .7), false); g.drawImage(c, cx - s * .35, cy - s * .35); }
+    else if (shareImgs['mascot-hero']) g.drawImage(shareImgs['mascot-hero'], cx - s * .36, cy - s * .36, s * .72, s * .72);
     claim(cx - s * .42, cy - s * .42, s * .84, s * .84);
   }
   function heroAt(x, y, w) {
@@ -83,7 +83,7 @@ function renderShare(wide, scaleTo, keys) {
   var bill = D.bill, stats = [[D.tokens.short, 'tokens']];
   if (bill) stats.push(['$' + int(bill.usd), 'at api prices']);
   stats.push([int(D.calendar.activeDays), 'active days']);
-  var tierName = D.tiers[D.tokens.tier].name, facts = D.facts.slice(0, 3);
+  var tierName = D.tiers[D.tokens.tier].name, chips = (D.chips || []).slice(0, 3);
   // the caption under the calendar carries the first prompt's time (never its text)
   var cap = 'your year in days' + (D.first ? '  ·  first prompt ' + D.first.when : '');
   /** One column per stat, fixed gaps, one shared auto-fit size so no number ever touches its neighbour. */
@@ -110,14 +110,26 @@ function renderShare(wide, scaleTo, keys) {
     }
     return cw * 7;
   }
-  function factList(x, y, sz, gap, align, maxW) {
-    facts.forEach(function (f, i) {
-      var s = fitSize(f, function (z) { body(z, t.ink, align); }, maxW - (align === 'center' ? 0 : sz), sz, 16);
-      if (align !== 'center') { g.fillStyle = [t.acc, t.glow, t.label][i % 3]; g.beginPath(); g.arc(x + sz * .25, y + i * gap - sz * .33, sz * .17, 0, 6.2832); g.fill(); }
-      body(s, t.ink, align); var tx = align === 'center' ? x : x + sz * .9; g.fillText(f, tx, y + i * gap);
-      var mw = g.measureText(f).width; claim(align === 'center' ? x - mw / 2 : x, y + i * gap - sz, (align === 'center' ? 0 : sz) + mw, sz * 1.3);
+  /**
+   * The facts as one row of small frosted chips: a Doto value over a tiny mono label. One shared auto-fit size
+   * per row (values and labels each), so a long value shrinks the row instead of touching its neighbour.
+   */
+  function chipRow(x, y, w, big, lab, gap) {
+    if (!chips.length) return 0;
+    var n = chips.length, cw = (w - gap * (n - 1)) / n, pad = big * .34, vs = big, ls = lab;
+    chips.forEach(function (c) {
+      vs = Math.min(vs, fitSize(c.v, function (z) { dots(z, t.ink, 'center'); }, cw - pad * 2, big, 20));
+      ls = Math.min(ls, fitSize(c.l.toUpperCase(), function (z) { mono(z, t.label, 'center'); }, cw - pad * 2.4, lab, 11));
     });
-    return facts.length ? (facts.length - 1) * gap : 0;
+    var h = pad + vs * .8 + ls * .9 + ls * 1.6 + pad * .9;
+    chips.forEach(function (c, i) {
+      var cx = x + i * (cw + gap);
+      rrect(cx, y, cw, h, Math.min(28, h * .26)); g.fillStyle = t.chip; g.fill(); g.lineWidth = 2; g.strokeStyle = t.chipRim; g.stroke();
+      dots(vs, t.ink, 'center'); g.fillText(c.v, cx + cw / 2, y + pad + vs * .8);
+      mono(ls, t.label, 'center'); g.fillText(c.l.toUpperCase(), cx + cw / 2, y + pad + vs * .8 + ls * 1.6 + ls * .4);
+      claim(cx, y, cw, h);
+    });
+    return h;
   }
   /**
    * The frosted panel: milky glass over the card itself. Soft pastel glows sit behind it, the paper under it is
@@ -188,38 +200,39 @@ function renderShare(wide, scaleTo, keys) {
     claim(0, y - sz * 1.2, W, sz * 1.6);
   }
   if (!wide) {
-    var m = 84, y = 0;
+    var m = 84;
     mono(26, t.ink); g.fillText(label, m, 120); mono(26, t.label, 'right'); g.fillText('SLOPIE', W - m, 120); claim(0, 86, W, 50);
-    y = 128 + heroAt((W - 720) / 2, 120, 720) * .84;
-    emblemAt(W / 2, y + 122, 280); y += 262;
+    var y = 128 + heroAt((W - 720) / 2, 120, 720) * .8;
+    var foot = 1872, pm = 60, pw = W - 2 * pm, ph = panelBody(pm, 0, pw, 60, 128, 26, 23, true), py = foot - 70 - ph;
+    // measure, then share what is left between the blocks: the emblem is the hero, no dead gap anywhere
     var s1 = fitSize(pr.name.toLowerCase(), function (z) { display(z, t.ink, 'center'); }, W - 2 * m, 120, 48);
-    g.fillText(pr.name.toLowerCase(), W / 2, y + s1 * .8); claim(m, y, W - 2 * m, s1); y += s1 * .8 + 20;
+    body(34, t.label, 'center'); var tl = wrap(pr.line, 860).slice(0, 2);
+    var chipH = chips.length ? 64 * .34 * 1.9 + 64 * .8 + 20 * 2.5 : 0;
+    var fixed = s1 * .8 + 20 + tl.length * 46 + 24 * 2.1 + chipH, room = py - y - fixed;
+    var es = clamp(room - 60, 400, 560), gap = (room - es * .9) / 5;
+    emblemAt(W / 2, y + gap * .6 + es * .45, es); y += gap * .6 + es * .9 + gap * .9;
+    display(s1, t.ink, 'center'); g.fillText(pr.name.toLowerCase(), W / 2, y + s1 * .8); claim(m, y, W - 2 * m, s1); y += s1 * .8 + 20;
     body(34, t.label, 'center');
-    wrap(pr.line, 860).slice(0, 2).forEach(function (ln, i) { g.fillText(ln, W / 2, y + 34 + i * 46); claim(m, y + i * 46, W - 2 * m, 46); y += 46; });
-    y += 30;
-    y += pills(W / 2, y, 24, 'center') + 64;
-    var foot = 1872, pm = 60, pw = W - 2 * pm, ph = panelBody(pm, 0, pw, 60, 128, 26, 23, true);
-    // facts get whatever room is left between the pills and the panel (fewer facts before anything cramps)
-    var room = foot - 70 - ph - y;
-    while (facts.length && (facts.length - 1) * 54 + 34 + 56 > room) facts = facts.slice(0, -1);
-    if (facts.length) { y += 8; y += factList(W / 2, y + 26, 34, 54, 'center', W - 2 * m) + 56; }
-    var py = Math.max(y, foot - 70 - ph);
+    tl.forEach(function (ln, i) { g.fillText(ln, W / 2, y + 34 + i * 46); claim(m, y + i * 46, W - 2 * m, 46); });
+    y += tl.length * 46 + gap * .9;
+    y += pills(W / 2, y, 24, 'center') + gap * 1.15;
+    if (chips.length) chipRow(m, y, W - 2 * m, 64, 20, 22);
     panel(pm, py, pw, ph); panelBody(pm, py, pw, 60, 128, 26, 23);
     footer(m, foot, 28);
   } else {
     var L = 80, x = 720, maxW = W - x - 60;
     mono(22, t.ink); g.fillText(label, L, 84); mono(22, t.label, 'right'); g.fillText('SLOPIE', W - L, 84); claim(0, 56, W, 40);
-    var hh = heroAt(L + 20, 104, 540);
-    emblemAt(L + 290, 104 + hh * .86 + 170, 290);
+    // a smaller year so the emblem can be the hero of the left column
+    var hw = 480, hh = heroAt(L + (560 - hw) / 2 + 20, 104, hw);
+    emblemAt(L + 300, 104 + hh * .8 + 238, 480);
     var s2 = fitSize(pr.name.toLowerCase(), function (z) { display(z, t.ink); }, maxW, 96, 40); display(s2, t.ink);
     var yy = 120 + s2 * .8; g.fillText(pr.name.toLowerCase(), x - 4, yy); claim(x, 120, maxW, s2);
     body(26, t.label); yy += 14;
     wrap(pr.line, maxW).slice(0, 2).forEach(function (ln) { yy += 36; g.fillText(ln, x, yy); claim(x, yy - 28, maxW, 36); });
-    yy += 26; yy += pills(x, yy, 18) + 44;
-    var wfoot = 864, px0 = x - 24, pw2 = W - 80 - px0, wph = panelBody(px0, 0, pw2, 38, 88, 18, 15, true), wroom = wfoot - 46 - wph - yy;
-    while (facts.length && (facts.length - 1) * 38 + 26 + 30 > wroom) facts = facts.slice(0, -1);
-    if (facts.length) yy += factList(x, yy + 8, 25, 38, 'left', maxW) + 38;
-    var wpy = Math.max(yy, wfoot - 46 - wph);
+    yy += 26; yy += pills(x, yy, 18);
+    var wfoot = 864, px0 = x - 24, pw2 = W - 80 - px0, wph = panelBody(px0, 0, pw2, 38, 88, 18, 15, true), wpy = wfoot - 46 - wph;
+    var wchip = chips.length ? 46 * .34 * 1.9 + 46 * .8 + 15 * 2.5 : 0, wgap = (wpy - yy - wchip) / 2;
+    if (chips.length) chipRow(px0, yy + wgap, pw2, 46, 15, 16);
     panel(px0, wpy, pw2, wph); panelBody(px0, wpy, pw2, 38, 88, 18, 15);
     footer(L, wfoot, 22);
   }
@@ -376,6 +389,10 @@ function openShare(T) {
   nameLabel.appendChild(nameInput);
   add(shareView, frame, add(el('div', 'share-controls'), posts, btns, nameLabel));
   document.body.classList.add('sharing');
+  // selfie time: perched just above the card's top-right corner
+  Buddy.show({ pose: { prop: 'selfie', eyes: 'happy', mouth: 'grin' }, delay: 500, at: function (r, host) {
+    var b = layoutBox(frame, host), z = clamp(b.w * .22, 70, 100); return { x: b.x + b.w - z * 1.02, y: b.y - z * .96, s: z };
+  } }, shareView);
   Loop.refresh();
   drawPreview();
   pre(frame);

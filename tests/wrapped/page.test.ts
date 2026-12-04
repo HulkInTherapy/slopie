@@ -22,6 +22,8 @@ function hostileData(): WrappedData {
   };
 }
 const INTENTS = ['https://x.com/intent/post?text=', 'https://www.linkedin.com/feed/?shareActive=true&text='];
+/** page.css as written. Read from disk: under vitest a `?raw` stylesheet import arrives empty, so the rendered <style> holds only the fonts. */
+const PAGE_CSS = readFileSync(new URL('../../packages/cli/src/wrapped/page.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 const dataBlock = (html: string) => /<script type="application\/json" id="wrapped-data">([\s\S]*?)<\/script>/.exec(html)![1]!;
 
 describe('the Wrapped page', () => {
@@ -48,7 +50,9 @@ describe('the Wrapped page', () => {
     for (const api of ['fetch(', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'sendBeacon', 'import(', 'Worker(', 'window.open', 'location.href =', 'location.assign', '.src = url']) expect(CLIENT, api).not.toContain(api);
     // fonts, and the grain: an feTurbulence SVG (its xmlns is a namespace id, percent-encoded; nothing is fetched)
     const css = clean.match(/<style>([\s\S]*?)<\/style>/)![1]!;
-    expect([...css.matchAll(/url\(([^)]*)\)/g)].every(m => m[1]!.startsWith('data:font/woff2;base64,'))).toBe(true);
+    expect(PAGE_CSS.length).toBeGreaterThan(20_000); // the real stylesheet, not an empty import
+    expect([...(css + PAGE_CSS).matchAll(/url\(([^)]*)\)/g)].every(m => m[1]!.startsWith('data:font/woff2;base64,'))).toBe(true);
+    expect(PAGE_CSS).not.toMatch(/@import|https?:/i);
     // the runtime sets url() only from embedded data: URIs (assets, a canvas) or an in-SVG fragment
     expect([...CLIENT.matchAll(/url\(([^)]*)\)?/g)].map(m => m[1])).toEqual(["' + (ASSET['grain-tile'] || c.toDataURL('image/png'", "' + src + '", '#orb']);
     expect(Object.values(JSON.parse(dataBlock(clean)).assets as Record<string, string>).every(v => /^data:image\/(webp|png);base64,/.test(v))).toBe(true);
@@ -127,7 +131,8 @@ describe('the Wrapped page', () => {
   });
 
   it('nothing is heavier than 600 and nothing is italic in the stylesheet', () => {
-    const css = renderWrappedPage(wrappedModel(storySnapshot(), {year: 2026, name: 'Robin'})).match(/<style>([\s\S]*?)<\/style>/)![1]!.replace(/url\([^)]*\)/g, '');
+    const css = (renderWrappedPage(wrappedModel(storySnapshot(), {year: 2026, name: 'Robin'})).match(/<style>([\s\S]*?)<\/style>/)![1]! + PAGE_CSS).replace(/url\([^)]*\)/g, '');
+    expect(css.match(/font:\s*\d{3}\b/g)!.length).toBeGreaterThan(20); // it really read the rules
     for (const m of css.matchAll(/font(?:-weight)?:\s*(\d{3})\b/g)) expect(Number(m[1]), m[0]).toBeLessThanOrEqual(600);
     for (const m of css.matchAll(/"wght"\s*(\d+)/g)) expect(Number(m[1]), m[0]).toBeLessThanOrEqual(600);
     expect(css).not.toMatch(/italic/);
@@ -143,7 +148,7 @@ describe('the Wrapped page', () => {
     const ratio = (a: string, b: string) => { const [x, y] = [lum(hex(a)), lum(hex(b))].sort((p, q) => q - p); return (x! + .05) / (y! + .05); };
     for (const dark of [false, true]) {
       const t = runInNewContext(fnSource('sharePal') + '\nsharePal()', {isDark: () => dark}) as Record<string, string>;
-      for (const bg of [t['paper']!, t['paper2']!, t['panelSolid']!]) {
+      for (const bg of [t['paper']!, t['paper2']!, t['panelSolid']!, t['chipSolid']!]) {
         expect(ratio(t['ink']!, bg), `${dark} ink on ${bg}`).toBeGreaterThanOrEqual(4.5);
         expect(ratio(t['label']!, bg), `${dark} label on ${bg}`).toBeGreaterThanOrEqual(4.5);
       }
@@ -159,6 +164,21 @@ describe('the Wrapped page', () => {
     expect(fnSource('shareKeys')).not.toContain('scene'); // no illustration behind the numbers
   });
 
+  it('share images: the emblem is the hero and the facts are one compact row of chips', () => {
+    const body = fnSource('renderShare');
+    // the facts: value over label chips, each value and label row on one shared auto-fit size; no sentence list
+    expect(body).toContain('function chipRow(x, y, w, big, lab, gap)');
+    expect(body).toContain('vs = Math.min(vs, fitSize(c.v');
+    expect(body).toContain('ls = Math.min(ls, fitSize(c.l.toUpperCase()');
+    expect(body).not.toMatch(/factList|D\.facts/);
+    // story: the emblem takes what the layout leaves (400–560 px, was 280); wide: 480 px (was 290)
+    expect(body).toContain('var es = clamp(room - 60, 400, 560)');
+    expect(body).toContain('emblemAt(L + 300, 104 + hh * .8 + 238, 480)');
+    const d = wrappedModel(storySnapshot(), {year: 2026, name: 'Robin'});
+    expect(d.chips.length).toBe(d.facts.length);
+    for (const c of d.chips) { expect(c.v).toMatch(/^[\d$.,%]+$/); expect(c.l).toMatch(/^[a-z -]+$/); expect(c.l.length).toBeLessThanOrEqual(20); }
+  });
+
   it('posting: the PNG promise goes into the ClipboardItem inside the click, a refused clipboard downloads instead', () => {
     const post = fnSource('postTo');
     expect(post).toContain("new ClipboardItem({ 'image/png': png })");
@@ -169,8 +189,7 @@ describe('the Wrapped page', () => {
     expect(fnSource('openShare')).toContain('if (canShareFiles)');
   });
   it('performance: nothing re-renders a large layer every frame (no backdrop-filter, blend modes or paint-bound animations)', () => {
-    // read from disk: under vitest a `?raw` stylesheet import can arrive empty
-    const css = readFileSync(new URL('../../packages/cli/src/wrapped/page.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const css = PAGE_CSS;
     expect(css).not.toMatch(/backdrop-filter/);
     expect(css).not.toMatch(/mix-blend-mode/);
     expect(css).not.toMatch(/@property/);

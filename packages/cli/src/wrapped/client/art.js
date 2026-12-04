@@ -1,6 +1,5 @@
-// art: the frosted world. Scenes (with a blue-hour version made on the fly for dark mode), slopie the mascot
-// (raster poses with a real blink, or a procedural blob when an asset is missing), the 2026 hero, and the two
-// grain layers. Every asset is optional; each has a fallback drawn here.
+// art: the frosted world. Scenes (with a blue-hour version made on the fly for dark mode), the 2026 hero, and
+// the two grain layers. Every asset is optional; each has a fallback drawn here.
 
 /* ── images ───────────────────────────────────────────────────────────── */
 var imgCache = {};
@@ -157,114 +156,6 @@ function prewarmScene(key) {
 }
 /** Theme change: re-render the current scene in the other light. */
 function rethemeScene() { var k = sceneKey, o = sceneOpts; sceneKey = null; setScene(k, o); }
-
-/* ── slopie ───────────────────────────────────────────────────────────── */
-var POSE_BLINKS = { base: 1, peek: 1, wave: 1, note: 1, shocked: 1, ears: 1, reading: 1, mini: 1 };
-var poseCache = {};
-/** Open and closed-eye frames of a pose (closed: the eye whites painted over with body colour and a lid line). */
-function poseFrames(pose, img, px) {
-  var key = pose + '@' + px;
-  if (poseCache[key]) return poseCache[key];
-  var open = stippled(img, px, px, .28), closed = null;
-  if (POSE_BLINKS[pose]) {
-    closed = document.createElement('canvas'); closed.width = closed.height = px;
-    var g = closed.getContext('2d'); g.drawImage(open, 0, 0);
-    var im = g.getImageData(0, 0, px, px), p = im.data, boxes = [null, null], cx = px / 2;
-    for (var y = Math.floor(px * .2); y < px * .8; y++) for (var x = Math.floor(px * .15); x < px * .85; x++) {
-      var i = (y * px + x) * 4;
-      if (p[i + 3] > 220 && p[i] > 200 && p[i + 1] > 210 && p[i + 2] > 225) {
-        var s = x < cx ? 0 : 1, b = boxes[s] || (boxes[s] = { x0: x, x1: x, y0: y, y1: y });
-        b.x0 = Math.min(b.x0, x); b.x1 = Math.max(b.x1, x); b.y0 = Math.min(b.y0, y); b.y1 = Math.max(b.y1, y);
-      }
-    }
-    boxes.forEach(function (b) {
-      if (!b || b.x1 - b.x0 < 3) return;
-      var pad = Math.ceil((b.x1 - b.x0) * .22), x0 = Math.max(0, b.x0 - pad), x1 = Math.min(px - 1, b.x1 + pad), y0 = Math.max(0, b.y0 - pad), y1 = Math.min(px - 1, b.y1 + pad);
-      for (var xx = x0; xx <= x1; xx++) {
-        var below = (Math.min(px - 1, y1 + 2) * px + xx) * 4, above = (Math.max(0, y0 - 2) * px + xx) * 4;
-        for (var yy = y0; yy <= y1; yy++) {
-          var k = (yy * px + xx) * 4, t = (yy - y0) / Math.max(1, y1 - y0);
-          for (var c = 0; c < 3; c++) p[k + c] = p[above + c] * (1 - t) + p[below + c] * t;
-        }
-      }
-    });
-    g.putImageData(im, 0, 0);
-    g.strokeStyle = 'rgba(255,255,255,.92)'; g.lineCap = 'round';
-    boxes.forEach(function (b) {
-      if (!b || b.x1 - b.x0 < 3) return;
-      var w = b.x1 - b.x0, ecx = (b.x0 + b.x1) / 2, ecy = b.y0 + (b.y1 - b.y0) * .62;
-      g.lineWidth = Math.max(1.5, w * .2);
-      g.beginPath(); g.moveTo(ecx - w * .42, ecy - w * .05); g.quadraticCurveTo(ecx, ecy + w * .32, ecx + w * .42, ecy - w * .05); g.stroke();
-    });
-  }
-  return (poseCache[key] = { open: open, closed: closed });
-}
-/** The procedural slopie: a frosted gumdrop with two eyes (used when a pose asset is missing). */
-function drawBlob(g, s, closedEyes) {
-  g.save(); g.scale(s / 100, s / 100);
-  var body = new Path2D('M14 70 C 12 34, 34 16, 50 16 C 66 16, 88 34, 86 70 C 85 82, 72 86, 50 86 C 28 86, 15 82, 14 70 Z');
-  g.shadowColor = 'rgba(246,140,220,.55)'; g.shadowBlur = 10;
-  var gr = g.createLinearGradient(0, 16, 0, 86); gr.addColorStop(0, '#c9dcff'); gr.addColorStop(.35, '#7f9bff'); gr.addColorStop(1, '#5a63f2');
-  g.fillStyle = gr; g.fill(body); g.shadowBlur = 0;
-  var hi = g.createRadialGradient(42, 28, 2, 42, 30, 30); hi.addColorStop(0, 'rgba(255,255,255,.75)'); hi.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = hi; g.fill(body);
-  g.fillStyle = 'rgba(255,255,255,.95)'; g.strokeStyle = 'rgba(255,255,255,.95)'; g.lineCap = 'round'; g.lineWidth = 3;
-  [38, 62].forEach(function (x) {
-    g.beginPath();
-    if (closedEyes) { g.moveTo(x - 5, 51); g.quadraticCurveTo(x, 56, x + 5, 51); g.stroke(); }
-    else { g.ellipse(x, 50, 6, 9, 0, 0, 6.2832); g.fill(); }
-  });
-  g.restore();
-}
-
-/**
- * slopie, in a pose. Returns {el, setPose, blink, sleep}. The canvas is sized once; poses swap in place
- * with a small squash so a pose change reads as a reaction, not a cut.
- */
-function Mascot(pose, sizeCss, o) {
-  o = o || {};
-  var box = el('div', 'mascot' + (o.cls ? ' ' + o.cls : '')), cv = el('canvas'), k = dpr(), px = Math.round(sizeCss * k);
-  box.appendChild(cv); css(box, { '--m': sizeCss + 'px' });
-  cv.width = cv.height = px;
-  var g = cv.getContext('2d'), frames = null, closed = false, asleep = !!o.asleep, cur = null, extra = o.extra || null;
-  function draw() {
-    g.clearRect(0, 0, px, px);
-    if (frames) g.drawImage((closed || asleep) && frames.closed ? frames.closed : frames.open, 0, 0, px, px);
-    else drawBlob(g, px, closed || asleep);
-    if (extra) extra(g, px);
-  }
-  function setPose(p, cb) {
-    cur = p;
-    loadImg('mascot-' + p, function (img) {
-      if (cur !== p) return;
-      if (!img && p !== 'base') { loadImg('mascot-base', function (b) { frames = b ? poseFrames('base', b, px) : null; draw(); if (cb) cb(); }); return; }
-      frames = img ? poseFrames(p, img, px) : null; draw(); if (cb) cb();
-    });
-  }
-  function blink() { if (reduced || asleep) return; closed = true; draw(); setTimeout(function () { closed = false; draw(); }, 120); }
-  setPose(pose);
-  var api = {
-    el: box, canvas: cv, blink: blink,
-    setPose: function (p, squash) { setPose(p); if (squash !== false) anim(cv, [{ transform: 'scale(1.08,.9)' }, { transform: 'none' }], { feel: 'pop' }); },
-    sleep: function (v) { asleep = v; draw(); },
-    /** Blinks at natural, irregular intervals until the slide leaves. */
-    alive: function (scope) {
-      if (reduced) return;
-      var r = rng(sizeCss * 31), next = 900 + r() * 1500;
-      scope.every(function (now, dt) { next -= dt; if (next <= 0) { blink(); next = (r() < .2 ? 260 : 2400 + r() * 2600); } });
-    }
-  };
-  return api;
-}
-/** The nightcap (clock slide, night owls): drawn over a sleeping slopie. */
-function nightcap(g, s) {
-  g.save(); g.scale(s / 100, s / 100);
-  var cap = g.createLinearGradient(30, 6, 74, 30); cap.addColorStop(0, '#d9cfff'); cap.addColorStop(1, '#a796ff');
-  g.fillStyle = cap; g.beginPath(); g.moveTo(26, 30); g.quadraticCurveTo(40, 6, 70, 12); g.quadraticCurveTo(86, 16, 90, 34); g.quadraticCurveTo(76, 22, 72, 30); g.quadraticCurveTo(50, 22, 26, 30); g.fill();
-  g.fillStyle = '#f4f1ff'; g.beginPath(); g.ellipse(48, 30, 25, 5, -.05, 0, 6.2832); g.fill();
-  g.beginPath(); g.arc(91, 36, 5, 0, 6.2832); g.fill();
-  g.restore();
-}
 
 /* ── the 2026 hero ────────────────────────────────────────────────────── */
 /** The sculpted year: the glass asset for the theme, with a light sweep masked to the glass. */

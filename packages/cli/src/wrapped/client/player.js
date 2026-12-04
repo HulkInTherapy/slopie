@@ -1,6 +1,6 @@
 // player: progress, auto-advance, hold-to-pause, keys, theme, sound, and the easter eggs.
 var stage = document.getElementById('stage'), bars = document.getElementById('bars'), foot = document.getElementById('foot'), card = document.getElementById('card');
-var cur = -1, elapsed = 0, dur = 7000, paused = false, held = false, curNode = null, hold = false, soundOn = store('slopie.sound') === '1', ac = null;
+var cur = -1, elapsed = 0, dur = 7000, paused = false, held = false, curNode = null, hold = false, soundOn = store('slopie.muted') !== '1', ac = null;
 var scope = null, curRes = null;
 S.forEach(function () { var i = el('i'); i.appendChild(el('b')); bars.appendChild(i); });
 
@@ -24,6 +24,7 @@ function stopProgress() {
 }
 function visibilityChanged() {
   Loop.refresh();
+  card.classList.toggle('still', !cardVisible()); // the companion's CSS breathing rests with everything else
   syncProgress();
   if (!document.hidden && previewPending) drawPreview();
 }
@@ -39,7 +40,7 @@ function tick(now, dt) {
   if (elapsed >= dur) go(cur + 1);
 }
 function chime(f) {
-  if (!soundOn) return;
+  if (!soundOn || (!f && Music.on())) return; // once the music plays, it is the sound
   try {
     ac = ac || new (window.AudioContext || window.webkitAudioContext)();
     var o = ac.createOscillator(), g = ac.createGain(); o.type = 'sine'; o.frequency.value = f || 520 + (cur % 5) * 70;
@@ -59,12 +60,15 @@ function go(n) {
   node.setAttribute('aria-live', 'polite');
   if (old) { old.classList.add('out'); setTimeout(function () { if (old.parentNode) old.parentNode.removeChild(old); }, 340); }
   if (S[cur] && S[cur].cfg.share) closeShare();
+  if (cur === 0 && n > 0) Music.begin(); // leaving hello is always a gesture (the Start button, a key, a tap)
+  Music.mood(MOODS[s.id] || (s.cfg.mood === 'night' ? 'night' : 'calm'));
   card.setAttribute('data-mood', s.cfg.mood || '');
   card.setAttribute('data-slide', s.id);
   setScene(s.cfg.scene, { cls: s.cfg.cls && /mirror/.test(s.cfg.cls) ? 'mirror' : '' });
   stage.appendChild(node);
   scope = new Scope();
   curRes = s.build(node) || {};
+  if (!s.cfg.share) Buddy.show(curRes.buddy || null, card);
   curNode = node; cur = n; elapsed = 0; dur = curRes.dur || s.cfg.dur || 7400; hold = !!s.cfg.hold;
   Array.prototype.forEach.call(bars.children, function (b, i) { b.className = i < n ? 'done' : ''; b.firstChild.style.transform = ''; });
   foot.className = s.cfg.share ? 'off' : s.cfg.noBar ? 'quiet' : '';
@@ -74,6 +78,19 @@ function go(n) {
   var nx = S[n + 1]; if (nx && nx.cfg.scene) T.at(1600, function () { prewarmScene(nx.cfg.scene); });
   chime();
 }
+/** The lofi bed (music.js): it starts with a 2.5 s fade on the first gesture past hello, never before. */
+var MOODS = { tokens: 'hype', personality: 'hype', bill: 'warm', priciest: 'warm', manners: 'warm', clock: 'night', last: 'tender', nickname: 'tender' };
+var Music = (function () {
+  var lofi = null, begun = false, want = 'calm';
+  function play(fade) { try { lofi = lofi || createLofi(); lofi.setMood(want); lofi.start(fade); } catch (e) { /* no audio */ } }
+  return {
+    begin: function () { if (begun) return; begun = true; if (soundOn) play(2500); },
+    sync: function () { if (!begun) return; if (soundOn) play(900); else if (lofi) lofi.stop(700); },
+    mood: function (m) { want = m; if (lofi) lofi.setMood(m); },
+    duck: function (on) { if (lofi) lofi.duck(on); },
+    on: function () { return !!(lofi && lofi.isPlaying()); }
+  };
+})();
 function setPause(p) { paused = p; syncProgress(); var b = document.getElementById('pause'); b.setAttribute('aria-pressed', String(p)); setIcon(b, p ? 'play' : 'pause'); b.setAttribute('aria-label', p ? 'Play' : 'Pause'); }
 
 /* ── theme ────────────────────────────────────────────────────────────── */
@@ -120,8 +137,12 @@ document.getElementById('pause').addEventListener('click', function () { setPaus
 Array.prototype.forEach.call(document.querySelectorAll('.ctl button, #share'), function (b) { b.addEventListener('pointerup', function () { b.blur(); }); });
 Array.prototype.forEach.call(document.querySelectorAll('[data-act="theme"]'), function (b) { b.addEventListener('click', function () { applyTheme(theme === 'dark' ? 'light' : 'dark', true); }); });
 document.getElementById('back').addEventListener('click', function () { go(cur - 1); });
-function paintSound() { var b = document.getElementById('sound'); b.setAttribute('aria-pressed', String(soundOn)); setIcon(b, soundOn ? 'soundOn' : 'soundOff'); b.setAttribute('aria-label', soundOn ? 'Sound on' : 'Sound off'); }
-document.getElementById('sound').addEventListener('click', function () { soundOn = !soundOn; store('slopie.sound', soundOn ? '1' : null); paintSound(); chime(); });
+/** Muted: a tiny slopie in headphones (it keeps the music to itself). */
+function paintSound() {
+  var b = document.getElementById('sound'); b.setAttribute('aria-pressed', String(soundOn)); b.setAttribute('aria-label', soundOn ? 'Mute music' : 'Play music');
+  if (soundOn) setIcon(b, 'soundOn'); else { b.textContent = ''; b.appendChild(miniFigure({ prop: 'headphones', eyes: 'happy', mouth: 'smile' })); }
+}
+document.getElementById('sound').addEventListener('click', function () { soundOn = !soundOn; store('slopie.muted', soundOn ? null : '1'); paintSound(); Music.sync(); });
 document.getElementById('share').addEventListener('click', function () { saveShare(false); });
 setIcon(document.getElementById('back'), 'replay');
 
