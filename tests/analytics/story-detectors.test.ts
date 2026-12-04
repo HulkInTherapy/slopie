@@ -73,6 +73,50 @@ describe('story features', () => {
   });
 });
 
+describe('how users address their agent', () => {
+  const inputs = (text: string) => featurize({text, typed: true}).ad?.map(i => ADDRESS[i]) ?? [];
+  const inspect = (prompts: string[]) => buildStory({table: table(prompts.map((text, i) => ({ts: T0 + i * 60_000, text}))),
+    timezone: 'UTC', alias: () => 'Project A', dictionary: null, tokens: 0, offline: true}).story;
+
+  it.each([
+    ['Hey, Codex! Can you check the build?', 'codex'], ['Friend, inspect the test.', 'friend'], ['Thanks Claude!', 'claude'],
+    ['Thank you my friend.', 'my friend'], ['ty Grok', 'grok'], ['Champ please check the report', 'champ'],
+    ['Mate pls check the report', 'mate'], ['OK Gemini, try again', 'gemini'], ['Okay Opus can you fix this?', 'opus'],
+    ['Come on king, keep trying', 'king'], ['Sonnet you found it', 'sonnet'], ['Check the synthetic widget, my guy.', 'my guy'],
+  ])('finds an address in %s', (text, term) => expect(inputs(text)).toEqual([term]));
+
+  it('omits arbitrary words, mentions, paths, code, quotes and pasted blocks', () => {
+    for (const text of [
+      'Hey Thistledown, check that. Thanks Thistledown!', 'Switch from Claude to Codex', 'Please update Opus, Sonnet, and Gemini',
+      'hey ./codex, update it', 'hey packages/grok, please', 'hey C:\\tools\\claude please', 'hey copilot.js', 'hey codex-test',
+      'hey codexé', 'hey cursor@example.com', 'the report said “hey bro”', 'the report said "line one\nhey bro\nline three"',
+      "the report said 'hey bro'", '> hey fam!', '`hey babe`', '[hey chat](https://example.com)', '    hey mate',
+      '```md\nhey sir\n```', '~~~\nhey king\n', '<blockquote>hey legend</blockquote>', 'Pasted text:\nhey chief', 'hey [Pasted text #1] bro',
+    ]) expect(inputs(text), text).toEqual([]);
+    expect(inputs('```\nconst s = "\n```\nHey Codex, try again.')).toEqual(['codex']);
+    expect(featurize({text: `hey boss ${'pasted log '.repeat(310)}`, typed: false}).ad).toBeUndefined();
+  });
+
+  it('uses a three-prompt threshold and returns the top three alternatives', () => {
+    const story = inspect(['hey buddy, hey buddy!', 'Buddy you can do this', 'Thanks buddy', 'hey Claude', 'Claude pls', 'hey Codex',
+      'hey king', 'hey legend', 'check the widget']);
+    expect(story.highlights.petName).toEqual({term: 'buddy', count: 3, kind: 'pet', share: 100 / 3,
+      others: [{term: 'claude', count: 2}, {term: 'codex', count: 1}, {term: 'king', count: 1}]});
+  });
+
+  it('falls back to an agent name, or returns null if there is none', () => {
+    expect(inspect(['hey buddy', 'thanks buddy', 'Codex, check the build']).highlights.petName).toMatchObject({term: 'codex', kind: 'name', count: 1});
+    expect(inspect(['hey buddy', 'thanks buddy', 'hey Thistledown']).highlights.petName).toBeNull();
+  });
+
+  it('masks insults before they reach highlights or detector cards', () => {
+    const story = inspect(['hey idiot', 'Idiot, check the build', 'come on idiot', 'hey dumbass', 'hey bozo']);
+    expect(story.highlights.petName).toEqual({term: 'i***t', kind: 'insult', count: 3, share: 60,
+      others: [{term: 'd*****s', count: 1}, {term: 'b**o', count: 1}]});
+    expect(JSON.stringify(story.cards.find(c => c.id === 'pet_names'))).not.toMatch(/idiot|dumbass|bozo/);
+  });
+});
+
 describe('detector guards', () => {
   it('never emits tone cards for a small history', () => {
     const specs = Array.from({length: 60}, (_, i) => ({ts: T0 + i * 3_600_000, text: i % 2 ? 'this damn thing' : 'thanks, please continue'}));

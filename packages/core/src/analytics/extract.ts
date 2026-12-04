@@ -26,6 +26,7 @@ import {readGrokBuild, grokBuildStat, type GrokSession} from '../sources/grok.js
 import {StreamHashes} from './copy-prune.js';
 
 /**
+ * 15: derive fixed-lexicon vocatives from human prompts, excluding pasted and quoted content.
  * 13: filter orchestration relays from user-role messages and Claude history entries.
  * 12: excerpts skip generated text (percent-encoded ids, `a:b:c` tool chains, prompts with markdown links).
  * 11: prose-first excerpts (paths, links and long tokens shortened instead of rejecting the prompt), excerpts for the first and
@@ -35,7 +36,7 @@ import {StreamHashes} from './copy-prune.js';
  * 8: deferred Codex compactions keep their request-time model/tier; unknown Codex identities stay unknown;
  *    per-prompt word lists replace per-file word counters; archive sources carry their native identity.
  */
-export const FACTS_VERSION = 14;
+export const FACTS_VERSION = 15;
 
 export type NativeHarness = Exclude<AuditHarness, 'opencode' | 'cursor' | 'gemini' | 'copilot' | 'antigravity' | 'grok-cli' | 't3code'>;
 

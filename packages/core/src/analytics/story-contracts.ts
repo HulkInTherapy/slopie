@@ -214,9 +214,11 @@ export interface StoryPeakTime {
   source: 'local' | 'jev';
 }
 
+export type PetNameKind = 'name' | 'pet' | 'insult';
+
 export interface StoryHighlights {
   catchphrase: {phrase: string; count: number; runnersUp: readonly {phrase: string; count: number}[]} | null;
-  petName: {term: string; count: number; others: readonly {term: string; count: number}[]} | null;
+  petName: {term: string; count: number; kind: PetNameKind; share: number; others: readonly {term: string; count: number}[]} | null;
   /** Private text (swears masked). */
   mostTypedLine: {text: string; count: number} | null;
   mostExpensivePrompt: {costUsd: number; quote: string | null; model: string | null; day: string; project: string | null; timesMedian: number; sharePct: number} | null;

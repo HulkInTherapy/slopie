@@ -67,6 +67,8 @@ export interface StoryTable {
   sessions: {conv: string; harness: StoryHarness; project: string | null; costUsd: number; subCostUsd: number; first: number; last: number; prompts: number}[];
   /** Headline counts over every human prompt in scope, dated or not (rows hold dated prompts only). */
   headline: {prompts: number; sessions: number; undated: number};
+  /** Top-level human prompts and their fixed-lexicon address counts in scope. */
+  addresses?: {prompts: number; counts: ReadonlyMap<number, number>};
 }
 
 interface Spend {at: number; cost: number; out: number; model: string | null}
@@ -127,18 +129,24 @@ export function buildStoryTable(input: StoryTableInput): StoryTable {
   const byConv = new Map<string, {row: StoryRow; fact: PromptFact | HistoryEntry}[]>();
   const rows: StoryRow[] = [];
   const allConvs = new Set<string>();
+  const addressCounts = new Map<number, number>();
+  let addressPrompts = 0;
   let undated = 0;
   for (const ref of refs) {
     const fact = ref.fact;
     allConvs.add(ref.prompt.conversationId);
     if (fact.at === null) undated++;
-    if (!fact.f || fact.at === null) continue;
     const s = ref.source;
     let f = fact.f, q = fact.q ?? null, excerpt = fact.excerpt, withheld = fact.exw === 1, isTyped = ref.history;
-    if (s && s.harness === 'claude' && !s.child) {
+    if (fact.at !== null && f && s && s.harness === 'claude' && !s.child) {
       const match = matchTyped(typed, s, fact.at);
       if (match) { f = match.f!; q = match.q ?? null; excerpt = match.excerpt; withheld ||= match.exw === 1; isTyped = true; }
     }
+    if (!s?.child && !s?.automated) {
+      addressPrompts++;
+      for (const index of f?.ad ?? []) addressCounts.set(index, (addressCounts.get(index) ?? 0) + 1);
+    }
+    if (!f || fact.at === null) continue;
     const harness: StoryHarness = ref.history ? 'claude_hist' : (s?.harness ?? 'claude');
     const local = clock(fact.at);
     const t = 'key' in fact ? fact.t : undefined;
@@ -227,7 +235,8 @@ export function buildStoryTable(input: StoryTableInput): StoryTable {
     addVocab(c.vocab);
     for (const [date, bag] of c.topics) if (dateAllowed(date)) addTopics(date.slice(0, 7), bag);
   }
-  return {rows, vocab, topics, sessions, headline: {prompts: refs.length, sessions: allConvs.size, undated}};
+  return {rows, vocab, topics, sessions, headline: {prompts: refs.length, sessions: allConvs.size, undated},
+    addresses: {prompts: addressPrompts, counts: addressCounts}};
 }
 
 function matchTyped(typed: Map<string, HistoryEntry[]>, s: SourceFacts, at: number): HistoryEntry | null {

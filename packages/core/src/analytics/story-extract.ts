@@ -67,6 +67,10 @@ const EXCERPT_EDGE = 4;
  * the user typed (no inline pastes).
  */
 export function deriveStory(prompts: PromptLike[], events: TurnEvent[], interrupts: number[], options: {typed: boolean; counters: boolean; timezone: string; from?: number; previous?: StoryTextFacts}): StoryTextFacts {
+  // The address detector can use undated prompts when the audit has no date bounds.
+  for (const p of prompts.slice(options.from ?? 0)) {
+    if (p.kind === 'human' && p.at === null) p.f = featurize({text: p.text, typed: options.typed});
+  }
   const human = prompts.filter(p => p.kind === 'human' && p.at !== null).sort((a, b) => a.at! - b.at!);
   // Subagents and automated runs can have many assistant events and no dated human turn.
   if (!human.length) return {vocab: null, topics: null};

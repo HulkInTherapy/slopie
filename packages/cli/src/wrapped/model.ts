@@ -6,7 +6,7 @@
  * `textContent` on the page; nothing here is HTML.
  */
 import type {AuditSnapshot} from '../../../core/src/analytics/contracts.js';
-import type {AuditStory, StoryCard} from '../../../core/src/analytics/story-contracts.js';
+import type {AuditStory, PetNameKind, StoryCard} from '../../../core/src/analytics/story-contracts.js';
 import {harnessName, modelName} from '../audit-ui/format.js';
 import {hx} from '../audit-ui/gfx/color.js';
 import {zonedYearStart} from './window.js';
@@ -104,6 +104,7 @@ export interface WrappedData {
   /** Always present when there are prompts (counted from every prompt, not from a detector that may not fire). */
   manners: {fbombs: number; thanks: number; ratio: number | null; nemesis: string | null; softSpot: string | null} | null;
   talk: {phrase: string | null; phraseCount: number; runnersUp: {phrase: string; count: number}[]; petName: string | null; petCount: number;
+    petKind: PetNameKind | null; petShare: number; petOthers: readonly {term: string; count: number}[];
     nudge: string | null; nudgeCount: number} | null;
   priciest: {usd: number; timesMedian: number; day: string; model: string | null; quote: string | null} | null;
   projects: {top: {name: string; prompts: number}[]; total: number; gotAway: {name: string; idleDays: number; prompts: number} | null} | null;
@@ -298,6 +299,7 @@ export function wrappedModel(snapshot: AuditSnapshot, o: WrappedOptions = {}): W
     phrase: phrases[0]?.phrase ?? null, phraseCount: phrases[0]?.count ?? 0,
     runnersUp: phrases.slice(1, 3),
     petName: h?.petName?.term ?? null, petCount: h?.petName?.count ?? 0,
+    petKind: h?.petName?.kind ?? null, petShare: h?.petName?.share ?? 0, petOthers: h?.petName?.others ?? [],
     nudge: strOf(cont, 'word'), nudgeCount: numOf(cont, 'count') ?? 0,
   } : null;
 
