@@ -179,15 +179,45 @@ describe('the Wrapped page', () => {
     for (const c of d.chips) { expect(c.v).toMatch(/^[\d$.,%]+$/); expect(c.l).toMatch(/^[a-z -]+$/); expect(c.l.length).toBeLessThanOrEqual(20); }
   });
 
-  it('posting: the PNG promise goes into the ClipboardItem inside the click, a refused clipboard downloads instead', () => {
-    const post = fnSource('postTo');
-    expect(post).toContain("new ClipboardItem({ 'image/png': png })");
-    expect(post.indexOf('navigator.clipboard.write')).toBeLessThan(post.indexOf('magic('));
-    expect(post).toContain("saveBlob(b, fileName('story'))");
-    expect(post).toContain('encodeURIComponent(post())');
-    expect(fnSource('magic')).toContain("isMac ? '⌘' : 'Ctrl'");
+  it.each([true, false])('opens an intent during the click and handles refused clipboard writes (PNG=%s)', async hasBlob => {
+    const png = hasBlob ? new Blob(['synthetic PNG']) : null;
+    const opened: string[] = [], signals: string[] = [];
+    const visible = 'my post includes a +, an & and a ×';
+    let active = true;
+    let fallback: () => void;
+    const done = new Promise<void>(resolve => { fallback = resolve; });
+    class Item { constructor(readonly data: Record<string, Promise<Blob>>) {} }
+    const navigator = {clipboard: {write: ([item]: Item[]) => {
+      expect(active).toBe(true);
+      expect(item?.data['image/png']).toBeInstanceOf(Promise);
+      return Promise.reject(new Error('clipboard denied'));
+    }}};
+    const postTo = runInNewContext(fnSource('postTo') + '\npostTo', {
+      INTENT: {linkedin: INTENTS[1]}, post: () => visible, storyBlob: () => Promise.resolve(png),
+      navigator, window: {ClipboardItem: Item}, ClipboardItem: Item,
+      magic: () => ({copied: () => signals.push('copied'), saved: () => { signals.push('saved'); fallback(); }, failed: () => { signals.push('failed'); fallback(); }}),
+      openTab: (url: string) => { expect(active).toBe(true); opened.push(url); },
+      fileName: () => 'story.png', saveBlob: (blob: Blob) => { expect(blob).toBe(png); signals.push('download'); },
+    }) as (platform: string) => void;
+    postTo('linkedin');
+    active = false;
+    expect([...new URL(opened[0]!).searchParams]).toEqual([['shareActive', 'true'], ['text', visible]]);
+    await done;
+    expect(signals).toEqual(hasBlob ? ['download', 'saved'] : ['failed']);
     expect(fnSource('openShare')).toContain('if (canShareFiles)');
   });
+
+  it('reports copy failure when clipboard access throws and the fallback returns false', () => {
+    const notices: string[] = [];
+    const node = {style: {}, select() {}, remove() {}};
+    const copyPost = runInNewContext(fnSource('copyPost') + '\ncopyPost', {
+      post: () => 'visible text', navigator: {get clipboard() { throw new Error('unavailable'); }}, el: () => node,
+      document: {execCommand: () => false, body: {appendChild() {}}}, toast: (notice: string) => notices.push(notice),
+    }) as () => void;
+    copyPost();
+    expect(notices).toEqual(['copy failed']);
+  });
+
   it('performance: nothing re-renders a large layer every frame (no backdrop-filter, blend modes or paint-bound animations)', () => {
     const css = PAGE_CSS;
     expect(css).not.toMatch(/backdrop-filter/);

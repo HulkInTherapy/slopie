@@ -1,8 +1,8 @@
 // share: the two share images (story 1080×1920, wide 1600×900) and the share page. Counts and fixed labels
 // plus the name chosen for the card.
-function sharePal() {
+function sharePal(dark) {
   // contrast: ink and labels are >= 4.5:1 on both the paper and the panel (checked in tests/wrapped/page.test.ts)
-  return isDark() ? { paper: '#070a1f', paper2: '#101a5c', ink: '#eef0ff', label: '#b8bde8', line: 'rgba(238,240,255,.18)', acc: '#b9a8ff', onAcc: '#070a1f', glow: '#ff9ec7',
+  return (dark === undefined ? isDark() : dark) ? { paper: '#070a1f', paper2: '#101a5c', ink: '#eef0ff', label: '#b8bde8', line: 'rgba(238,240,255,.18)', acc: '#b9a8ff', onAcc: '#070a1f', glow: '#ff9ec7',
     milk: 'rgba(170,180,255,.10)', chip: 'rgba(170,180,255,.10)', chipRim: 'rgba(238,240,255,.22)', chipSolid: '#1a2160', sheen: 'rgba(238,240,255,.10)', panelSolid: '#2a3170', cellOn: '#cdbfff', cellOff: 'rgba(238,240,255,.12)',
     blobs: [['#b9a8ff', .08, .1, .45, .26], ['#ff9ec7', .95, .9, .4, .16], ['#4c5bf0', .6, .2, .5, .22]], grain: .12, blend: 'screen', dark: true,
     wash: [['#b9a8ff', .10, .12, .1], ['#ff9ec7', .06, .9, .05], ['#4c5bf0', .22, .5, 1.05]] }
@@ -12,9 +12,10 @@ function sharePal() {
     wash: [['#cdbdf6', .34, .1, .06], ['#bfd8ff', .36, .92, .1], ['#ffd2b0', .3, .08, .98], ['#f6b8c4', .22, .95, .9]] };
 }
 var shareImgs = {};
-function shareKeys() { return ['emblem-' + pr.id.replace(/_/g, '-'), isDark() ? 'hero-2026-dark' : 'hero-2026-light', 'mascot-hero']; }
-function shareAssets(cb) {
-  var keys = shareKeys(), left = keys.length;
+function shareKeys(dark) { return ['emblem-' + pr.id.replace(/_/g, '-'), (dark === undefined ? isDark() : dark) ? 'hero-2026-dark' : 'hero-2026-light', 'mascot-hero']; }
+function shareAssets(cb, keys) {
+  keys = keys || shareKeys();
+  var left = keys.length;
   keys.forEach(function (k) { loadImg(k, function (img) { shareImgs[k] = img; if (--left === 0) cb(keys); }); });
 }
 
@@ -24,8 +25,8 @@ function shareAssets(cb) {
  * lands in empty paper, never on text or the calendar. The numbers and calendar sit on one calm frosted
  * panel in the theme's own colours.
  */
-function renderShare(wide, scaleTo, keys) {
-  var W = wide ? 1600 : 1080, H = wide ? 900 : 1920, k = scaleTo ? scaleTo / W : 1, cv = document.createElement('canvas'), t = sharePal();
+function renderShare(wide, scaleTo, keys, options) {
+  var W = wide ? 1600 : 1080, H = wide ? 900 : 1920, k = scaleTo ? scaleTo / W : 1, cv = document.createElement('canvas'), t = sharePal(options && options.dark);
   cv.width = Math.round(W * k); cv.height = Math.round(H * k);
   var g = cv.getContext('2d'); g.scale(k, k);
   keys = keys || [];
@@ -37,7 +38,8 @@ function renderShare(wide, scaleTo, keys) {
   g.fillRect(0, 0, W, H);
   t.wash.forEach(function (w) { var rr = Math.max(W, H) * .55, wg = g.createRadialGradient(W * w[2], H * w[3], 0, W * w[2], H * w[3], rr); wg.addColorStop(0, rgba(w[0], w[1])); wg.addColorStop(1, rgba(w[0], 0)); g.fillStyle = wg; g.fillRect(0, 0, W, H); });
 
-  var who = shareName ? shareName.toUpperCase() + '’S' : 'YOUR', label = who + ' ' + (D.year !== null ? D.year : 'WRAPPED');
+  var name = options ? options.name : shareName;
+  var who = name ? name.toUpperCase() + '’S' : 'YOUR', label = who + ' ' + (D.year !== null ? D.year : 'WRAPPED');
   function sp(px) { if ('letterSpacing' in g) g.letterSpacing = px + 'px'; }
   function mono(sz, col, align) { g.font = '400 ' + sz + 'px "Departure Mono", ui-monospace, monospace'; g.fillStyle = col; g.textAlign = align || 'left'; sp(sz * .08); }
   function display(sz, col, align) { g.font = '440 ' + sz + 'px "Bricolage Grotesque", ui-sans-serif, sans-serif'; g.fillStyle = col; g.textAlign = align || 'left'; sp(-sz * .02); }
@@ -244,14 +246,14 @@ function renderShare(wide, scaleTo, keys) {
 
 var shareName = store('slopie.shareName');
 if (shareName === null) shareName = D.name;
-var shareView = document.getElementById('share-view'), previewCv = null, previewPending = false;
+var shareView = document.getElementById('share-view'), previewCv = null, previewPending = false, previewRequest = 0;
 function drawPreview() {
   if (!previewCv) return;
   previewPending = document.hidden;
   if (previewPending) return;
-  var target = previewCv;
+  var target = previewCv, request = ++previewRequest;
   shareAssets(function (keys) {
-    if (previewCv !== target) return;
+    if (previewCv !== target || request !== previewRequest) return;
     if (document.hidden) { previewPending = true; return; }
     var src = renderShare(false, 720, keys); previewCv.width = src.width; previewCv.height = src.height;
     previewCv.getContext('2d').drawImage(src, 0, 0);
@@ -270,8 +272,21 @@ function storyBlob() {
   var key = pngKey();
   if (storyPng && storyPng.key === key) return storyPng.p;
   var rec = { key: key, blob: null };
-  rec.p = new Promise(function (res) { fontsReady(function () { shareAssets(function (keys) { renderShare(false, null, keys).toBlob(function (b) { rec.blob = b; res(b); }, 'image/png'); }); }); });
+  var options = { dark: isDark(), name: shareName };
   storyPng = rec;
+  rec.p = new Promise(function (resolve) {
+    fontsReady(function () {
+      shareAssets(function (keys) {
+        try {
+          renderShare(false, null, keys, options).toBlob(function (blob) {
+            rec.blob = blob;
+            if (!blob && storyPng === rec) storyPng = null;
+            resolve(blob);
+          }, 'image/png');
+        } catch (e) { if (storyPng === rec) storyPng = null; resolve(null); }
+      }, shareKeys(options.dark));
+    });
+  });
   return rec.p;
 }
 /** A PNG Blob from a canvas, synchronously (keeps the click's user activation for navigator.share). */
@@ -283,21 +298,23 @@ function blobNow(canvas) {
 function fileName(what) { return 'slopie-' + D.label.replace(/\s+/g, '-') + '-' + what + '.png'; }
 var isMac = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '');
 function openTab(url) { var a = el('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; document.body.appendChild(a); a.click(); a.remove(); }
-/**
- * Post on X or LinkedIn. Inside the click: the PNG promise goes straight into a ClipboardItem (Safari keeps the
- * gesture that way), then the composer opens with the text filled in, and the overlay shows where the card is.
- * If the clipboard refuses, the PNG downloads instead.
- */
+/** Start both the clipboard write and composer navigation while the click is active. */
 function postTo(where) {
   var url = INTENT[where] + encodeURIComponent(post()), png = storyBlob(), write;
-  try { write = navigator.clipboard && navigator.clipboard.write && window.ClipboardItem ? navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]) : Promise.reject(new Error('no clipboard')); }
-  catch (e) { write = Promise.reject(e); }
-  var m = magic(where, url), opened = false;
-  function go_() { if (!opened) { opened = true; openTab(url); } }
-  var late = setTimeout(go_, 1400); // a slow clipboard never holds the composer back for long
-  write.then(function () { clearTimeout(late); m.copied(); go_(); }, function () {
-    clearTimeout(late);
-    png.then(function (b) { if (b) saveBlob(b, fileName('story')); m.saved(); go_(); });
+  try {
+    if (navigator.clipboard && navigator.clipboard.write && window.ClipboardItem) {
+      var image = png.then(function (blob) { if (!blob) throw new Error('no PNG'); return blob; });
+      image.catch(function () {}); // ClipboardItem construction can itself fail.
+      write = navigator.clipboard.write([new ClipboardItem({ 'image/png': image })]);
+    } else write = Promise.reject(new Error('no clipboard'));
+  } catch (e) { write = Promise.reject(e); }
+  var m = magic(where, url);
+  openTab(url);
+  write.then(m.copied, function () {
+    png.then(function (b) {
+      if (!b) { m.failed(); return; }
+      try { saveBlob(b, fileName('story')); m.saved(); } catch (e) { m.failed(); }
+    }, m.failed);
   });
 }
 var canShareFiles = (function () {
@@ -323,7 +340,7 @@ function magic(where, url) {
   var mod = isMac ? '⌘' : 'Ctrl';
   add(keys, document.createTextNode('press '), el('kbd', '', mod), el('kbd', '', 'V'), document.createTextNode(' in the post box'));
   var again = el('button', 'pill'), done = el('button', 'pill ghost');
-  again.appendChild(icon('send')); again.appendChild(el('span', '', 'open ' + NAMES[where] + ' again'));
+  again.appendChild(icon('send')); again.appendChild(el('span', '', 'open ' + NAMES[where]));
   done.appendChild(el('span', '', 'done'));
   again.addEventListener('click', function (e) { e.stopPropagation(); openTab(url); });
   done.addEventListener('click', function (e) { e.stopPropagation(); closeMagic(); });
@@ -342,7 +359,7 @@ function magic(where, url) {
   function settle(text, ok) {
     if (magicEl !== o) return;
     title.textContent = text; o.classList.toggle('ok', ok); o.classList.toggle('saved', !ok);
-    if (!ok) keys.textContent = 'drag it into the post';
+    if (!ok) keys.textContent = text === 'could not save your card' ? 'try saving the story image again' : 'drag it into the post';
     shown(keys); anim(keys, [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { feel: 'settle', delay: reduced ? 0 : 700 });
     anim(chip, [{ transform: 'scale(1)' }, { transform: 'scale(1.12)' }, { transform: 'scale(1)' }], { dur: 420, delay: reduced ? 0 : 900, easing: 'ease-out', fill: 'none' });
     if (!reduced) for (var i = 0; i < 8; i++) {
@@ -353,7 +370,8 @@ function magic(where, url) {
   }
   return {
     copied: function () { settle('your card is on your clipboard', true); },
-    saved: function () { settle('card saved to downloads', false); }
+    saved: function () { settle('card download started', false); },
+    failed: function () { settle('could not save your card', false); }
   };
 }
 function closeMagic() { if (!magicEl) return; var o = magicEl; magicEl = null; var a = anim(o, [{ opacity: 1 }, { opacity: 0 }], { dur: 180, easing: 'ease-in' }); if (a) a.onfinish = function () { o.remove(); }; else o.remove(); }
@@ -385,6 +403,7 @@ function openShare(T) {
     drawPreview();
     clearTimeout(warm); warm = setTimeout(storyBlob, 600);
   });
+  T.onDispose(function () { clearTimeout(warm); });
   nameInput.addEventListener('keydown', function (e) { e.stopPropagation(); });
   nameLabel.appendChild(nameInput);
   add(shareView, frame, add(el('div', 'share-controls'), posts, btns, nameLabel));
@@ -415,9 +434,12 @@ function copyPost() {
   var text = post();
   function fallback() {
     var ta = el('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select();
-    try { document.execCommand('copy'); toast('post copied'); } catch (e) { toast('copy failed'); } ta.remove();
+    try { toast(document.execCommand('copy') ? 'post copied' : 'copy failed'); } catch (e) { toast('copy failed'); } ta.remove();
   }
-  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { toast('post copied'); }, fallback); else fallback();
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(function () { toast('post copied'); }, fallback); return; }
+  } catch (e) { /* use the legacy clipboard path */ }
+  fallback();
 }
 function saveBlob(blob, name) {
   var a = el('a'); a.href = URL.createObjectURL(blob); a.download = name;

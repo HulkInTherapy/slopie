@@ -24,6 +24,7 @@ function stopProgress() {
 }
 function visibilityChanged() {
   Loop.refresh();
+  document.body.classList.toggle('still', document.hidden);
   card.classList.toggle('still', !cardVisible()); // the companion's CSS breathing rests with everything else
   syncProgress();
   if (!document.hidden && previewPending) drawPreview();
@@ -40,12 +41,19 @@ function tick(now, dt) {
   if (elapsed >= dur) go(cur + 1);
 }
 function chime(f) {
-  if (!soundOn || (!f && Music.on())) return; // once the music plays, it is the sound
+  if (!soundOn || document.hidden || (!f && Music.on())) return;
+  if (!ac && (cur === 0 || window.navigator?.userActivation?.isActive === false)) return; // once the music plays, it is the sound
   try {
     ac = ac || new (window.AudioContext || window.webkitAudioContext)();
     var o = ac.createOscillator(), g = ac.createGain(); o.type = 'sine'; o.frequency.value = f || 520 + (cur % 5) * 70;
     g.gain.setValueAtTime(.0001, ac.currentTime); g.gain.exponentialRampToValueAtTime(.05, ac.currentTime + .02); g.gain.exponentialRampToValueAtTime(.0001, ac.currentTime + .3);
-    o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + .32);
+    if (ac.state !== 'running') {
+      if (ac.state === 'suspended' && window.navigator?.userActivation?.isActive) ac.resume().catch(function () {});
+      else { o.disconnect(); g.disconnect(); return; }
+    }
+    o.connect(g); g.connect(ac.destination);
+    o.onended = function () { o.disconnect(); g.disconnect(); };
+    o.start(); o.stop(ac.currentTime + .32);
   } catch (e) { /* no audio */ }
 }
 function go(n) {

@@ -1,7 +1,5 @@
-// buddy: slopie, alive. The rig's parts live once in a <template> (its gradients once in the page's defs);
-// every figure is a clone. One companion hops from slide to slide: it breathes and bobs on the compositor
-// (CSS keyframes on its wrapper), blinks, follows the pointer with its eyes, dozes off when nothing happens,
-// and reacts when poked. Expressions swap whole groups (display); the art is never redrawn.
+// One companion moves between slides. Each figure clones the same SVG template and swaps expression groups.
+// CSS animates the wrapper while the runtime handles blinking, pointer tracking and pokes.
 var PROPS = { 'party-hat': ['prop-party-hat'], crown: ['prop-crown'], nightcap: ['prop-nightcap-cap', 'prop-nightcap-moon'], mug: ['prop-coffee-mug'],
   receipt: ['prop-long-receipt'], quill: ['prop-quill'], headphones: ['prop-headphones'], 'hard-hat': ['prop-hard-hat'], manager: ['prop-manager-clipboard', 'prop-manager-whistle'],
   monocle: ['prop-monocle'], trophy: ['prop-trophy'], selfie: ['prop-selfie'], winter: ['prop-winter-hat', 'prop-winter-scarf'], laptop: ['prop-laptop'], balloon: ['prop-heart-balloon'] };
@@ -33,7 +31,7 @@ var Buddy = (function () {
   var btn = el('button', 'buddy'), sh = el('i', 'b-sh'), fig = el('span', 'b-fig'), act = el('span', 'b-act'), F = Figure();
   btn.type = 'button'; btn.setAttribute('aria-label', 'slopie. poke it');
   add(act, F.svg); add(fig, act); add(btn, sh, fig);
-  var base = POSE0, over = null, overT = 0, asleep = false, lastIn = performance.now(), blinkT = 0, last = '', taps = 0, tapT = 0, home = null;
+  var base = POSE0, over = null, overT = 0, asleep = false, lastIn = performance.now(), blinkT = 0, last = '', taps = 0, tapT = 0, home = null, hopT = 0, hop = null;
   var eyes = F.part('eyes-layer'), ex = 0, ey = 0, tx = 0, ty = 0, follow = null;
   function paint() { var p = over || base; F.set(asleep && !over ? { eyes: 'sleepy', brows: p.brows, mouth: 'none', fx: ['zzz'].concat(p.fx || []), prop: p.prop } : p); }
   function play(frames, o) { return anim(act, frames, o); }
@@ -43,13 +41,14 @@ var Buddy = (function () {
   function shut(ms, then) { F.set(Object.assign({}, base, { eyes: 'blink' })); setTimeout(function () { paint(); if (then) then(); }, ms); }
   function blink() {
     clearTimeout(blinkT);
-    if (reduced) return;
+    if (reduced || document.hidden || btn.hidden || !home) return;
     blinkT = setTimeout(function () {
       if (!document.hidden && !over && !asleep && base.eyes === 'open') shut(110, Math.random() < .22 ? function () { setTimeout(function () { if (!over && !asleep) shut(100); }, 160); } : null);
       if (!asleep && performance.now() - lastIn > 20000 && btn.isConnected) sleep(true);
       blink();
     }, 3000 + Math.random() * 2000);
   }
+  document.addEventListener('visibilitychange', blink);
   function sleep(on) {
     if (asleep === on) return;
     asleep = on; btn.classList.toggle('zz', on); paint();
@@ -116,9 +115,10 @@ var Buddy = (function () {
   /* ── per slide: spec {pose, at(hostRect, host) → {x, y, s}, delay, enter}, or null to leave ── */
   function show(spec, parent) {
     clearTimeout(overT); over = null;
+    clearTimeout(hopT); if (hop) { hop.cancel(); hop = null; }
     var was = btn.isConnected && !btn.hidden && home;
     function land() {
-      if (!spec) { btn.hidden = true; home = null; return; }
+      if (!spec) { btn.hidden = true; home = null; blink(); return; }
       btn.hidden = false;
       if (parent && btn.parentNode !== parent) parent.appendChild(btn);
       home = spec; place(); lastIn = performance.now(); // a new slide counts as something happening
@@ -127,11 +127,11 @@ var Buddy = (function () {
       // the hop in: up from small, a stretch, a squash on landing
       play([{ opacity: 0, transform: 'translateY(34%) scale(.35)' }, { opacity: 1, transform: 'translateY(-14%) scale(.9,1.12)', offset: .42 }, { transform: 'scale(1.12,.86)', offset: .7 }, { transform: 'none' }], { dur: 540, easing: 'cubic-bezier(.3,.7,.3,1)', fill: 'backwards', delay: spec.delay || 0 });
       anim(sh, [{ opacity: 0, transform: 'scaleX(.4)' }, { opacity: 1, transform: 'none' }], { dur: 460, delay: spec.delay || 0, fill: 'backwards' });
+      blink();
     }
     // the hop out: a squash, then up and gone
-    if (was && !reduced) { var a = play([{ transform: 'none' }, { transform: 'scale(1.14,.8)', offset: .4 }, { opacity: 0, transform: 'translateY(-26%) scale(.45)' }], { dur: 190, easing: 'ease-in', fill: 'forwards' }); setTimeout(function () { if (a) a.cancel(); land(); }, 190); }
+    if (was && !reduced) { hop = play([{ transform: 'none' }, { transform: 'scale(1.14,.8)', offset: .4 }, { opacity: 0, transform: 'translateY(-26%) scale(.45)' }], { dur: 190, easing: 'ease-in', fill: 'forwards' }); hopT = setTimeout(function () { if (hop) { hop.cancel(); hop = null; } land(); }, 190); }
     else land();
-    blink();
   }
   function place() {
     if (!home || btn.hidden) return;

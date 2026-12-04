@@ -283,12 +283,18 @@ if (D.managing) slide('team', { scene: 'scene-snowfield', cls: 'mirror', dur: 94
  */
 function galaxy(T, V, M, counter, done) {
   var S0 = V.box.clientWidth, c0 = S0 / 2, k = dpr(), dark = isDark() || card.getAttribute('data-mood') === 'night';
-  var months = M.months.filter(function (m) { return m.n > 0; }).slice(-12);
+  var months = M.months.filter(function (m) { return m.n > 0; });
   if (!months.length) months = [{ month: '', n: M.total }];
   var sum = months.reduce(function (a, b) { return a + b.n; }, 0) || 1, CAP = 1000, per = Math.max(1, Math.ceil(sum / CAP));
   var peakN = Math.max.apply(null, months.map(function (x) { return x.n; })), peakI = -1;
   var rMin = 58, rMax = c0 - 30, dots = [], GOLD = 2.399963229728653, r = rng(773);
-  var counts = months.map(function (m) { return Math.max(1, Math.round(m.n / per)); }), N = counts.reduce(function (a, b) { return a + b; }, 0);
+  var N = Math.min(sum, CAP), cumulative = 0, previous = 0;
+  var counts = months.map(function (m) {
+    cumulative += m.n;
+    var next = Math.round(cumulative * N / sum), count = next - previous;
+    previous = next;
+    return count;
+  });
   var stops = dark ? ['#bfd8ff', '#a6aeff', '#c9a8ff', '#ff9ec7'] : ['#7fa6ff', '#5b67f0', '#9a82ee', '#ee8fb0'];
   function tint(f) { var x = f * (stops.length - 1), i = Math.min(stops.length - 2, Math.floor(x)), u = x - i, a = parseInt(stops[i].slice(1), 16), b = parseInt(stops[i + 1].slice(1), 16);
     return [(a >> 16) + ((b >> 16) - (a >> 16)) * u, ((a >> 8) & 255) + (((b >> 8) & 255) - ((a >> 8) & 255)) * u, (a & 255) + ((b & 255) - (a & 255)) * u].map(Math.round); }
@@ -299,7 +305,7 @@ function galaxy(T, V, M, counter, done) {
     var g = sp.getContext('2d'), h = px / 2, gr = g.createRadialGradient(h, h, 0, h, h, h);
     gr.addColorStop(0, 'rgba(' + c + ',1)'); gr.addColorStop(.2, 'rgba(' + c + ',.95)'); gr.addColorStop(.38, 'rgba(' + c + ',.32)'); gr.addColorStop(1, 'rgba(' + c + ',0)');
     g.fillStyle = gr; g.fillRect(0, 0, px, px);
-    if (m.n === peakN && peakI < 0) peakI = i;
+    if (counts[i] && m.n === peakN && peakI < 0) peakI = i;
     return sp;
   });
   var idx = 0, bands = [];
@@ -330,9 +336,15 @@ function galaxy(T, V, M, counter, done) {
     drawHalo();
     if (!reduced) {
       // the whole field turns, very slowly, on the compositor
-      V.spin.animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }], { duration: 300000, iterations: Infinity });
       shown(V.tw);
-      V.tw.animate([{ opacity: .15 }, { opacity: .85 }], { duration: 2600, iterations: Infinity, direction: 'alternate', easing: 'ease-in-out' });
+      if (V.spin.animate) {
+        var spin = V.spin.animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }], { duration: 300000, iterations: Infinity });
+        var twinkle = V.tw.animate([{ opacity: .15 }, { opacity: .85 }], { duration: 2600, iterations: Infinity, direction: 'alternate', easing: 'ease-in-out' });
+        T.on(document, 'visibilitychange', function () {
+          if (document.hidden) { spin.pause(); twinkle.pause(); } else { spin.play(); twinkle.play(); }
+        });
+        T.onDispose(function () { spin.cancel(); twinkle.cancel(); });
+      }
     }
     if (per > 1) { shown(V.plus); anim(V.plus, [{ opacity: 0 }, { opacity: 1 }], { dur: 400 }); }
     if (done) done();
