@@ -107,7 +107,9 @@ canvas { display: block; }
 .squig path { fill: none; stroke: var(--accent); stroke-width: 2.2; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 0; }
 .num { font: 560 min(clamp(88px, 15vw, 200px), calc(84cqw / (var(--len) * .62))) / .9 var(--dots); font-variation-settings: "wght" 560, "ROND" 100; letter-spacing: -.01em; color: var(--ink); white-space: nowrap; }
 .num.sm { font-size: clamp(30px, 10cqw, 48px); }
-.num.inline { display: inline; font-size: 1.15em; color: var(--accent); font-variant-numeric: tabular-nums; }
+.num.inline { display: inline; font-variant-numeric: tabular-nums; }
+.hl .dn, .num.inline { font-size: 1.17em; font-weight: 600; font-variation-settings: "ROND" 100; color: light-dark(#3f4bc9, var(--accent)); -webkit-text-stroke: .015em currentColor; }
+#card[data-mood="night"] .hl .dn { color: var(--accent); }
 .caret { display: inline-block; width: 2px; height: 1.05em; margin-left: 2px; vertical-align: -.15em; background: var(--accent); animation: caret 1s steps(1) infinite; }
 @keyframes caret { 50% { opacity: 0; } }
 
@@ -120,7 +122,7 @@ canvas { display: block; }
 .note.paper { background: linear-gradient(180deg, #fffdf8, #fbf7ef); }
 .note.night { background: linear-gradient(180deg, rgba(255,255,255,.95), rgba(236,234,255,.92)); }
 :root[data-theme="dark"] .note:not(.night) { background: rgba(255,255,255,.94); }
-.note q { display: block; font: 400 17px/1.45 var(--sans); quotes: "\201c" "\201d"; min-height: 1.45em; transition: filter .35s, opacity .35s; overflow-wrap: anywhere; }
+.note q { display: block; font: 400 17px/1.45 var(--sans); text-transform: none; quotes: "\201c" "\201d"; min-height: 1.45em; transition: filter .35s, opacity .35s; overflow-wrap: anywhere; }
 .note q.hid { filter: blur(7px); opacity: .55; user-select: none; }
 .note .meta { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; font: 400 11px/1 var(--pixel); letter-spacing: .08em; text-transform: uppercase; color: #6e7387; }
 .note .eye { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; color: #6e7387; }
@@ -253,11 +255,10 @@ canvas { display: block; }
 .s-manners { padding-top: 92px; }
 .arena { position: relative; width: 100%; flex: 1; min-height: 220px; }
 .bubble { position: absolute; width: 38px; height: 26px; border-radius: 12px 12px 12px 4px; display: grid; place-items: center; box-shadow: 0 6px 14px -8px rgba(26,29,43,.4); will-change: transform; }
-.bubble.swear { background: #1a1d2b; }
+.bubble.swear { background: color-mix(in srgb, var(--glass) 78%, var(--accent-soft)); box-shadow: inset 0 0 0 1px var(--glass-line), var(--glass-shadow); backdrop-filter: blur(5px); }
 .bubble.heart { background: #ffe6ee; border-radius: 12px 12px 4px 12px; }
-.bubble .censor { font: 400 10px/1 var(--pixel); color: #ffd2b0; letter-spacing: .02em; }
+.bubble .censor { font: 400 10px/1 var(--pixel); color: var(--muted); letter-spacing: .02em; }
 .bubble svg { width: 16px; height: 16px; fill: #e96f93; }
-:root[data-theme="dark"] .bubble.swear { background: #eef0ff; } :root[data-theme="dark"] .bubble.swear .censor { color: #4c5bf0; }
 .stack-lab { position: absolute; bottom: 0; display: flex; flex-direction: column; gap: 4px; }
 .stack-lab.l { left: 4%; } .stack-lab.r { right: 4%; align-items: flex-end; }
 .m-manners { position: absolute !important; left: 50%; bottom: 0; margin-left: -48px; }
@@ -356,12 +357,23 @@ canvas { display: block; }
 /* ── 15 share ─────────────────────────────────────────────── */
 #share-view, #share-top { display: none; }
 body.sharing #card { opacity: 0; transform: scale(.94); pointer-events: none; }
-body.sharing #share-view { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; padding: 64px 16px 48px; }
+body.sharing #share-view {
+  --share-gap: 24px; --share-bottom: 36px; --share-button: 36px; --share-button-gap: 4px;
+  --share-rows: 1; --share-columns: 4;
+  --share-actions: calc(var(--share-rows) * var(--share-button) + (var(--share-rows) - 1) * var(--share-button-gap));
+  --share-inset: calc(var(--share-gap) + var(--share-actions) + var(--share-bottom));
+  --share-width: min(calc(100vw - 32px), calc((100dvh - 2 * var(--share-inset)) * 9 / 16));
+  position: fixed; inset: 0; z-index: 10; display: grid; grid-template-rows: 1fr auto 1fr; justify-items: center;
+}
 body.sharing #share-top { display: flex; position: fixed; z-index: 11; top: 16px; left: 16px; right: 16px; }
-.share-frame { display: grid; place-items: center; }
-.share-card { height: min(calc(100dvh - 64px - 48px - 24px - 46px), calc((100vw - 32px) * 16 / 9)); width: auto; aspect-ratio: 9 / 16; border-radius: 22px; box-shadow: var(--shadow); background: var(--paper); }
-.share-btns { display: flex; flex-wrap: nowrap; gap: 8px; justify-content: center; }
-@media (max-width: 420px) { .share-btns .pill { padding: 11px 13px; font-size: 13.5px; gap: 6px; } .share-btns .pill svg { width: 15px; height: 15px; } }
+.share-frame { grid-row: 2; width: var(--share-width); }
+.share-card { width: 100%; aspect-ratio: 9 / 16; border-radius: 22px; box-shadow: var(--shadow); background: var(--paper); }
+.share-btns { grid-row: 3; align-self: start; width: var(--share-width); margin-top: var(--share-gap); display: grid; grid-template-columns: repeat(var(--share-columns), auto); grid-auto-rows: var(--share-button); gap: var(--share-button-gap); }
+.share-btns .pill { min-width: 0; padding: 0 3px; font-size: 12px; gap: 3px; }
+.share-btns .pill svg { width: 13px; height: 13px; flex-shrink: 0; }
+@media (max-width: 420px), (max-height: 690px) {
+  body.sharing #share-view { --share-rows: 2; --share-columns: 2; }
+}
 
 #toast { position: fixed; z-index: 70; left: 50%; bottom: 28px; transform: translate(-50%, 20px); opacity: 0; padding: 10px 16px; border-radius: 12px; background: var(--ink); color: var(--paper); font: 400 12px/1 var(--pixel); letter-spacing: .06em; transition: opacity .3s, transform .3s; pointer-events: none; }
 #toast.on { opacity: 1; transform: translate(-50%, 0); }

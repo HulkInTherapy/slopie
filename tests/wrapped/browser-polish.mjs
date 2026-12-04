@@ -1,0 +1,122 @@
+// Run with PLAYWRIGHT_MODULE and CHROME_EXECUTABLE pointed at a local Playwright/Chrome install.
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath, pathToFileURL} from 'node:url';
+import {test} from 'node:test';
+
+const require = createRequire(import.meta.url);
+const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright-core');
+
+function luminance(color) {
+  const channels = color.startsWith('#')
+    ? color.slice(1).match(/../g).map(n => parseInt(n, 16))
+    : color.match(/[\d.]+/g).slice(0, 3).map(Number);
+  const [r, g, b] = channels.map(n => n / 255).map(n => n <= .04045 ? n / 12.92 : ((n + .055) / 1.055) ** 2.4);
+  return .2126 * r + .7152 * g + .0722 * b;
+}
+
+async function show(page, id) {
+  const card = page.locator('#card');
+  for (let i = 0; i < 16; i++) {
+    const current = await card.getAttribute('data-slide');
+    if (current === id) break;
+    if (current === 'share') {
+      await page.getByRole('button', {name: 'replay'}).click();
+      await page.mouse.move(0, 0);
+    } else await page.keyboard.press('ArrowRight');
+  }
+  await page.locator(`.s-${id}.on:not(.out)`).waitFor({state: 'attached'});
+}
+
+test('Wrapped polish on the synthetic demo', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'wrapped-browser-test-'));
+  t.after(() => rmSync(dir, {recursive: true, force: true}));
+  const demo = join(dir, 'demo.html');
+  execFileSync(process.execPath, [fileURLToPath(new URL('../../scripts/make-wrapped-demo.mjs', import.meta.url)), demo]);
+  const excerpt = 'Can you check the Synthetic API?';
+  const html = readFileSync(demo, 'utf8').replace(/("(?:first|last)":\{"text":)"[^"]+"/g, `$1${JSON.stringify(excerpt)}`);
+  writeFileSync(demo, html);
+  const browser = await chromium.launch({executablePath: process.env.CHROME_EXECUTABLE});
+  t.after(() => browser.close());
+  const page = await browser.newPage({reducedMotion: 'reduce'});
+
+  await t.test('first and last quotes use Geist and keep the original case', async () => {
+    await page.goto(pathToFileURL(demo).href);
+    for (const id of ['first', 'last']) {
+      await show(page, id);
+      const quote = await page.locator(`.s-${id} .note q`).evaluate(q => {
+        const style = getComputedStyle(q);
+        return {text: q.textContent, font: style.fontFamily, size: style.fontSize, casing: style.textTransform};
+      });
+      assert.match(quote.font, /^Geist\b/);
+      assert.deepEqual({text: quote.text, size: quote.size, casing: quote.casing}, {text: excerpt, size: '17px', casing: 'none'});
+    }
+  });
+
+  await t.test('inline Doto headline numbers meet 4.5:1 on the paper in both themes', async () => {
+    for (const colorScheme of ['light', 'dark']) {
+      await page.emulateMedia({colorScheme});
+      await page.goto(pathToFileURL(demo).href);
+      if (await page.locator('html').getAttribute('data-theme') !== colorScheme) await page.locator('#theme').click();
+      for (const id of ['days', 'clock', 'manners', 'length', 'projects', 'team']) {
+        await show(page, id);
+        const number = await page.locator(`.s-${id} .hl :is(.dn, .num.inline)`).first().evaluate(el => {
+          const style = getComputedStyle(el), card = el.closest('#card');
+          const paper = getComputedStyle(card).getPropertyValue(card.dataset.mood === 'night' ? '--card-bg' : '--paper').trim();
+          return {color: style.color, paper, weight: style.fontWeight, font: style.fontFamily, opacity: style.opacity};
+        });
+        const values = [luminance(number.color), luminance(number.paper)];
+        const ratio = (Math.max(...values) + .05) / (Math.min(...values) + .05);
+        assert.ok(ratio >= 4.5, `${id} in ${colorScheme}: ${ratio}`);
+        assert.match(number.font, /^Doto\b/);
+        assert.equal(number.weight, '600');
+        assert.equal(number.opacity, '1');
+      }
+    }
+  });
+
+  await t.test('the share card stays centred and all buttons fit', async () => {
+    for (const [width, height, rows] of [[1440, 900, [4]], [1280, 720, [4]], [390, 844, [2, 2]]]) {
+      await page.setViewportSize({width, height});
+      await show(page, 'share');
+      const buttons = page.locator('.share-btns button');
+      await buttons.last().waitFor();
+      await page.evaluate(() => document.fonts.ready);
+      const card = await page.locator('.share-card').boundingBox();
+      assert.ok(Math.abs((card.y + card.height / 2) - height / 2) <= 1);
+      const positions = new Map();
+      for (const button of await buttons.all()) {
+        const box = await button.boundingBox();
+        assert.ok(box.x >= card.x - 1 && box.x + box.width <= card.x + card.width + 1);
+        assert.ok(box.y >= card.y + card.height + 23 && height - box.y - box.height >= 32);
+        positions.set(box.y, (positions.get(box.y) || 0) + 1);
+        const contentFits = await button.evaluate(el => el.scrollWidth <= el.clientWidth);
+        assert.ok(contentFits, `${await button.textContent()} overflows at ${width} × ${height}`);
+      }
+      assert.deepEqual([...positions.values()], rows);
+      await show(page, 'hello');
+    }
+  });
+
+  await t.test('the settled censored chips scatter and the hearts retain their stacks', async () => {
+    await show(page, 'manners');
+    const settled = page.locator('.s-manners.on:not(.out) .bubble');
+    await page.locator('.s-manners.on:not(.out) .bubble[style*="transform: translate"]:not([style*="opacity: 0"])').first().waitFor();
+    const bubbles = await settled.evaluateAll(els => els.map(el => {
+      const style = getComputedStyle(el), matrix = new DOMMatrix(style.transform);
+      return {swear: el.classList.contains('swear'), x: matrix.e, y: matrix.f, angle: matrix.b,
+        scale: Math.hypot(matrix.a, matrix.b), background: style.backgroundColor};
+    }));
+    const chips = bubbles.filter(b => b.swear), hearts = bubbles.filter(b => !b.swear);
+    assert.ok(chips.length > 10 && hearts.length > 1);
+    assert.ok(new Set(chips.map(b => Math.round(b.y))).size > 10);
+    assert.ok(chips.some(b => Math.abs(b.angle) > .1));
+    assert.ok(Math.max(...chips.map(b => b.scale)) - Math.min(...chips.map(b => b.scale)) > .25);
+    assert.ok(chips.every(b => b.background.startsWith('color(srgb') && Number(b.background.split('/')[1]?.slice(0, -1)) < 1));
+    assert.ok(hearts.every(b => b.angle === 0 && b.scale === 1 && b.background === 'rgb(255, 230, 238)'));
+  });
+});

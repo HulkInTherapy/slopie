@@ -33,7 +33,7 @@ if (D.models) slide('models', { scene: null, cls: 'glass-room' }, function (s) {
   };
 });
 
-/* ── 7. manners: speech bubbles pop, then settle into two stacks ─────── */
+/* ── 7. manners: speech bubbles pop, then settle around the counts ───── */
 if (D.manners) slide('manners', { scene: 'scene-noon', cls: 'mirror' }, function (s) {
   var M = D.manners, f = M.fbombs, t = M.thanks, sweet = t > f;
   var head = lineNode(copy('manners', 0), 'hl'), quip = lineNode(copy('manners', 1), 'line quip');
@@ -60,21 +60,33 @@ if (D.manners) slide('manners', { scene: 'scene-noon', cls: 'mirror' }, function
       stagger(T, [head], 80, 0);
       T.at(200, function () { shown(mascot.el); T.anim(mascot.el, [{ opacity: 0, transform: 'scale(.7)' }, { opacity: 1, transform: 'none' }], { feel: 'pop' }); mascot.alive(T); });
       var W = arena.clientWidth, H = arena.clientHeight, bw = 38, bh = 26, gap = 4, rowsMax = Math.max(3, Math.floor((H - 96) / (bh + gap)) - 1);
-      var colsF = Math.max(1, Math.ceil(nF / rowsMax)), colsT = Math.max(1, Math.ceil(nT / rowsMax));
-      // where each one settles: two stacks, swears left, hearts right, bottom-up
+      var colsT = Math.max(1, Math.ceil(nT / rowsMax));
+      var cloud = rng(f * 31 + t), cloudW = W * .64 - bw, cloudH = H - 136;
+      // Hearts keep their stack on the right. Space the censored chips over an irregular ellipse on the left.
       var iF = 0, iT = 0;
       bubbles.forEach(function (b, k) {
-        var idx = b.swear ? iF++ : iT++, cols = b.swear ? colsF : colsT, col = idx % cols, row = Math.floor(idx / cols);
-        var baseX = b.swear ? 0 : W - cols * (bw + gap) + gap, sx = baseX + col * (bw + gap), sy = H - 84 - (row + 1) * (bh + gap);
+        var idx = b.swear ? iF++ : iT++;
+        var sx = W - colsT * (bw + gap) + gap + (idx % colsT) * (bw + gap);
+        var sy = H - 84 - (Math.floor(idx / colsT) + 1) * (bh + gap), tilt = 0, size = 1;
+        if (b.swear) {
+          var angle = idx * Math.PI * (3 - Math.sqrt(5)) + (cloud() - .5) * .7;
+          var radius = Math.sqrt((idx + .5) / nF) * (.41 + cloud() * .10);
+          sx = 8 + cloudW * (.5 + Math.cos(angle) * radius);
+          sy = 24 + cloudH * (.5 + Math.sin(angle) * radius);
+          tilt = (cloud() - .5) * 26;
+          size = .8 + cloud() * .42;
+        }
         var px = W * .08 + r() * (W * .84 - bw), py = H * .04 + r() * (H * .62 - bh);
         b.e.style.left = '0px'; b.e.style.top = '0px';
         var delay = 300 + Math.pow(k / Math.max(1, bubbles.length), .75) * 1700, rot = (r() - .5) * 18;
+        var settled = 'translate(' + sx + 'px,' + sy + 'px) rotate(' + tilt + 'deg) scale(' + size + ')';
+        b.e.style.transform = settled;
         T.at(delay, function () {
           b.e.style.opacity = '';
           T.anim(b.e, [{ opacity: 0, transform: 'translate(' + px + 'px,' + py + 'px) scale(.3) rotate(' + rot + 'deg)' }, { opacity: 1, transform: 'translate(' + px + 'px,' + py + 'px) scale(1) rotate(' + rot + 'deg)' }], { feel: 'pop' });
         });
         T.at(2600 + idx * 22, function () {
-          T.anim(b.e, [{ transform: 'translate(' + px + 'px,' + py + 'px) rotate(' + rot + 'deg)' }, { transform: 'translate(' + sx + 'px,' + sy + 'px) rotate(0deg)' }], { feel: 'settle', dur: 700 });
+          T.anim(b.e, [{ transform: 'translate(' + px + 'px,' + py + 'px) rotate(' + rot + 'deg)' }, { transform: settled }], { feel: 'settle', dur: 700 });
         });
       });
       T.at(3150, function () { stagger(T, [labF, labT], 0, 120); });
