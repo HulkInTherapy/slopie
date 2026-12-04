@@ -39,7 +39,6 @@ export function assetKeysFor(data: WrappedData): string[] {
   if (data.priciest) keys.add('scene-spotlight');
   if (data.last) { keys.add('scene-night-snow'); keys.add('mascot-goodbye'); }
   if (data.personality.scene === 'night') keys.add('scene-night');
-  keys.add('scene-night-snow'); // the dark share image
   return [...keys].filter(k => ASSETS[k]);
 }
 
@@ -50,7 +49,7 @@ export function renderWrappedPage(data: WrappedData): string {
     post: {plain: postText(data, null), withMultiple: postText(data, 999).replace('999×', '{x}×')},
     // the few lines the page itself decides (it knows the local time; the model does not)
     eggs: {lateNight: COPY.hello.lateNight, go: COPY.hello.go, dizzy: COPY.eggs.dizzy, singularity: COPY.tokens.unlocked, bossLine: COPY.tokens.tier['boss'],
-      share: {story: COPY.share.story, wide: COPY.share.wide, post: COPY.share.post, replay: COPY.share.replay}}};
+      share: {story: COPY.share.story, wide: COPY.share.wide, post: COPY.share.post, replay: COPY.share.replay, x: COPY.share.x, linkedin: COPY.share.linkedin, native: COPY.share.native}}};
   const title = `${data.label === 'all time' ? 'your agents' : `your ${data.label}`}, wrapped · slopie`;
   return `<!doctype html>
 <html lang="en">

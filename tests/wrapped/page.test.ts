@@ -20,6 +20,7 @@ function hostileData(): WrappedData {
     talk: {phrase: HOSTILE[0]!, phraseCount: 9, runnersUp: [{phrase: HOSTILE[2]!, count: 3}], petName: HOSTILE[1]!, petCount: 2, nudge: HOSTILE[5]!, nudgeCount: 4},
   };
 }
+const INTENTS = ['https://x.com/intent/post?text=', 'https://www.linkedin.com/feed/?shareActive=true&text='];
 const dataBlock = (html: string) => /<script type="application\/json" id="wrapped-data">([\s\S]*?)<\/script>/.exec(html)![1]!;
 
 describe('the Wrapped page', () => {
@@ -32,13 +33,18 @@ describe('the Wrapped page', () => {
     expect(html).toContain('<meta name="referrer" content="no-referrer">');
   });
 
-  it('never fetches: no http(s) URL anywhere, no network API in the runtime', () => {
-    const clean = renderWrappedPage(wrappedModel(storySnapshot(), {year: 2026, name: 'Robin'}));
+  it('never fetches: no http(s) URL but the two post intents, no network API in the runtime', () => {
+    const page = renderWrappedPage(wrappedModel(storySnapshot(), {year: 2026, name: 'Robin'}));
+    // the only network addresses: the X and LinkedIn composers, opened in a new tab on a click
+    expect(page.match(/https?:\/\/[^\s'"]*/gi)).toEqual(INTENTS);
+    expect(CLIENT).toContain(`var INTENT = { x: '${INTENTS[0]}', linkedin: '${INTENTS[1]}' };`);
+    expect((CLIENT.match(/INTENT\[/g) ?? []).length).toBe(1); // read once, inside postTo (a click handler)
+    const clean = INTENTS.reduce((h, u) => h.replace(u, ''), page);
     expect(clean).not.toMatch(/https?:\/\//i);
     expect(clean).not.toMatch(/\/\/[a-z0-9-]+\.[a-z]{2,}\//i);
     expect(clean).not.toMatch(/<(link|iframe|object|embed|base|form)\b/i);
     expect(clean).not.toMatch(/\bsrc=["']?(?!data:)/i);
-    for (const api of ['fetch(', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'sendBeacon', 'import(', 'Worker(', 'navigator.share', 'window.open', 'location.href =', 'location.assign']) expect(CLIENT, api).not.toContain(api);
+    for (const api of ['fetch(', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'sendBeacon', 'import(', 'Worker(', 'window.open', 'location.href =', 'location.assign', '.src = url']) expect(CLIENT, api).not.toContain(api);
     // fonts, and the grain: an feTurbulence SVG (its xmlns is a namespace id, percent-encoded; nothing is fetched)
     const css = clean.match(/<style>([\s\S]*?)<\/style>/)![1]!;
     expect([...css.matchAll(/url\(([^)]*)\)/g)].every(m => m[1]!.startsWith('data:font/woff2;base64,'))).toBe(true);
@@ -129,5 +135,36 @@ describe('the Wrapped page', () => {
   it('parses copy markup before it substitutes values, so a typed phrase never becomes markup', () => {
     expect(line("you said *'{phrase}'* {n} times.", {phrase: '*boom* ~x~ {n}', n: 3})).toEqual([['you said ', ''], ["'*boom* ~x~ {n}'", 'em'], [' 3 times.', '']]);
     expect(plain(line('~squiggle~ and *accent*'))).toBe('squiggle and accent');
+  });
+  it('share images: ink and labels clear 4.5:1 on the paper and on the stats panel, in both themes', () => {
+    const hex = (c: string) => c.match(/^#(..)(..)(..)$/)!.slice(1).map(x => parseInt(x, 16));
+    const lum = (rgb: number[]) => { const [r, g, b] = rgb.map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r! + .7152 * g! + .0722 * b!; };
+    const ratio = (a: string, b: string) => { const [x, y] = [lum(hex(a)), lum(hex(b))].sort((p, q) => q - p); return (x! + .05) / (y! + .05); };
+    for (const dark of [false, true]) {
+      const t = runInNewContext(fnSource('sharePal') + '\nsharePal()', {isDark: () => dark}) as Record<string, string>;
+      for (const bg of [t['paper']!, t['paper2']!, t['panelSolid']!]) {
+        expect(ratio(t['ink']!, bg), `${dark} ink on ${bg}`).toBeGreaterThanOrEqual(4.5);
+        expect(ratio(t['label']!, bg), `${dark} label on ${bg}`).toBeGreaterThanOrEqual(4.5);
+      }
+      expect(ratio(t['onAcc']!, t['acc']!), `${dark} pill`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('share images: each stat gets its own column with a shared auto-fit size, and decoration avoids every filled box', () => {
+    const body = fnSource('renderShare');
+    expect(body).toMatch(/var cw = \(w - gap \* \(stats\.length - 1\)\) \/ stats\.length/);
+    expect(body).toContain('sz = Math.min(sz, fitSize(st[0]');
+    expect(body).toContain('function free(x, y, rad)');
+    expect(fnSource('shareKeys')).not.toContain('scene'); // no illustration behind the numbers
+  });
+
+  it('posting: the PNG promise goes into the ClipboardItem inside the click, a refused clipboard downloads instead', () => {
+    const post = fnSource('postTo');
+    expect(post).toContain("new ClipboardItem({ 'image/png': png })");
+    expect(post.indexOf('navigator.clipboard.write')).toBeLessThan(post.indexOf('magic('));
+    expect(post).toContain("saveBlob(b, fileName('story'))");
+    expect(post).toContain('encodeURIComponent(post())');
+    expect(fnSource('magic')).toContain("isMac ? '⌘' : 'Ctrl'");
+    expect(fnSource('openShare')).toContain('if (canShareFiles)');
   });
 });

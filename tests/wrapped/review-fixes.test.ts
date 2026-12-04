@@ -50,7 +50,7 @@ describe('review fixes', () => {
     const body = /\nfunction renderShare\(wide, scaleTo, keys\) \{([\s\S]*?)\n\}\n/.exec(CLIENT)![1]!;
     for (const typedField of ['D.talk', 'D.projects', 'D.priciest', 'D.last', '.quote', 'first.text', '.phrase', 'petName', 'nudge']) expect(body, typedField).not.toContain(typedField);
     // the one prompt-related line is the first prompt's time, never its text
-    expect(body).toContain("'first prompt: ' + D.first.when");
+    expect(body).toContain("'  ·  first prompt ' + D.first.when");
   });
 
   it('2: wrapped --json is an allowlist: no quotes, phrases, nudge words or git name; project aliases only', () => {

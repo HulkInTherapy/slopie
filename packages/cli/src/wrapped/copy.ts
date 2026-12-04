@@ -153,6 +153,9 @@ export const COPY = {
     wide: 'save wide',
     post: 'copy post',
     replay: 'replay',
+    x: 'post on x',
+    linkedin: 'post on linkedin',
+    native: 'share…',
   },
   eggs: {
     dizzy: 'stop it',
