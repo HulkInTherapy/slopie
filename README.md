@@ -50,7 +50,9 @@ The year is the calendar year in your timezone. If your logs start later than Ja
 
 Everything runs on your machine. The page is one file, `~/.slopie/wrapped/2026/index.html` (mode 0600), with its fonts embedded and a Content Security Policy that allows no network access at all, so the page loads without network access. The share buttons open an external composer with the displayed post text when clicked. Your name comes from `git config user.name` and you can edit it on the page.
 
-The audit makes no network requests unless you pass `--online`, which lets a free hosted model (OpenCode Zen / TypeSafe Jev) polish the terminal story's wording. Even then it sends only aggregates and a few filtered short quotes, never your prompts, and you see a notice before each request.
+Your data stays 100% local by default. Slopie only asks npm which version is newest and sends no session data. The CLI caches that answer for an hour and runs a newer release when one is available. Opt out with `SLOPIE_NO_UPDATE=1` or `--no-update`.
+
+Pass `--online` to let a free hosted model (OpenCode Zen / TypeSafe Jev) polish the terminal story's wording. This sends only aggregates and a few filtered short quotes, never your prompts, and you see a notice before each request.
 
 ## How the numbers are made
 
@@ -91,7 +93,7 @@ slopie setup       # give Claude Code, Codex and pi the one slopie skill
   slopie search --project api --since 2026-11-01      # list threads
   ```
 - **One MCP tool, `search`.** `slopie mcp` serves the same thing, with the same parameters, for harnesses without a shell.
-- **Private.** Everything is local plain text in a 0700 directory. There are no models, no daemon and no network calls. `slopie forget <session>` and `slopie ignore <project>` remove sessions from the records and from the audit.
+- **Private.** Records are local plain text in a 0700 directory. Search runs locally. `slopie forget <session>` and `slopie ignore <project>` remove sessions from the records and from the audit.
 
 More detail: [memory design and evaluation](docs/memory.md).
 

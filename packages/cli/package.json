@@ -33,6 +33,8 @@
   },
   "files": [
     "bin",
+    "dist/update.js",
+    "dist/update.js.map",
     "dist/potsherd.js",
     "dist/potsherd.js.map",
     "dist/audit-native-worker.js",

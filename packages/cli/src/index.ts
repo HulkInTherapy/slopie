@@ -3,6 +3,7 @@ import { Command, Option } from 'commander';
 import { fail, print, printJson, themeFrom, type GlobalOptions } from './output.js';
 import { runAudit } from './commands/audit.js';
 import { bareArgv } from './bare.js';
+import { handOffUpdate, updateArgs } from './update.js';
 import { runDoctor } from './commands/doctor.js';
 import { runIgnore } from './commands/ignore.js';
 import { runSetup, SETUP_CLIENTS } from './commands/setup.js';
@@ -71,6 +72,7 @@ function main(argv: string[]): void {
       .name(publicCommandName)
       .description('your year with coding agents, Wrapped (run with no verb). Plus search over your past sessions.')
       .version(VERSION, '-v, --version')
+      .option('--no-update', 'skip the npm update check for this run')
       .showHelpAfterError(`(run  ${publicCommandName} --help  for the list of verbs)`),
   );
 
@@ -146,7 +148,8 @@ example:
   potsherd wrapped --no-open                         # write ~/.slopie/wrapped/<year>/index.html only
   potsherd wrapped --json | jq .verdict              # the page's data (no quotes, no project names)
 
-the page is one local file with no network access. nothing leaves this machine.`);
+the page is one local file with no network access.
+the CLI checks npm for updates without sending your history. opt out with SLOPIE_NO_UPDATE=1.`);
   wrappedCmd.action(async (opts: Record<string, unknown>) => {
     const o = globals(program, wrappedCmd, opts);
     await run(() => wrapped(o, opts, Boolean(opts['terminal'])), o);
@@ -499,6 +502,14 @@ function tour(o: { width?: number; ascii?: boolean; color?: boolean; json?: bool
   print('');
 }
 
+async function start(): Promise<void> {
+  const plugin = process.env['SLOPIE_PLUGIN_BIN'] === '1';
+  delete process.env['SLOPIE_PLUGIN_BIN'];
+  const {args, optOut} = updateArgs(process.argv.slice(2));
+  if (plugin && await handOffUpdate(VERSION, process.argv[1]!, args, optOut, true)) return;
+  main([...process.argv.slice(0, 2), ...args]);
+}
+
 if(process.argv[2]==='__audit_worker'&&process.send){
   void import('./audit-background.js').then(({runAuditWorkerHost})=>runAuditWorkerHost());
-}else main(process.argv);
+}else void start();

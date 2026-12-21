@@ -14,4 +14,4 @@ What this plugin adds:
 ./bin/potsherd search --project my-app --since 2026-10-01
 ```
 
-The records are local plain text with directory mode 0700. There are no models, no daemon and no network calls.
+The records are local plain text with directory mode 0700. The CLI asks npm which version is newest without sending session data. Opt out with `SLOPIE_NO_UPDATE=1` or `--no-update`. The SessionStart hook stays offline.

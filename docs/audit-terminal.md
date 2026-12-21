@@ -4,6 +4,8 @@
 
 The board shows current API-equivalent value, known tokens, models and pricing, three projects with source-backed requested-work tags, repeated short user-role lines and observed model-directed reactions. Wide terminals show the meaningful cards together; smaller terminals use left/right mixed-content pages. There are no section tabs or scrolling controls. `?` opens help, `s` freezes presentation while paging/help/quit remain usable, `d` reads a captured source, Esc returns and `q` exits. Paste does not trigger commands. ASCII, no-color and reduced-motion paths retain the data. Plain output prints the complete report without a viewport cap; JSON and safe SVG use the public aggregate representation.
 
+Your data stays 100% local by default. At startup, Slopie asks npm which version is newest without sending session data. Opt out with `SLOPIE_NO_UPDATE=1` or `--no-update`.
+
 ## Native usage and pricing
 
 Claude Code supports both conventional config roots and comma-separated `CLAUDE_CONFIG_DIR`; Codex includes main and archived sessions and `CODEX_HOME`; pi respects its agent-root/session settings; OpenCode reads supported SQLite layouts and grouped legacy session/message/part JSON. Explicit source flags retain their scope. Unsupported layouts and bounded omissions remain visible rather than appearing as empty history.

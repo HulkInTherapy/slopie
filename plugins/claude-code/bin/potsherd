@@ -4,7 +4,7 @@
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 export POTSHERD_CLI_PUBLIC_NAME="${POTSHERD_CLI_PUBLIC_NAME:-slopie}"
-if [ -f "$ROOT/dist/potsherd.js" ]; then exec node "$ROOT/dist/potsherd.js" "$@"; fi
+if [ -f "$ROOT/dist/potsherd.js" ]; then SLOPIE_PLUGIN_BIN=1 exec node "$ROOT/dist/potsherd.js" "$@"; fi
 if [ -f "$ROOT/../../packages/cli/dist/potsherd.js" ]; then exec node "$ROOT/../../packages/cli/dist/potsherd.js" "$@"; fi
 if command -v slopie >/dev/null 2>&1; then exec slopie "$@"; fi
 cat >&2 <<MSG

@@ -96,6 +96,7 @@ Every reply ends with the exact next call (`Next: …`). The MCP tool's schema i
 ## Privacy
 
 - **Local only.** Records are plain text on your disk, in a 0700 directory. Nothing is uploaded, and no model sees them unless your own agent reads them.
+- **Updates.** Your data stays 100% local. Slopie only asks npm which version is newest and sends no session data. Opt out with `SLOPIE_NO_UPDATE=1` or `--no-update`. Session-start hooks and the MCP server skip the check.
 - **`slopie forget <session>`** removes a session and its subagents from the records and the index now, and from every later sync and from the audit. The native transcript is never touched.
 - **`slopie ignore <project>`** does the same for a whole project.
 - **The lists** live in `~/.slopie/forget.json` and `~/.slopie/config.json`. On the first write they are seeded, read-only, from the 1.8 lists in `~/.potsherd`.
