@@ -138,7 +138,7 @@ export function spawnBackgroundSync(o: GlobalOptions & {recordsDir?: string} = {
   const args = [entry, 'sync', '--quiet', '--if-idle'];
   for (const [flag, v] of [['--claude-dir', o.claudeDir], ['--codex-dir', o.codexDir], ['--pi-dir', o.piDir], ['--grok-dir', o.grokDir], ['--grok-cli-dir', o.grokCliDir], ['--t3-dir', o.t3Dir], ['--potsherd-dir', o.potsherdDir], ['--records-dir', o.recordsDir]] as const) if (v) args.push(flag, v);
   try {
-    const child = spawn(process.execPath, args, {detached: true, stdio: 'ignore', env: {...process.env, POTSHERD_CLI_PUBLIC_NAME: 'slopie'}});
+    const child = spawn(process.execPath, args, {detached: true, stdio: 'ignore', env: {...process.env, POTSHERD_CLI_PUBLIC_NAME: 'slopie', SLOPIE_NO_UPDATE: '1'}});
     child.unref();
     return child;
   } catch { /* the audit never fails because of the records */ }

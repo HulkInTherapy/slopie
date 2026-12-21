@@ -27,6 +27,7 @@ const raw = {
 };
 
 const targets = [
+  { in: 'src/update.ts', out: 'dist/update.js' },
   { in: 'src/index.ts', out: 'dist/potsherd.js' },
   { in: 'src/audit-native-worker.ts', out: 'dist/audit-native-worker.js' },
   { in: 'src/records-worker.ts', out: 'dist/records-worker.js' },

@@ -6,14 +6,18 @@
 const VALUED = new Set(['--width', '--claude-dir', '--codex-dir', '--pi-dir', '--opencode-dir', '--grok-dir', '--grok-cli-dir', '--t3-dir', '--potsherd-dir']);
 const NOT_WRAPPED = new Set(['--json', '-h', '--help', '-v', '--version']);
 
-/** True when argv (after node and the script) names no verb. */
-export function isBare(args: readonly string[]): boolean {
+/** The first operand after any leading global options and their values. */
+export function firstOperand(args: readonly string[]): string | undefined {
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!;
-    if (!a.startsWith('-')) return false;
+    if (!a.startsWith('-')) return a;
     if (VALUED.has(a)) i++;
   }
-  return true;
+}
+
+/** True when argv (after node and the script) names no verb. */
+export function isBare(args: readonly string[]): boolean {
+  return firstOperand(args) === undefined;
 }
 
 /** The argv to parse when a bare `slopie` should run the Wrapped, else null. */

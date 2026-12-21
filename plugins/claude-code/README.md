@@ -15,4 +15,4 @@ The plugin carries its own CLI bundle (`dist/potsherd.js`). There is no MCP serv
 ./bin/potsherd doctor
 ```
 
-The records are local plain text with directory mode 0700. Nothing leaves the machine. `slopie forget <id>` and `slopie ignore <project>` remove sessions from the records.
+The records are local plain text with directory mode 0700. The CLI asks npm which version is newest without sending session data. Opt out with `SLOPIE_NO_UPDATE=1` or `--no-update`. The SessionStart hook stays offline. `slopie forget <id>` and `slopie ignore <project>` remove sessions from the records.
