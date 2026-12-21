@@ -212,6 +212,8 @@ describe('startup updates', () => {
 
 it.skipIf(process.platform === 'win32')('hands off the npm launcher and both plugin bins against loopback, keeping hooks, MCP and stdout clean', async () => {
   const {spawn: actualSpawn} = await vi.importActual<typeof import('node:child_process')>('node:child_process');
+  const built = JSON.parse(fs.readFileSync(path.join(repo, 'packages', 'cli', 'package.json'), 'utf8')).version as string;
+  const newer = built.replace(/\d+$/, n => String(Number(n) + 1));
   const installed = path.join(home, 'node_modules', 'slopie');
   const cli = path.join(repo, 'packages', 'cli');
   fs.mkdirSync(path.join(installed, 'dist'), {recursive: true});
@@ -222,7 +224,7 @@ it.skipIf(process.platform === 'win32')('hands off the npm launcher and both plu
   const requests: unknown[] = [];
   const server = http.createServer((req, res) => {
     requests.push([req.method, req.url, req.headers['user-agent']]);
-    res.end(JSON.stringify({version: '1.9.13'}));
+    res.end(JSON.stringify({version: newer}));
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   try {
@@ -239,8 +241,8 @@ it.skipIf(process.platform === 'win32')('hands off the npm launcher and both plu
     const argv = ['search', 'two words & "quoted"', '--json'];
     const expected = {
       code: 0,
-      stdout: JSON.stringify({args: ['--yes', 'slopie@1.9.13', ...argv], updatedFrom: current}),
-      stderr: 'updating slopie 1.9.12 → 1.9.13…\n',
+      stdout: JSON.stringify({args: ['--yes', `slopie@${newer}`, ...argv], updatedFrom: built}),
+      stderr: `updating slopie ${built} → ${newer}…\n`,
     };
     const npmEntry = path.join(installed, 'bin', 'slopie.js');
     expect(await run(process.execPath, [npmEntry, 'mcp'])).toEqual({code: 0, stdout: '', stderr: ''});
@@ -258,7 +260,7 @@ it.skipIf(process.platform === 'win32')('hands off the npm launcher and both plu
     expect(requests).toEqual([]);
     expect(await run(process.execPath, [npmEntry, ...argv])).toEqual(expected);
     for (const bin of pluginBins) expect(await run('sh', [bin, ...argv])).toEqual(expected);
-    expect(requests).toEqual([['GET', '/slopie/latest', 'slopie/1.9.12']]);
+    expect(requests).toEqual([['GET', '/slopie/latest', `slopie/${built}`]]);
   } finally {
     await new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve()));
   }

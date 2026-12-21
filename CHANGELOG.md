@@ -2,7 +2,7 @@
 
 Public releases use package versions. Internal development phase numbers are planning milestones, not product versions. This public release consolidates a development snapshot; the original private development branches are preserved separately.
 
-## Unreleased
+## 1.9.13 (2026-12-21)
 
 - The CLI checks npm for a newer release at startup, caches the result for an hour, and runs the exact new version without prompting. SessionStart hooks and MCP stay offline. Use `--no-update` or `SLOPIE_NO_UPDATE=1` to opt out.
 
