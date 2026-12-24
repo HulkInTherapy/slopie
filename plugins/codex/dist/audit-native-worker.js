@@ -1,45 +1,510 @@
 import { createRequire as __potsherdCreateRequire } from 'node:module';
 const require = __potsherdCreateRequire(import.meta.url);
 
+// packages/cli/src/audit-native-worker.ts
+import { workerData } from "node:worker_threads";
+
 // packages/core/src/analytics/scan-pool.ts
+import { Worker as Worker2, parentPort as parentPort2 } from "node:worker_threads";
+
+// packages/core/src/analytics/t3-reader.ts
 import { Worker, parentPort } from "node:worker_threads";
 
-// packages/core/src/analytics/tools.ts
-import { createHash } from "node:crypto";
-var known = new Map("Bash Read Edit MultiEdit Write Grep Glob LS Task Agent TaskOutput TaskStop TodoWrite TodoRead Skill NotebookEdit WebSearch WebFetch AskUserQuestion ToolSearch EnterPlanMode ExitPlanMode TaskCreate TaskUpdate TaskGet TaskList exec wait js shell_command exec_command write_stdin apply_patch update_plan view_image spawn_agent send_message wait_agent close_agent request_user_input request_user_input_async list_agents list_mcp_resources read_mcp_resource web_search Shell Find Search run_shell_command read_file write_file list_directory search_file_content replace patch codesearch lsp question delegate_task".split(" ").map((name) => [name.toLowerCase(), name]));
-var key = (value) => createHash("sha256").update(value).digest("base64url").slice(0, 20);
-function recordTool(facts, at, id2, name, inherited = false) {
-  const value = typeof name === "string" ? name.trim().toLowerCase() : "";
-  const raw = value === "unknown" || value === "tool" ? "" : value;
-  const label = known.get(raw);
-  const calls = facts.toolCalls ??= [];
-  calls.push({
-    at,
-    id: key(id2 ? "id:" + id2 : "row:" + calls.length + ":" + at),
-    label: label ?? (raw.startsWith("mcp__") ? "MCP tools" : "Other tools"),
-    ...!label && raw ? { custom: key(raw) } : {},
-    ...inherited ? { inherited } : {}
-  });
-}
-
-// packages/core/src/analytics/extract.ts
-import fs3 from "node:fs";
-import zlib from "node:zlib";
-import { execFileSync } from "node:child_process";
-import { createHash as createHash5 } from "node:crypto";
+// packages/core/src/sources/t3code.ts
 import path2 from "node:path";
 
-// packages/core/src/markers.ts
-var SUMMARIZER_CONTEXT_MARKER = "Context: This summary will be shown in a list to help users and Claude choose which conversations are relevant";
-var POTSHERD_CARD_MARKER = "<INSTRUCTIONS-TO-POTSHERD>DO NOT INDEX THIS CHAT</INSTRUCTIONS-TO-POTSHERD>";
-var EXCLUSION_MARKERS = [
-  "<INSTRUCTIONS-TO-EPISODIC-MEMORY>DO NOT INDEX THIS CHAT</INSTRUCTIONS-TO-EPISODIC-MEMORY>",
-  "Only use NO_INSIGHTS_FOUND",
-  SUMMARIZER_CONTEXT_MARKER,
-  POTSHERD_CARD_MARKER
-];
-function hasExclusionMarker(text) {
-  return EXCLUSION_MARKERS.some((marker) => text.includes(marker));
+// packages/core/src/audit-sqlite.ts
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { performance } from "node:perf_hooks";
+
+// packages/core/src/sqlite-driver.ts
+import { createRequire } from "node:module";
+var NoSqliteError = class extends Error {
+  constructor(tried2) {
+    super(
+      "no sqlite driver on this machine, so nothing that reads the index can run \u2014 audit, guard and doctor still work"
+    );
+    this.tried = tried2;
+    this.name = "NoSqliteError";
+  }
+  fix = "npm install better-sqlite3   # or use Node 22.5 or newer";
+};
+var require_ = createRequire(import.meta.url);
+var cached;
+var tried = [];
+function driver() {
+  if (cached !== void 0) return cached;
+  const forced = process.env["POTSHERD_SQLITE"];
+  const order = forced === "node" ? ["node:sqlite"] : forced === "better-sqlite3" ? ["better-sqlite3"] : ["better-sqlite3", "node:sqlite"];
+  for (const kind2 of order) {
+    const d = kind2 === "better-sqlite3" ? loadBetterSqlite() : loadNodeSqlite();
+    if (d) {
+      cached = d;
+      return d;
+    }
+  }
+  cached = null;
+  return null;
+}
+function openDatabase(file, opts = {}) {
+  const d = driver();
+  if (!d) throw new NoSqliteError([...tried]);
+  return d.open(file, opts);
+}
+function loadBetterSqlite() {
+  try {
+    const mod = require_("better-sqlite3");
+    const Ctor = mod.default ?? mod;
+    return {
+      kind: "better-sqlite3",
+      openSnapshot: (bytes) => new Ctor(bytes, { readonly: true }),
+      open: (file, o) => new Ctor(file, {
+        ...o.readonly ? { readonly: true } : {},
+        ...o.fileMustExist ? { fileMustExist: true } : {}
+      })
+    };
+  } catch (err) {
+    tried.push(`better-sqlite3: ${err?.message ?? String(err)}`);
+    return null;
+  }
+}
+var quieted = false;
+function quietExperimentalSqliteWarning() {
+  if (quieted || process.env["POTSHERD_SQLITE_WARN"] === "1") return;
+  quieted = true;
+  const existing = process.listeners("warning");
+  process.removeAllListeners("warning");
+  process.on("warning", (w) => {
+    if (w?.name === "ExperimentalWarning" && /\bSQLite\b/.test(w.message ?? "")) return;
+    for (const fn of existing) fn(w);
+  });
+}
+function loadNodeSqlite() {
+  try {
+    quietExperimentalSqliteWarning();
+    const mod = require_("node:sqlite");
+    return {
+      kind: "node:sqlite",
+      open: (file, o) => wrap(
+        new mod.DatabaseSync(file, {
+          ...o.readonly ? { readOnly: true } : {},
+          // `open: true` is the default; naming it makes the readOnly line
+          // above read as the only difference between the two cases.
+          open: true,
+          // Loadable extensions are refused at *construction* unless this is
+          // set, and `enableLoadExtension(true)` afterwards then throws
+          // "Cannot enable extension loading because it was disabled at
+          // database creation". Without it migration 4 declines and this
+          // driver silently has no vector search — where in fact
+          // `sqlite-vec` loads into `node:sqlite` perfectly well, verified
+          // on the reference machine.
+          //
+          // It enables the API, not a load: `vec.ts` is the only caller and
+          // it passes `sqlite-vec`'s own `getLoadablePath()`. No path from a
+          // transcript, a config file or an argument reaches `loadExtension`.
+          allowExtension: true,
+          // FIX-H2, and it is a **Node version** difference, not a platform
+          // one. From v24.19.0 `node:sqlite` turns `SQLITE_DBCONFIG_DEFENSIVE`
+          // **on** by default; v24.9.0 did not. Under defensive mode
+          // `PRAGMA writable_schema = ON` is **accepted and silently ignored**
+          // — it reads back as 0 — and the `DELETE FROM sqlite_master` that
+          // migration 10 needs is then refused outright:
+          //
+          //   node v24.9.0    writable_schema -> 1   delete -> 1 row
+          //   node v24.19.0   writable_schema -> 0   delete -> table sqlite_master may not be modified
+          //
+          // So the schema rewrite is impossible on a connection opened the
+          // ordinary way, and there is no runtime toggle: `defensive` can only
+          // be set here. The key is written only when the caller has asked, so
+          // every other connection keeps Node's own default — the surgery is
+          // one connection, on one database, once. On a Node that predates the
+          // option it is an unknown key and is ignored, which is exactly right:
+          // those builds are not defensive in the first place.
+          ...o.schemaWritable ? { defensive: false } : {}
+        })
+      )
+    };
+  } catch (err) {
+    tried.push(`node:sqlite: ${err?.message ?? String(err)}`);
+    return null;
+  }
+}
+function wrap(db) {
+  let depth = 0;
+  const shim = {
+    prepare(sql) {
+      const st = db.prepare(sql);
+      st.setAllowBareNamedParameters?.(true);
+      return st;
+    },
+    exec(sql) {
+      db.exec(sql);
+      return shim;
+    },
+    close() {
+      db.close();
+    },
+    pragma(source) {
+      try {
+        return db.prepare(`PRAGMA ${source}`).all();
+      } catch {
+        db.exec(`PRAGMA ${source}`);
+        return [];
+      }
+    },
+    transaction(fn) {
+      const make = (begin) => (...args) => {
+        const parentDepth = depth;
+        const name = `potsherd_sp_${parentDepth}`;
+        db.exec(parentDepth === 0 ? begin : `SAVEPOINT ${name}`);
+        depth = parentDepth + 1;
+        try {
+          const out = fn(...args);
+          db.exec(parentDepth === 0 ? "COMMIT" : `RELEASE ${name}`);
+          depth = parentDepth;
+          return out;
+        } catch (error) {
+          try {
+            db.exec(parentDepth === 0 ? "ROLLBACK" : `ROLLBACK TO ${name}`);
+            if (parentDepth > 0) db.exec(`RELEASE ${name}`);
+          } catch {
+          } finally {
+            depth = parentDepth;
+          }
+          throw error;
+        }
+      };
+      const variants = { default: make("BEGIN"), deferred: make("BEGIN"), immediate: make("BEGIN IMMEDIATE"), exclusive: make("BEGIN EXCLUSIVE") };
+      for (const variant of Object.values(variants)) Object.assign(variant, variants);
+      return variants.default;
+    },
+    loadExtension(path5) {
+      db.enableLoadExtension?.(true);
+      if (!db.loadExtension) throw new Error("this sqlite cannot load extensions");
+      db.loadExtension(path5);
+    },
+    // 5. **`function()` registers an application-defined function.** Both
+    //    drivers spell it the same way and both take the arity from
+    //    `impl.length`; only the forwarding was missing. `vec.ts` is the sole
+    //    caller and it is not optional there — `match()` and
+    //    `potsherd_vec_distance()` are what make `vec_exchanges` searchable
+    //    without a native extension, so a driver that cannot register them has
+    //    no vector search at all. It stays a shim method rather than a call-site
+    //    branch for the same reason as the other four: no query in the codebase
+    //    should know which driver it is on.
+    function(name, options, impl) {
+      if (!db.function) throw new Error("this sqlite cannot register functions");
+      db.function(name, options, impl);
+    },
+    get inTransaction() {
+      return depth > 0;
+    }
+  };
+  return shim;
+}
+
+// packages/core/src/audit-sqlite.ts
+var MAX_DISK_BYTES = 4 * 1024 * 1024 * 1024;
+var BUFFER_BYTES = 1024 * 1024;
+var DISK_HEADROOM = 32 * 1024 * 1024;
+var fingerprint = (s) => [s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].join(":");
+var same = (a, b) => a.database === b.database && a.wal === b.wal && a.journal === b.journal && a.shm === b.shm;
+function optionalStat(file) {
+  try {
+    return fs.lstatSync(file, { bigint: true });
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+}
+var nativeBigEndian = os.endianness() === "BE";
+function checksum(bytes, start, length, bigEndian, seed = [0, 0]) {
+  let s0 = seed[0], s1 = seed[1];
+  for (let i = start; i < start + length; i += 8) {
+    const a = bigEndian ? bytes.readUInt32BE(i) : bytes.readUInt32LE(i), b = bigEndian ? bytes.readUInt32BE(i + 4) : bytes.readUInt32LE(i + 4);
+    s0 = s0 + a + s1 >>> 0;
+    s1 = s1 + b + s0 >>> 0;
+  }
+  return [s0, s1];
+}
+var native32 = (bytes, offset) => nativeBigEndian ? bytes.readUInt32BE(offset) : bytes.readUInt32LE(offset);
+function readShm(file) {
+  const stat2 = optionalStat(file);
+  if (!stat2?.isFile() || stat2.size < 96n) throw new Error("audit_sqlite_wal_index_unavailable");
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  try {
+    const header = Buffer.alloc(96);
+    let offset = 0;
+    while (offset < 96) {
+      const n = fs.readSync(fd, header, offset, 96 - offset, offset);
+      if (!n) throw new Error("audit_sqlite_wal_index_unavailable");
+      offset += n;
+    }
+    const current = fs.fstatSync(fd, { bigint: true });
+    if (current.dev !== stat2.dev || current.ino !== stat2.ino || current.size !== stat2.size) throw new Error("audit_sqlite_snapshot_stale");
+    const sum = checksum(header, 0, 40, nativeBigEndian);
+    if (!header.subarray(0, 48).equals(header.subarray(48, 96)) || native32(header, 0) !== 3007e3 || native32(header, 4) !== 0 || header[12] !== 1 || sum[0] !== native32(header, 40) || sum[1] !== native32(header, 44)) throw new Error("audit_sqlite_wal_index_unavailable");
+    return { identity: [stat2.dev, stat2.ino, stat2.size, createHash("sha256").update(header).digest("hex")].join(":"), header };
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+function inspect(file, maxBytes) {
+  const journal = optionalStat(file + "-journal");
+  if (journal && journal.size > 0n) throw new Error("audit_sqlite_rollback_journal_unavailable");
+  const database = fs.lstatSync(file, { bigint: true }), wal = optionalStat(file + "-wal");
+  if (!database.isFile() || wal && !wal.isFile() || journal && !journal.isFile()) throw new Error("audit_sqlite_format_unavailable");
+  const databaseBytes = Number(database.size), walBytes = wal ? Number(wal.size) : 0;
+  if (!Number.isSafeInteger(databaseBytes) || !Number.isSafeInteger(walBytes) || databaseBytes < 100 || databaseBytes + walBytes > maxBytes) throw new Error("audit_sqlite_snapshot_byte_limit");
+  const shm = walBytes > 0 ? readShm(file + "-shm") : null;
+  return { database: fingerprint(database), wal: wal ? fingerprint(wal) : null, journal: journal ? fingerprint(journal) : null, databaseBytes, walBytes, shm: shm?.identity ?? null, shmHeader: shm?.header ?? null };
+}
+function deadline(maxMs) {
+  const start = performance.now();
+  return () => {
+    if (performance.now() - start > maxMs) throw new Error("audit_sqlite_snapshot_time_limit");
+  };
+}
+function stream(file, size, identity, buffer, check, destination) {
+  check();
+  let fd;
+  try {
+    fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  } catch (error) {
+    if (error.code === "ENOENT") throw new Error("audit_sqlite_snapshot_stale");
+    throw error;
+  }
+  let out;
+  try {
+    if (fingerprint(fs.fstatSync(fd, { bigint: true })) !== identity) throw new Error("audit_sqlite_snapshot_stale");
+    if (destination) out = fs.openSync(destination, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 384);
+    const header = Buffer.alloc(Math.min(size, 100)), hash = createHash("sha256");
+    let offset = 0;
+    while (offset < size) {
+      check();
+      const n = fs.readSync(fd, buffer, 0, Math.min(buffer.length, size - offset), offset);
+      if (!n) throw new Error("audit_sqlite_snapshot_stale");
+      const chunk = buffer.subarray(0, n);
+      hash.update(chunk);
+      if (offset < header.length) chunk.copy(header, offset, 0, Math.min(n, header.length - offset));
+      if (out !== void 0) {
+        let written = 0;
+        while (written < n) {
+          check();
+          const count3 = fs.writeSync(out, buffer, written, n - written, offset + written);
+          if (!count3) throw new Error("audit_sqlite_snapshot_copy_unavailable");
+          written += count3;
+        }
+      }
+      offset += n;
+    }
+    if (out !== void 0) fs.fsyncSync(out);
+    check();
+    if (fingerprint(fs.fstatSync(fd, { bigint: true })) !== identity) throw new Error("audit_sqlite_snapshot_stale");
+    return { header, hash: hash.digest("hex") };
+  } finally {
+    fs.closeSync(fd);
+    if (out !== void 0) fs.closeSync(out);
+  }
+}
+function capture(file, maxBytes, check, buffer, directory) {
+  check();
+  const identity = inspect(file, maxBytes), copy = directory ? path.join(directory, "snapshot.db") : void 0;
+  const database = stream(file, identity.databaseBytes, identity.database, buffer, check, copy), wal = identity.wal === null ? null : stream(file + "-wal", identity.walBytes, identity.wal, buffer, check, copy ? copy + "-wal" : void 0);
+  if (!same(identity, inspect(file, maxBytes))) throw new Error("audit_sqlite_snapshot_stale");
+  check();
+  const hash = createHash("sha256").update(JSON.stringify([identity.database, identity.wal, identity.journal, identity.shm])).update(database.hash).update(wal === null ? "absent" : wal.hash).digest("hex");
+  check();
+  return { identity, databaseHeader: database.header, walHeader: wal?.header ?? null, hash };
+}
+function requireDiskRoom(identity) {
+  const free = fs.statfsSync(os.tmpdir(), { bigint: true });
+  if (free.bavail * free.bsize < BigInt(identity.databaseBytes + identity.walBytes + DISK_HEADROOM)) {
+    throw new Error("audit_sqlite_snapshot_disk_limit");
+  }
+}
+var PREFIX = "slopie-audit-sqlite-";
+var swept = false;
+function sweepAbandonedSnapshots(root = os.tmpdir()) {
+  let names, removed = 0;
+  try {
+    names = fs.readdirSync(root);
+  } catch {
+    return 0;
+  }
+  for (const name of names) {
+    const pid = Number(/^slopie-audit-sqlite-p(\d+)-/.exec(name)?.[1]);
+    if (!pid || pid === process.pid) continue;
+    try {
+      process.kill(pid, 0);
+      continue;
+    } catch (error) {
+      if (error.code !== "ESRCH") continue;
+    }
+    const dir = path.join(root, name);
+    try {
+      const stat2 = fs.lstatSync(dir);
+      if (!stat2.isDirectory() || process.getuid && stat2.uid !== process.getuid()) continue;
+      fs.rmSync(dir, { recursive: true, force: true });
+      removed++;
+    } catch {
+    }
+  }
+  return removed;
+}
+function cloneFile(file, copy) {
+  if (process.platform === "darwin") {
+    if (spawnSync("/bin/cp", ["-c", file, copy], { stdio: "ignore", timeout: 2e4 }).status === 0) return true;
+  } else {
+    try {
+      fs.copyFileSync(file, copy, fs.constants.COPYFILE_FICLONE_FORCE | fs.constants.COPYFILE_EXCL);
+      return true;
+    } catch (error) {
+      const code = error.code;
+      if (!["ENOTSUP", "EXDEV", "ENOSYS", "EINVAL", "ENOTTY"].includes(code ?? "")) throw error;
+    }
+  }
+  fs.rmSync(copy, { force: true });
+  return false;
+}
+function headerOf(file) {
+  const header = Buffer.alloc(100), fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  try {
+    return header.subarray(0, fs.readSync(fd, header, 0, 100, 0));
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+function capturePointInTime(file, directory, maxBytes, check, buffer) {
+  const initial = inspect(file, maxBytes);
+  requireDiskRoom(initial);
+  const copy = path.join(directory, "snapshot.db");
+  const cloned = cloneFile(file, copy);
+  if (!cloned) stream(file, initial.databaseBytes, initial.database, buffer, check, copy);
+  const identity = inspect(file, maxBytes);
+  if (initial.database !== identity.database) throw new Error("audit_sqlite_snapshot_stale");
+  if (identity.wal !== null && !cloneFile(file + "-wal", copy + "-wal")) stream(file + "-wal", identity.walBytes, identity.wal, buffer, check, copy + "-wal");
+  if (!same(identity, inspect(file, maxBytes))) throw new Error("audit_sqlite_snapshot_stale");
+  if (identity.wal !== null) fs.chmodSync(copy + "-wal", 384);
+  fs.chmodSync(copy, 384);
+  const stat2 = fs.lstatSync(copy, { bigint: true });
+  if (!stat2.isFile() || stat2.size !== BigInt(identity.databaseBytes)) throw new Error("audit_sqlite_snapshot_stale");
+  const hash = createHash("sha256").update(JSON.stringify([identity.database, identity.wal, identity.journal, identity.shm])).digest("hex");
+  return { identity, databaseHeader: headerOf(copy), walHeader: identity.walBytes ? headerOf(copy + "-wal") : null, hash };
+}
+function validateEnvelope(captured) {
+  const db = captured.databaseHeader, wal = captured.walHeader;
+  if (db.subarray(0, 16).toString("binary") !== "SQLite format 3\0") throw new Error("audit_sqlite_format_unavailable");
+  if (!captured.identity.walBytes) return;
+  if (!wal || wal.length < 32) throw new Error("audit_sqlite_wal_header_unavailable");
+  const magic = wal.readUInt32BE(0), version = wal.readUInt32BE(4), pageSize = wal.readUInt32BE(8), databasePageSize = db.readUInt16BE(16) === 1 ? 65536 : db.readUInt16BE(16);
+  if (magic !== 931071618 && magic !== 931071619 || version !== 3007e3 || pageSize < 512 || pageSize > 65536 || (pageSize & pageSize - 1) !== 0 || pageSize !== databasePageSize) throw new Error("audit_sqlite_wal_header_unavailable");
+  if ((captured.identity.walBytes - 32) % (pageSize + 24) !== 0) throw new Error("audit_sqlite_wal_incomplete_tail");
+}
+function validateCommittedWal(captured, walFile, buffer, check) {
+  if (!captured.identity.walBytes) return 0;
+  const wal = captured.walHeader, shm = captured.identity.shmHeader;
+  const bigEndian = wal.readUInt32BE(0) === 931071619, pageSize = wal.readUInt32BE(8), rawShmPage = nativeBigEndian ? shm.readUInt16BE(14) : shm.readUInt16LE(14), shmPage = rawShmPage === 1 ? 65536 : rawShmPage;
+  let sum = checksum(wal, 0, 24, bigEndian);
+  const mxFrame = native32(shm, 16), nPage = native32(shm, 20), committedBytes = 32 + mxFrame * (pageSize + 24);
+  const fail = () => {
+    throw new Error("audit_sqlite_wal_integrity_unavailable");
+  };
+  if (sum[0] !== wal.readUInt32BE(24) || sum[1] !== wal.readUInt32BE(28) || shm[13] !== Number(bigEndian) || shmPage !== pageSize || !shm.subarray(32, 40).equals(wal.subarray(16, 24)) || committedBytes > captured.identity.walBytes) fail();
+  const fd = fs.openSync(walFile, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  try {
+    for (let frame = 1; frame <= mxFrame; frame++) {
+      check();
+      const length = pageSize + 24, position = 32 + (frame - 1) * length;
+      let offset = 0;
+      while (offset < length) {
+        const n = fs.readSync(fd, buffer, offset, length - offset, position + offset);
+        if (!n) fail();
+        offset += n;
+      }
+      if (buffer.readUInt32BE(0) === 0 || !buffer.subarray(8, 16).equals(wal.subarray(16, 24))) fail();
+      sum = checksum(buffer, 0, 8, bigEndian, sum);
+      sum = checksum(buffer, 24, pageSize, bigEndian, sum);
+      if (sum[0] !== buffer.readUInt32BE(16) || sum[1] !== buffer.readUInt32BE(20)) fail();
+      if (frame === mxFrame && (buffer.readUInt32BE(4) === 0 || buffer.readUInt32BE(4) !== nPage || sum[0] !== native32(shm, 24) || sum[1] !== native32(shm, 28))) fail();
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+  check();
+  return committedBytes;
+}
+function openAuditSqliteSnapshot(file, maxBytes = MAX_DISK_BYTES, options = {}) {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 100 || maxBytes > MAX_DISK_BYTES) throw new Error("invalid audit SQLite byte limit");
+  const initial = inspect(file, maxBytes);
+  const maxCaptureMs = options.maxCaptureMs ?? Math.min(6e4, Math.max(2e4, Math.ceil((initial.databaseBytes + initial.walBytes) / (1024 * 1024 * 1024)) * 2e4));
+  if (!Number.isFinite(maxCaptureMs) || maxCaptureMs < 1 || maxCaptureMs > 6e4) throw new Error("invalid audit SQLite time limit");
+  const check = deadline(maxCaptureMs);
+  check();
+  if (!options.pointInTime) requireDiskRoom(initial);
+  if (!swept) {
+    swept = true;
+    sweepAbandonedSnapshots();
+  }
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), `${PREFIX}p${process.pid}-`));
+  let db;
+  try {
+    fs.chmodSync(directory, 448);
+    const buffer = Buffer.allocUnsafe(BUFFER_BYTES);
+    const captured = options.pointInTime ? capturePointInTime(file, directory, maxBytes, check, buffer) : capture(file, maxBytes, check, buffer, directory);
+    validateEnvelope(captured);
+    if (!options.pointInTime) {
+      const confirmed = capture(file, maxBytes, check, buffer);
+      if (captured.hash !== confirmed.hash || !same(captured.identity, confirmed.identity)) throw new Error("audit_sqlite_snapshot_stale");
+    }
+    const copy = path.join(directory, "snapshot.db");
+    const committedBytes = validateCommittedWal(captured, copy + "-wal", buffer, check);
+    if (captured.identity.walBytes) fs.truncateSync(copy + "-wal", committedBytes);
+    db = openDatabase(copy, { readonly: true, fileMustExist: true });
+    db.pragma("temp_store = MEMORY");
+    db.pragma("mmap_size = 1073741824");
+    db.pragma("query_only = ON");
+    db.prepare("SELECT count(*) FROM sqlite_schema").get();
+    for (const name of fs.readdirSync(directory)) fs.chmodSync(path.join(directory, name), 384);
+    check();
+    const assertCurrent = () => {
+      if (options.pointInTime) return assertIdentityCurrent();
+      const now = capture(file, maxBytes, deadline(maxCaptureMs), Buffer.allocUnsafe(BUFFER_BYTES));
+      if (now.hash !== captured.hash || !same(now.identity, captured.identity)) throw new Error("audit_sqlite_snapshot_stale");
+    };
+    const assertIdentityCurrent = () => {
+      if (!same(inspect(file, maxBytes), captured.identity)) throw new Error("audit_sqlite_snapshot_stale");
+    };
+    if (!options.pointInTime) assertIdentityCurrent();
+    check();
+    const handle = db, rawClose = handle.close.bind(handle);
+    let closed = false;
+    handle.close = () => {
+      if (!closed) {
+        closed = true;
+        try {
+          rawClose();
+        } finally {
+          fs.rmSync(directory, { recursive: true, force: true });
+        }
+      }
+      return handle;
+    };
+    return { db, hash: captured.hash, assertCurrent, assertIdentityCurrent };
+  } catch (error) {
+    try {
+      db?.close();
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+    const code = error.code;
+    if (code?.startsWith("SQLITE_") || code === "ERR_SQLITE_ERROR") throw new Error("audit_sqlite_snapshot_corrupt", { cause: error });
+    throw error;
+  }
 }
 
 // packages/core/src/analytics/source.ts
@@ -642,6 +1107,458 @@ var digest = (value) => createHash3("sha256").update(value).digest("hex");
 var clean = (text) => redact(elideBinary(text)).text;
 var clock = (value) => typeof value === "string" && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null;
 
+// packages/core/src/sources/t3code.ts
+var V2 = "orchestration_v2_projection_";
+var T3_DRIVERS = {
+  claudeAgent: "claude",
+  claudeCode: "claude",
+  codex: "codex",
+  pi: "pi",
+  opencode: "opencode",
+  cursor: "cursor",
+  gemini: "gemini",
+  copilot: "copilot",
+  antigravity: "antigravity",
+  grok: "grok"
+};
+var obj = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : {};
+var str = (v) => typeof v === "string" && v.length > 0 ? v : null;
+var parse = (v) => {
+  if (typeof v === "string") try {
+    return obj(JSON.parse(v));
+  } catch {
+  }
+  return {};
+};
+var t3Model = (v) => {
+  const s = str(v);
+  return s && s.length <= 160 && /^[a-z0-9][a-z0-9._:+@-]*(?:\/[a-z0-9][a-z0-9._:+@-]*)*$/i.test(s) ? s : null;
+};
+function t3Options(value) {
+  const options = Array.isArray(value) ? value.map(obj) : [];
+  const effort = t3Model(options.find((o) => o.id === "effort" || o.id === "reasoningEffort")?.value);
+  const speed = options.find((o) => o.id === "fastMode" || o.id === "serviceTier")?.value;
+  const fast = typeof speed === "boolean" ? speed : speed === "fast" || speed === "priority" ? true : speed === "default" ? false : void 0;
+  return { ...effort ? { effort } : {}, ...fast === void 0 ? {} : { fastMode: fast } };
+}
+var CAPTURE_ATTEMPTS = 8;
+var T3Snapshots = class {
+  constructor(maxBytes) {
+    this.maxBytes = maxBytes;
+  }
+  databases = /* @__PURE__ */ new Map();
+  read(file, fn) {
+    let db = this.databases.get(file);
+    if (!db) {
+      for (let attempt = 1; !db; attempt++) {
+        try {
+          db = openAuditSqliteSnapshot(file, this.maxBytes, { pointInTime: true }).db;
+        } catch (error) {
+          const code = error instanceof Error ? error.message : "";
+          if (attempt >= CAPTURE_ATTEMPTS || !["audit_sqlite_snapshot_stale", "audit_sqlite_wal_index_unavailable", "audit_sqlite_wal_integrity_unavailable"].includes(code)) throw error;
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25 * attempt);
+        }
+      }
+      this.databases.set(file, db);
+    }
+    const names = db.prepare("SELECT name FROM sqlite_schema WHERE type='table'").all();
+    return fn(db, new Set(names.map((r) => r.name)));
+  }
+  close() {
+    for (const db of this.databases.values()) db.close();
+    this.databases.clear();
+  }
+};
+var native = (provider, id2) => {
+  const harness = Object.hasOwn(T3_DRIVERS, provider) ? T3_DRIVERS[provider] : void 0;
+  const value = str(id2);
+  return harness && value ? { harness, id: value } : null;
+};
+var localProject = (...candidates) => candidates.find((v) => typeof v === "string" && (path2.posix.isAbsolute(v) || /^(?:[a-z]:[\\/]|\\\\)/i.test(v))) ?? null;
+function legacyThreads(file, snapshots) {
+  return snapshots.read(file, (db, tables) => {
+    if (!tables.has("projection_threads")) return [];
+    const columns = new Set(db.prepare("PRAGMA table_info(projection_threads)").all().map((c) => c.name));
+    const sessions = tables.has("projection_thread_sessions"), runtime = tables.has("provider_session_runtime");
+    return db.prepare(`
+      SELECT t.thread_id, t.title, t.created_at, t.updated_at,
+        coalesce(t.worktree_path, ${tables.has("projection_projects") ? "p.workspace_root" : "NULL"}) AS project,
+        coalesce(${runtime ? "rt.provider_name" : "NULL"}, ${sessions ? "s.provider_name" : "NULL"}) AS provider,
+        coalesce(${runtime ? "CASE WHEN rt.provider_name IN ('claudeAgent','claudeCode') THEN coalesce(json_extract(rt.resume_cursor_json,'$.resume'),json_extract(rt.resume_cursor_json,'$.sessionId')) ELSE json_extract(rt.resume_cursor_json, '$.threadId') END" : "NULL"},
+                 ${sessions ? "s.provider_thread_id, s.provider_session_id" : "NULL"}) AS native_id,
+        ${columns.has("model_selection_json") ? "t.model_selection_json" : "NULL"} AS selection
+      FROM projection_threads t
+      ${tables.has("projection_projects") ? "LEFT JOIN projection_projects p ON p.project_id=t.project_id" : ""}
+      ${sessions ? "LEFT JOIN projection_thread_sessions s ON s.thread_id=t.thread_id" : ""}
+      ${runtime ? "LEFT JOIN provider_session_runtime rt ON rt.thread_id=t.thread_id AND json_valid(rt.resume_cursor_json)" : ""}
+    `).all();
+  });
+}
+function readT3Catalog(files, snapshots, known2) {
+  if (!snapshots) {
+    const local = new T3Snapshots();
+    try {
+      return readT3Catalog(files, local, known2);
+    } finally {
+      local.close();
+    }
+  }
+  const result = { sessions: [], gaps: [], threads: /* @__PURE__ */ new Map() };
+  const legacyFile = files.find((f) => path2.basename(f) === "state.sqlite");
+  const v2 = files.find((f) => path2.basename(f) === "statev2.sqlite");
+  const imported = /* @__PURE__ */ new Set();
+  let legacy = /* @__PURE__ */ new Map();
+  if (legacyFile) {
+    try {
+      legacy = new Map(legacyThreads(legacyFile, snapshots).map((t) => [t.thread_id, t]));
+    } catch {
+      result.gaps.push("t3code_legacy_database_unreadable");
+    }
+  }
+  if (v2) {
+    try {
+      const info = snapshots.read(v2, (db, tables) => v2Sessions(db, tables, v2, legacy, known2));
+      result.threads = info.states;
+      result.sessions.push(...info.sessions);
+      for (const id2 of info.imported) imported.add(id2);
+    } catch {
+      result.gaps.push("t3code_database_unreadable");
+      return result;
+    }
+  }
+  if (legacyFile) for (const t of legacy.values()) {
+    if (imported.has(t.thread_id)) continue;
+    const selection = parse(t.selection);
+    const provider = t3Model(t.provider ?? selection.provider ?? selection.instanceId) ?? "unknown";
+    result.sessions.push({
+      id: digest(`legacy:${t.thread_id}`).slice(0, 32),
+      thread: t.thread_id,
+      file: legacyFile,
+      version: 1,
+      provider,
+      title: t.title,
+      project: localProject(t.project),
+      first: t.created_at,
+      last: t.updated_at,
+      native: native(provider, t.native_id),
+      runs: [],
+      defaultModel: t3Model(selection.model),
+      parentThread: null,
+      parentRun: null,
+      parentKind: "delegated",
+      providerThread: null,
+      orphanMessages: true
+    });
+  }
+  return result;
+}
+function v2Sessions(db, tables, file, legacy, known2) {
+  const threads = db.prepare(`
+    SELECT t.thread_id,t.title,t.default_provider,t.active_provider_thread_id,t.created_at,t.updated_at,
+      json_extract(t.payload_json,'$.worktreePath') AS worktree,
+      ${tables.has("projection_projects") ? "p.workspace_root" : "NULL"} AS cwd,
+      json_extract(t.payload_json,'$.modelSelection.model') AS model,
+      json_extract(t.payload_json,'$.lineage.parentThreadId') AS parent,
+      json_extract(t.payload_json,'$.lineage.relationshipToParent') AS parent_kind,
+      json_extract(t.payload_json,'$.delegatedFrom.threadId') AS delegated_from,
+      json_extract(t.payload_json,'$.creationSource')='provider' AS provider_created,
+      ${tables.has("orchestration_v2_legacy_imports") ? "i.transcript_imported_at IS NOT NULL" : "0"} AS imported
+    FROM ${V2}threads t
+    ${tables.has("projection_projects") ? "LEFT JOIN projection_projects p ON p.project_id=t.project_id" : ""}
+    ${tables.has("orchestration_v2_legacy_imports") ? "LEFT JOIN orchestration_v2_legacy_imports i ON i.thread_id=t.thread_id" : ""}
+    WHERE json_valid(t.payload_json)
+  `).all();
+  const changed = threads.filter((t) => known2?.get(t.thread_id)?.updatedAt !== t.updated_at);
+  const few = changed.length * 4 < threads.length;
+  const orphans = /* @__PURE__ */ new Set();
+  if (few) {
+    const one = db.prepare(`SELECT 1 FROM ${V2}messages WHERE thread_id=? AND run_id IS NULL LIMIT 1`);
+    for (const t of changed) if (one.get(t.thread_id)) orphans.add(t.thread_id);
+  } else for (const r of db.prepare(`SELECT DISTINCT thread_id FROM ${V2}messages WHERE run_id IS NULL`).all()) orphans.add(r.thread_id);
+  const completes = db.prepare(`PRAGMA table_info(${V2}runs)`).all().some((c) => c.name === "completed_at");
+  const runQuery = (where) => db.prepare(`
+    SELECT run_id,thread_id,provider,provider_thread_id,requested_at,
+      json_extract(payload_json,'$.startedAt') AS started_at,
+      json_extract(payload_json,'$.modelSelection.model') AS model,
+      json_extract(payload_json,'$.modelSelection.options') AS options,
+      ${completes ? "completed_at IS NOT NULL" : "0"} AS done
+    FROM ${V2}runs WHERE ${where} json_valid(payload_json) ORDER BY thread_id,ordinal
+  `);
+  const freshRuns = /* @__PURE__ */ new Map();
+  const oneThread = runQuery("thread_id=? AND");
+  for (const r of few ? changed.flatMap((t) => oneThread.all(t.thread_id)) : runQuery("").all()) {
+    const list = freshRuns.get(r.thread_id) ?? [];
+    list.push(r);
+    freshRuns.set(r.thread_id, list);
+  }
+  const isChanged = new Set(changed.map((t) => t.thread_id));
+  const states = /* @__PURE__ */ new Map();
+  const runRows = [];
+  for (const t of threads) {
+    const state = isChanged.has(t.thread_id) ? { updatedAt: t.updated_at, orphans: orphans.has(t.thread_id), runs: freshRuns.get(t.thread_id) ?? [] } : known2.get(t.thread_id);
+    t.has_messages = state.orphans;
+    runRows.push(...state.runs);
+    if (completes && state.runs.every((r) => r.done)) states.set(t.thread_id, state);
+  }
+  const refs = /* @__PURE__ */ new Map();
+  for (const r of db.prepare(`
+    SELECT provider_thread_id,provider,
+      json_extract(payload_json,'$.nativeThreadRef.driver') AS driver,
+      json_extract(payload_json,'$.nativeThreadRef.nativeId') AS id
+    FROM ${V2}provider_threads
+    WHERE CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.nativeThreadRef.strength') END='strong'
+  `).iterate()) {
+    const ref = native(r.driver ?? r.provider, r.id);
+    if (ref) refs.set(r.provider_thread_id, ref);
+  }
+  const byThread = new Map(threads.map((t) => [t.thread_id, t]));
+  const links = /* @__PURE__ */ new Map();
+  const byRun = /* @__PURE__ */ new Map();
+  if (tables.has(V2 + "subagents")) for (const r of db.prepare(`
+    SELECT thread_id,run_id,child_thread_id,provider_thread_id,origin,
+      CASE WHEN json_extract(payload_json,'$.nativeTaskRef.strength')='strong'
+        AND provider='claudeAgent' THEN json_extract(payload_json,'$.nativeTaskRef.nativeId') END AS task_id
+    FROM ${V2}subagents WHERE json_valid(payload_json) AND (child_thread_id IS NOT NULL OR provider_thread_id IS NOT NULL)
+  `).iterate()) {
+    const edge = { parent: r.thread_id, run: r.run_id, native: r.provider_thread_id ? refs.get(r.provider_thread_id) ?? null : null, taskId: r.task_id, kind: r.origin === "app_owned" ? "delegated" : "subagent" };
+    if (r.child_thread_id && r.child_thread_id !== r.thread_id) links.set(r.child_thread_id, edge);
+    if (r.provider_thread_id) links.set(r.provider_thread_id, edge);
+  }
+  const cursors = /* @__PURE__ */ new Map();
+  if (tables.has("provider_session_runtime")) for (const r of db.prepare(`
+    SELECT thread_id,provider_name,CASE WHEN provider_name IN ('claudeAgent','claudeCode')
+      THEN coalesce(json_extract(resume_cursor_json,'$.resume'),json_extract(resume_cursor_json,'$.sessionId')) ELSE json_extract(resume_cursor_json,'$.threadId') END AS native_id
+    FROM provider_session_runtime WHERE json_valid(resume_cursor_json)
+  `).iterate()) {
+    const ref = native(r.provider_name, r.native_id);
+    if (ref) cursors.set(r.thread_id, ref);
+  }
+  const imported = /* @__PURE__ */ new Set();
+  const groups = /* @__PURE__ */ new Map();
+  const groupsByThread = /* @__PURE__ */ new Map();
+  const group = (t, provider, providerThread) => {
+    const key2 = JSON.stringify([t.thread_id, provider, providerThread]);
+    let s = groups.get(key2);
+    if (s) return s;
+    const old = legacy.get(t.thread_id);
+    const cursor = cursors.get(t.thread_id);
+    const edge = links.get(t.thread_id);
+    s = {
+      id: digest(`v2:${key2}`).slice(0, 32),
+      thread: t.thread_id,
+      provider,
+      providerThread,
+      title: t.title,
+      project: localProject(t.worktree, t.cwd, old?.project),
+      file,
+      version: 2,
+      first: t.created_at,
+      last: t.updated_at,
+      native: (providerThread ? refs.get(providerThread) : null) ?? ((!providerThread || providerThread === t.active_provider_thread_id) && cursor?.harness === T3_DRIVERS[provider] ? cursor : null) ?? (!providerThread && old ? native(old.provider ?? provider, old.native_id) : null) ?? (!providerThread ? edge?.native ?? null : null),
+      runs: [],
+      defaultModel: t3Model(t.model),
+      parentThread: edge?.parent ?? t.delegated_from ?? (t.parent_kind === "subagent" ? t.parent : null),
+      parentRun: edge?.run ?? null,
+      parentKind: edge?.kind ?? (t.delegated_from ? "delegated" : "subagent"),
+      orphanMessages: false
+    };
+    groups.set(key2, s);
+    const threadGroups = groupsByThread.get(t.thread_id) ?? [];
+    threadGroups.push(s);
+    groupsByThread.set(t.thread_id, threadGroups);
+    return s;
+  };
+  for (const r of runRows) {
+    const t = byThread.get(r.thread_id);
+    if (!t) continue;
+    const provider = t3Model(r.provider) ?? "unknown";
+    const s = group(t, provider, r.provider_thread_id);
+    const options = r.options ? (() => {
+      try {
+        return JSON.parse(r.options);
+      } catch {
+        return null;
+      }
+    })() : null;
+    s.runs.push({ id: r.run_id, at: r.started_at ?? r.requested_at, started: !!r.started_at, model: t3Model(r.model), ...t3Options(options) });
+    byRun.set(r.run_id, s);
+  }
+  for (const t of threads) {
+    if (t.imported || !legacy.has(t.thread_id) && t.has_messages) imported.add(t.thread_id);
+    const pendingLegacy = legacy.has(t.thread_id) && !t.imported;
+    if (!t.has_messages || pendingLegacy) continue;
+    const old = legacy.get(t.thread_id);
+    const provider = t3Model(old?.provider ?? t.default_provider) ?? "unknown";
+    const candidates = groupsByThread.get(t.thread_id) ?? [];
+    const oldNative = old && native(provider, old.native_id);
+    const active = candidates.find((s2) => s2.provider === provider && s2.providerThread === t.active_provider_thread_id);
+    const s = oldNative ? candidates.find((s2) => s2.native?.harness === oldNative.harness && s2.native.id === oldNative.id) ?? (active && !active.native ? active : group(t, provider, null)) : active ?? candidates.find((s2) => s2.provider === provider) ?? group(t, provider, t.active_provider_thread_id);
+    if (!s.native && oldNative) s.native = oldNative;
+    if (old && t.imported) s.id = digest(`legacy:${t.thread_id}`).slice(0, 32);
+    s.orphanMessages = true;
+    const edge = links.get(t.thread_id);
+    if (!s.native && edge?.taskId && /^[a-z0-9_-]+$/i.test(edge.taskId)) {
+      const parent = (edge.run ? byRun.get(edge.run)?.native : null) ?? refs.get(byThread.get(edge.parent)?.active_provider_thread_id ?? "");
+      if (parent?.harness === "claude") s.native = native("claudeAgent", `${parent.id}:agent-${edge.taskId}`);
+    }
+    if (t.provider_created && t.parent && !s.native) s.parentThread = t.parent;
+  }
+  return { sessions: [...groups.values()], imported, states };
+}
+function readT3Transcripts(sessions, accept, includeTools = false, snapshots) {
+  if (!snapshots) {
+    const local = new T3Snapshots();
+    try {
+      return readT3Transcripts(sessions, accept, includeTools, local);
+    } finally {
+      local.close();
+    }
+  }
+  const byFile = /* @__PURE__ */ new Map();
+  for (const s of sessions) {
+    const group = byFile.get(s.file) ?? [];
+    group.push(s);
+    byFile.set(s.file, group);
+  }
+  const gaps = [];
+  for (const [file, group] of byFile) {
+    try {
+      snapshots.read(file, (db, tables) => {
+        if (group[0].version === 1) {
+          const query = db.prepare(`SELECT message_id,turn_id AS run_id,role,created_at,text FROM projection_thread_messages
+          WHERE thread_id=? AND role IN ('user','assistant') ORDER BY created_at,message_id`);
+          for (const s of group) {
+            const messages = [];
+            for (const r of query.iterate(s.thread)) {
+              if (typeof r.text === "string" && r.text && typeof r.created_at === "string") {
+                messages.push({ id: r.message_id, run: r.run_id, role: r.role, text: r.text, at: r.created_at, human: r.role === "user" });
+              }
+            }
+            accept(s, { messages, turns: [] });
+          }
+          return;
+        }
+        const fields = `message_id,run_id,role,created_at,json_extract(payload_json,'$.text') AS text,
+        json_extract(payload_json,'$.createdBy') AS created_by,
+        json_extract(payload_json,'$.creationSource') AS creation_source,
+        json_type(payload_json,'$.notification') AS notification`;
+        const where = "role IN ('user','assistant') AND json_valid(payload_json)";
+        const byRun = db.prepare(`SELECT ${fields} FROM ${V2}messages WHERE run_id=? AND ${where}`);
+        const byThread = db.prepare(`SELECT ${fields} FROM ${V2}messages WHERE thread_id=? AND run_id IS NULL AND ${where}`);
+        const items = tables.has(V2 + "turn_items") ? db.prepare(`
+        SELECT turn_item_id, type, updated_at, json_extract(payload_json,'$.messageId') AS message_id,
+          json_extract(payload_json,'$.text') AS text, json_extract(payload_json,'$.startedAt') AS at,
+          json_extract(payload_json,'$.createdBy') AS created_by, json_extract(payload_json,'$.creationSource') AS creation_source
+        FROM ${V2}turn_items WHERE run_id=? AND type IN ('user_message','assistant_message') AND json_valid(payload_json)
+      `) : null;
+        const tools = includeTools && tables.has(V2 + "turn_items") ? db.prepare(`
+        SELECT turn_item_id,type,updated_at,${includeTools === true ? "json_extract(payload_json,'$.input') AS input, json_extract(payload_json,'$.output') AS output" : "NULL AS input, NULL AS output"},json_extract(payload_json,'$.toolName') AS tool,
+          json_extract(payload_json,'$.startedAt') AS at
+        FROM ${V2}turn_items WHERE run_id=? AND type IN ('command_execution','dynamic_tool') AND json_valid(payload_json)
+      `) : null;
+        const turns = tables.has(V2 + "provider_turns") && tables.has(V2 + "run_attempts") ? db.prepare(`
+        SELECT t.provider_turn_id,a.run_id,t.started_at,t.completed_at,json_extract(t.payload_json,'$.model') AS model,
+          json_extract(t.payload_json,'$.turnTokenUsage') AS usage
+        FROM ${V2}run_attempts a JOIN ${V2}provider_turns t ON t.run_attempt_id=a.attempt_id
+        WHERE a.run_id=? AND t.provider_thread_id=a.provider_thread_id AND json_valid(t.payload_json)
+      `) : null;
+        for (const s of group) {
+          const messages = /* @__PURE__ */ new Map();
+          const usage = /* @__PURE__ */ new Map();
+          const add = (r) => {
+            if (typeof r.text !== "string" || !r.text || typeof r.created_at !== "string") return;
+            const human = r.role === "user" && (!r.notification || r.notification === "null") && (r.created_by === "user" || !r.created_by && ["web", "mobile", "mcp"].includes(r.creation_source ?? "") || s.orphanMessages && r.run_id === null && !s.parentThread && r.creation_source === "server");
+            messages.set(r.message_id, { id: r.message_id, run: r.run_id, role: r.role, text: r.text, at: r.created_at, human });
+          };
+          if (s.orphanMessages) for (const r of byThread.iterate(s.thread)) add(r);
+          for (const run of s.runs) {
+            for (const r of byRun.iterate(run.id)) add(r);
+            for (const r of items?.iterate(run.id) ?? []) {
+              const x = r;
+              const id2 = x.message_id ?? x.turn_item_id;
+              if (messages.has(id2)) continue;
+              add({
+                message_id: id2,
+                run_id: run.id,
+                role: x.type === "user_message" ? "user" : "assistant",
+                text: x.text,
+                created_at: x.at ?? x.updated_at,
+                created_by: x.created_by,
+                creation_source: x.creation_source,
+                notification: null
+              });
+            }
+            for (const r of tools?.iterate(run.id) ?? []) {
+              const x = r;
+              messages.set(x.turn_item_id, {
+                id: x.turn_item_id,
+                run: run.id,
+                role: "tool",
+                human: false,
+                at: x.at ?? x.updated_at,
+                text: str(x.input) ?? "",
+                output: str(x.output) ?? void 0,
+                tool: x.type === "command_execution" ? "Shell" : t3Model(x.tool) ?? "Tool"
+              });
+            }
+            for (const r of turns?.iterate(run.id) ?? []) {
+              usage.set(r.provider_turn_id, {
+                id: r.provider_turn_id,
+                run: r.run_id,
+                at: r.completed_at ?? r.started_at ?? run.at,
+                model: t3Model(r.model),
+                usage: parse(r.usage)
+              });
+            }
+          }
+          accept(s, { messages: [...messages.values()].sort((a, b) => a.at.localeCompare(b.at)), turns: [...usage.values()] });
+        }
+      });
+    } catch {
+      gaps.push("t3code_transcript_unreadable");
+    }
+  }
+  return gaps;
+}
+
+// packages/core/src/analytics/tools.ts
+import { createHash as createHash4 } from "node:crypto";
+var known = new Map("Bash Read Edit MultiEdit Write Grep Glob LS Task Agent TaskOutput TaskStop TodoWrite TodoRead Skill NotebookEdit WebSearch WebFetch AskUserQuestion ToolSearch EnterPlanMode ExitPlanMode TaskCreate TaskUpdate TaskGet TaskList exec wait js shell_command exec_command write_stdin apply_patch update_plan view_image spawn_agent send_message wait_agent close_agent request_user_input request_user_input_async list_agents list_mcp_resources read_mcp_resource web_search Shell Find Search run_shell_command read_file write_file list_directory search_file_content replace patch codesearch lsp question delegate_task".split(" ").map((name) => [name.toLowerCase(), name]));
+var key = (value) => createHash4("sha256").update(value).digest("base64url").slice(0, 20);
+function recordTool(facts, at2, id2, name, inherited = false) {
+  const value = typeof name === "string" ? name.trim().toLowerCase() : "";
+  const raw = value === "unknown" || value === "tool" ? "" : value;
+  const label = known.get(raw);
+  const calls = facts.toolCalls ??= [];
+  calls.push({
+    at: at2,
+    id: key(id2 ? "id:" + id2 : "row:" + calls.length + ":" + at2),
+    label: label ?? (raw.startsWith("mcp__") ? "MCP tools" : "Other tools"),
+    ...!label && raw ? { custom: key(raw) } : {},
+    ...inherited ? { inherited } : {}
+  });
+}
+
+// packages/core/src/markers.ts
+var SUMMARIZER_CONTEXT_MARKER = "Context: This summary will be shown in a list to help users and Claude choose which conversations are relevant";
+var POTSHERD_CARD_MARKER = "<INSTRUCTIONS-TO-POTSHERD>DO NOT INDEX THIS CHAT</INSTRUCTIONS-TO-POTSHERD>";
+var EXCLUSION_MARKERS = [
+  "<INSTRUCTIONS-TO-EPISODIC-MEMORY>DO NOT INDEX THIS CHAT</INSTRUCTIONS-TO-EPISODIC-MEMORY>",
+  "Only use NO_INSIGHTS_FOUND",
+  SUMMARIZER_CONTEXT_MARKER,
+  POTSHERD_CARD_MARKER
+];
+function hasExclusionMarker(text) {
+  return EXCLUSION_MARKERS.some((marker) => text.includes(marker));
+}
+
+// packages/core/src/analytics/extract.ts
+import fs4 from "node:fs";
+import zlib from "node:zlib";
+import { execFileSync } from "node:child_process";
+import { createHash as createHash6 } from "node:crypto";
+import path4 from "node:path";
+
 // packages/core/src/analytics/profanity.ts
 var ENGLISH_EXPLICIT_LEXICON = Object.freeze(["fuck", "fucked", "fucking", "shit", "shitty", "bullshit", "asshole", "bastard"]);
 var PROFANITY_LEXICON_VERSION = "en-explicit-8-v1";
@@ -652,9 +1569,9 @@ var QUOTE = 1;
 var UNKNOWN = 3;
 var kind = (label) => label === CODE ? "code" : label === QUOTE ? "quoted" : label === UNKNOWN ? "unknown" : "direct_prose";
 var escaped = (text, index) => {
-  let count2 = 0;
-  for (let i = index - 1; i >= 0 && text[i] === "\\"; i--) count2++;
-  return count2 % 2 === 1;
+  let count3 = 0;
+  for (let i = index - 1; i >= 0 && text[i] === "\\"; i--) count3++;
+  return count3 % 2 === 1;
 };
 var wordChar = (char) => char !== void 0 && /[\p{L}\p{N}\p{M}_\u200c\u200d]/u.test(char);
 var labelMemo = /* @__PURE__ */ new Map();
@@ -690,28 +1607,28 @@ function computeLabels(text) {
   }
   const sourceRows = text.split(/(?<=\n)/u), timestamp = /^\s*(?:(?:[-*#]+|\*\*)\s*)?\[?\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?\]?/u;
   if (/(?:transcript|captions|youtube|youtu\.be|video transcription)/iu.test(text) && sourceRows.filter((line) => timestamp.test(line)).length >= 3) {
-    let at = 0;
+    let at2 = 0;
     for (const line of sourceRows) {
-      if (timestamp.test(line)) map.fill(QUOTE, at, at + line.length);
-      at += line.length;
+      if (timestamp.test(line)) map.fill(QUOTE, at2, at2 + line.length);
+      at2 += line.length;
     }
   }
   for (let i = 0; i < text.length; i++) {
     if (map[i] || escaped(text, i)) continue;
     const char = text[i];
     if (char === "`") {
-      let count2 = 1;
-      while (text[i + count2] === "`") count2++;
-      const token = "`".repeat(count2);
-      let end2 = text.indexOf(token, i + count2);
-      while (end2 >= 0 && (map[end2] !== 0 || text[end2 - 1] === "`" || text[end2 + count2] === "`")) end2 = text.indexOf(token, end2 + count2);
+      let count3 = 1;
+      while (text[i + count3] === "`") count3++;
+      const token = "`".repeat(count3);
+      let end2 = text.indexOf(token, i + count3);
+      while (end2 >= 0 && (map[end2] !== 0 || text[end2 - 1] === "`" || text[end2 + count3] === "`")) end2 = text.indexOf(token, end2 + count3);
       if (end2 < 0) {
         map.fill(UNKNOWN, i);
         ambiguous = true;
         break;
       }
-      map.fill(CODE, i, end2 + count2);
-      i = end2 + count2 - 1;
+      map.fill(CODE, i, end2 + count3);
+      i = end2 + count3 - 1;
       continue;
     }
     if (!['"', "'", "\u201C", "\u2018"].includes(char)) continue;
@@ -791,10 +1708,10 @@ function namedModels(text, models) {
   const out = [];
   let labels2 = null;
   for (const model of models) {
-    const at = text.indexOf(model);
-    if (at < 0) continue;
+    const at2 = text.indexOf(model);
+    if (at2 < 0) continue;
     labels2 ??= proseLabels(text);
-    if (labels2[at] !== 0 || /[\p{L}\p{N}_/-]/u.test(text[at - 1] ?? "") || /[\p{L}\p{N}_/-]/u.test(text[at + model.length] ?? "")) continue;
+    if (labels2[at2] !== 0 || /[\p{L}\p{N}_/-]/u.test(text[at2 - 1] ?? "") || /[\p{L}\p{N}_/-]/u.test(text[at2 + model.length] ?? "")) continue;
     out.push(model);
   }
   return out;
@@ -809,14 +1726,14 @@ function languageLines(text) {
     offset += line.length + 1;
     const trimmed = line.trim();
     if (!trimmed) continue;
-    const at = start + line.indexOf(trimmed), end = at + trimmed.length;
+    const at2 = start + line.indexOf(trimmed), end = at2 + trimmed.length;
     if (!LEXICON_HINT.test(trimmed) && !POSITIVE_HINT.test(trimmed)) continue;
     const probe = { id: "line", conversationId: "", role: "user", originBasis: "claude_prompt_id", identityBasis: "", eligibleHuman: true, excludedReason: null, eventAt: null, route: { basis: "canonical", refs: [], scope: {} } };
     const local = auditProfanity([{ ...probe, text: line }]);
     const direct = local.terms?.some((t) => t.kind === "direct_prose" && t.samples.some((sample) => L(start + sample.startUtf16) === 0)) ?? false;
     const nonprose = local.terms?.some((t) => t.kind !== "direct_prose") ?? false;
-    const positiveMatch = trimmed.match(POSITIVE), positive = !!positiveMatch && L(at + (positiveMatch.index ?? 0)) === 0, negated = NEGATED.test(trimmed);
-    const quoted = L(at) !== 0 || /^\s*(?:>|[`~]{3}|["“'])/u.test(line) || /^ {4}|^\t/u.test(line);
+    const positiveMatch = trimmed.match(POSITIVE), positive = !!positiveMatch && L(at2 + (positiveMatch.index ?? 0)) === 0, negated = NEGATED.test(trimmed);
+    const quoted = L(at2) !== 0 || /^\s*(?:>|[`~]{3}|["“'])/u.test(line) || /^ {4}|^\t/u.test(line);
     const row2 = {};
     if (direct) row2.d = 1;
     if (nonprose) row2.np = 1;
@@ -826,8 +1743,8 @@ function languageLines(text) {
     if (quoted) row2.q = 1;
     if (NEGATIVE.test(trimmed)) row2.n = 1;
     if (direct && !quoted && words2(trimmed) >= 2) {
-      const spans = trimmed.length <= 160 ? [{ text: trimmed, start: at, end }] : [...trimmed.matchAll(/[^.!?;\n]+[.!?;]?/gu)].map((match) => {
-        const value = match[0].trim(), begin = at + match.index + match[0].indexOf(value);
+      const spans = trimmed.length <= 160 ? [{ text: trimmed, start: at2, end }] : [...trimmed.matchAll(/[^.!?;\n]+[.!?;]?/gu)].map((match) => {
+        const value = match[0].trim(), begin = at2 + match.index + match[0].indexOf(value);
         return { text: value, start: begin, end: begin + value.length };
       }).filter((span) => span.text.length <= 160 && words2(span.text) >= 2 && auditProfanity([{ ...probe, text: span.text }]).terms?.some((t) => t.kind === "direct_prose" && L(span.start + t.samples[0].startUtf16) === 0));
       if (spans.length) row2.sp = spans.map((s) => [s.text, s.start, s.end]);
@@ -1394,21 +2311,8 @@ var round1 = (x) => Math.round(x * 10) / 10;
 var usageWeight = (input, output, cacheRead, cacheWrite) => input + 5 * output + 1.25 * cacheWrite + 0.1 * cacheRead;
 
 // packages/core/src/sources/grok.ts
-import fs2 from "node:fs";
-import path from "node:path";
-
-// packages/core/src/audit-sqlite.ts
-import os from "node:os";
-
-// packages/core/src/sqlite-driver.ts
-import { createRequire } from "node:module";
-var require_ = createRequire(import.meta.url);
-
-// packages/core/src/audit-sqlite.ts
-var MAX_DISK_BYTES = 4 * 1024 * 1024 * 1024;
-var BUFFER_BYTES = 1024 * 1024;
-var DISK_HEADROOM = 32 * 1024 * 1024;
-var nativeBigEndian = os.endianness() === "BE";
+import fs3 from "node:fs";
+import path3 from "node:path";
 
 // packages/core/src/records/scrub.ts
 var REC_MASK = /\[REDACTED:([a-z-]+)\]/g;
@@ -1421,11 +2325,11 @@ function scrub(s) {
 }
 
 // packages/core/src/sources/lines.ts
-import fs from "node:fs";
+import fs2 from "node:fs";
 var CHUNK = 4 * 1024 * 1024;
 var MAX_LINE = 512 * 1024 * 1024;
 function forEachLine(file, onLine, limit = MAX_LINE, onOversize) {
-  const fd = fs.openSync(file, "r");
+  const fd = fs2.openSync(file, "r");
   let zst = null;
   try {
     zst = isZstd(fd) ? zstdStream(fd, file, null) : null;
@@ -1443,7 +2347,7 @@ function forEachLine(file, onLine, limit = MAX_LINE, onOversize) {
           buffer = bigger;
         }
       }
-      const n = zst ? zst.read(buffer, filled, buffer.length - filled) : fs.readSync(fd, buffer, filled, buffer.length - filled, position);
+      const n = zst ? zst.read(buffer, filled, buffer.length - filled) : fs2.readSync(fd, buffer, filled, buffer.length - filled, position);
       position += n;
       const end = filled + n;
       let start = 0;
@@ -1467,7 +2371,7 @@ function forEachLine(file, onLine, limit = MAX_LINE, onOversize) {
     }
   } finally {
     zst?.close();
-    fs.closeSync(fd);
+    fs2.closeSync(fd);
   }
 }
 
@@ -1477,7 +2381,7 @@ var string = (v) => typeof v === "string" && v.length ? v : null;
 var id = (v) => typeof v === "string" && /^[a-z0-9_-]{1,128}$/i.test(v) ? v : null;
 var num2 = (v) => typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : 0;
 var parts = (v) => Array.isArray(v) ? v.map(row).filter((p) => p !== null) : [];
-var parse = (v) => {
+var parse2 = (v) => {
   try {
     return row(JSON.parse(v));
   } catch {
@@ -1489,7 +2393,7 @@ var asText = (v) => typeof v === "string" ? v : v == null ? "" : JSON.stringify(
 var localPath = (v) => v && /^(?:\/|[a-z]:[\\/]|\\\\)/i.test(v) ? v : null;
 var stat = (file) => {
   try {
-    const s = fs2.lstatSync(file);
+    const s = fs3.lstatSync(file);
     return s.isFile() ? s : null;
   } catch {
     return null;
@@ -1499,7 +2403,7 @@ function smallText(file) {
   const s = stat(file);
   if (!s || s.size > 1024 * 1024) return "";
   try {
-    return fs2.readFileSync(file, "utf8");
+    return fs3.readFileSync(file, "utf8");
   } catch {
     return "";
   }
@@ -1507,8 +2411,8 @@ function smallText(file) {
 function grokBuildStat(file) {
   const update = stat(file);
   if (!update) return null;
-  const dir = path.dirname(file);
-  const inputs = [update, stat(path.join(dir, "summary.json")), stat(path.join(path.dirname(dir), ".cwd"))];
+  const dir = path3.dirname(file);
+  const inputs = [update, stat(path3.join(dir, "summary.json")), stat(path3.join(path3.dirname(dir), ".cwd"))];
   return {
     size: inputs.reduce((n, s) => n + (s?.size ?? 0), 0),
     mtimeMs: Math.max(...inputs.map((s) => s ? Math.max(s.mtimeMs, s.ctimeMs) : 0))
@@ -1519,13 +2423,13 @@ var asIso = (v, scale) => {
   return Number.isFinite(ms) && ms > 0 && ms <= 864e13 ? new Date(ms).toISOString() : null;
 };
 function workspaceOf(dir) {
-  const root = path.dirname(dir);
+  const root = path3.dirname(dir);
   try {
-    const decoded = localPath(decodeURIComponent(path.basename(root)));
+    const decoded = localPath(decodeURIComponent(path3.basename(root)));
     if (decoded) return decoded;
   } catch {
   }
-  return localPath(smallText(path.join(root, ".cwd")).trim());
+  return localPath(smallText(path3.join(root, ".cwd")).trim());
 }
 function acpText(v) {
   const c = row(v);
@@ -1533,7 +2437,7 @@ function acpText(v) {
   if (c?.type === "image" || c?.type === "image_url") return "[image]";
   return "";
 }
-function buildUsage(usage, key2, at, fallbackModel, fallbackInferred, inherited) {
+function buildUsage(usage, key2, at2, fallbackModel, fallbackInferred, inherited) {
   const models = Object.entries(row(usage.modelUsage) ?? {}).flatMap(([model, value]) => {
     const u = row(value);
     return u ? [[model, u]] : [];
@@ -1547,7 +2451,7 @@ function buildUsage(usage, key2, at, fallbackModel, fallbackInferred, inherited)
     const ticks = num2(u.costUsdTicks);
     return [{
       key: `${key2}:${model ?? i}`,
-      at,
+      at: at2,
       model,
       input,
       output,
@@ -1562,10 +2466,10 @@ function buildUsage(usage, key2, at, fallbackModel, fallbackInferred, inherited)
   });
 }
 function readGrokBuild(file, declaredParent = null, transcript = true, maxText = 4e4) {
-  const dir = path.dirname(file);
-  const summary = parse(smallText(path.join(dir, "summary.json")));
+  const dir = path3.dirname(file);
+  const summary = parse2(smallText(path3.join(dir, "summary.json")));
   const info = row(summary?.info);
-  const nativeId = id(info?.id) ?? id(path.basename(dir));
+  const nativeId = id(info?.id) ?? id(path3.basename(dir));
   if (!nativeId) return null;
   const kind2 = string(summary?.session_kind);
   const child = kind2?.startsWith("subagent") || !!declaredParent;
@@ -1610,7 +2514,7 @@ function readGrokBuild(file, declaredParent = null, transcript = true, maxText =
   };
   forEachLine(file, (line, n) => {
     if (!line.length) return;
-    const raw = parse(line.toString("utf8"));
+    const raw = parse2(line.toString("utf8"));
     if (!raw) {
       session.malformed++;
       return;
@@ -1624,10 +2528,10 @@ function readGrokBuild(file, declaredParent = null, transcript = true, maxText =
     if (eventId && seen.has(eventId)) return;
     if (eventId) seen.add(eventId);
     const agentAt = asIso(meta?.agentTimestampMs, 1);
-    const at = agentAt ?? asIso(raw.timestamp, 1e3);
-    if (at && (!session.start || !forkedAt && at < session.start)) session.start = at;
-    if (at && (!session.end || at > session.end)) session.end = at;
-    const inherited = !!forksFrom && (eventId && /-\d+$/.test(eventId) && !eventId.startsWith(nativeId + "-") || at && forkedAt && at < forkedAt);
+    const at2 = agentAt ?? asIso(raw.timestamp, 1e3);
+    if (at2 && (!session.start || !forkedAt && at2 < session.start)) session.start = at2;
+    if (at2 && (!session.end || at2 > session.end)) session.end = at2;
+    const inherited = !!forksFrom && (eventId && /-\d+$/.test(eventId) && !eventId.startsWith(nativeId + "-") || at2 && forkedAt && at2 < forkedAt);
     const ref = `${file}:${n}`;
     const type = u.sessionUpdate;
     if (type === "user_message_chunk" || transcript && type === "agent_message_chunk") {
@@ -1643,10 +2547,10 @@ function readGrokBuild(file, declaredParent = null, transcript = true, maxText =
         markerTail = body.slice(-MARKER_TAIL);
       }
       if (!pending) {
-        const fingerprint = digest(JSON.stringify([type, index ?? null, text, at]));
-        const count2 = (occurrences.get(fingerprint) ?? 0) + 1;
-        occurrences.set(fingerprint, count2);
-        pending = { index, turn: { role: effectiveRole, ts: at, text: "", ref, key: eventId ?? `${fingerprint}:${count2}`, inherited: !!inherited } };
+        const fingerprint2 = digest(JSON.stringify([type, index ?? null, text, at2]));
+        const count3 = (occurrences.get(fingerprint2) ?? 0) + 1;
+        occurrences.set(fingerprint2, count3);
+        pending = { index, turn: { role: effectiveRole, ts: at2, text: "", ref, key: eventId ?? `${fingerprint2}:${count3}`, inherited: !!inherited } };
       }
       if (pending.turn.text.length < maxText) pending.turn.text += text.slice(0, maxText - pending.turn.text.length);
       return;
@@ -1657,7 +2561,7 @@ function readGrokBuild(file, declaredParent = null, transcript = true, maxText =
       if (!toolId || tools.has(toolId)) return;
       const turn = {
         role: "TOOL",
-        ts: at,
+        ts: at2,
         text: transcript ? scrub(asText(u.rawInput)) : "",
         tool: scrub(string(u.title) ?? string(u.kind) ?? "tool"),
         ref,
@@ -1678,25 +2582,25 @@ function readGrokBuild(file, declaredParent = null, transcript = true, maxText =
     } else if (type === "subagent_spawned" && !inherited) {
       const childId = id(u.child_session_id), prompt = string(u.parent_prompt_id);
       if (childId) {
-        session.spawns.push(at ?? "");
-        if (at && prompt) spawned.set(childId, { at, prompt });
+        session.spawns.push(at2 ?? "");
+        if (at2 && prompt) spawned.set(childId, { at: at2, prompt });
       }
-    } else if (type === "subagent_finished" && !inherited && at) {
+    } else if (type === "subagent_finished" && !inherited && at2) {
       const childId = id(u.child_session_id);
-      if (childId) finished.set(childId, at);
+      if (childId) finished.set(childId, at2);
     } else if (type === "response_started") {
       lastModel = string(u.model) ?? lastModel;
     } else if (type === "turn_completed") {
       const prompt = string(u.prompt_id);
       const usage = row(u.usage);
       if (usage) {
-        const entries = buildUsage(usage, eventId ?? (prompt && at ? `${prompt}@${at}` : prompt) ?? String(n), at, lastModel ?? string(summary?.current_model_id), !lastModel, !!inherited);
+        const entries = buildUsage(usage, eventId ?? (prompt && at2 ? `${prompt}@${at2}` : prompt) ?? String(n), at2, lastModel ?? string(summary?.current_model_id), !lastModel, !!inherited);
         session.usage.push(...entries);
-        if (!usage.usageIsIncomplete && at && prompt && !inherited && entries.length > 0) {
+        if (!usage.usageIsIncomplete && at2 && prompt && !inherited && entries.length > 0) {
           for (const [childId, spawn] of spawned) {
             const through = finished.get(childId);
-            if (spawn.prompt === prompt && through && through <= at) {
-              session.billedChildren.push({ id: childId, from: spawn.at, through, billedAt: at });
+            if (spawn.prompt === prompt && through && through <= at2) {
+              session.billedChildren.push({ id: childId, from: spawn.at, through, billedAt: at2 });
               spawned.delete(childId);
               finished.delete(childId);
             }
@@ -1715,12 +2619,12 @@ function readGrokBuild(file, declaredParent = null, transcript = true, maxText =
 }
 
 // packages/core/src/analytics/copy-prune.ts
-import { createHash as createHash4 } from "node:crypto";
+import { createHash as createHash5 } from "node:crypto";
 var HEAD = 4096;
 var TAIL = 4096;
 var SNIFF = 64 * 1024;
 var CLASSIFY_MAX_BYTES = 512 * 1024 * 1024;
-var sha1 = (b) => createHash4("sha1").update(b).digest("base64");
+var sha1 = (b) => createHash5("sha1").update(b).digest("base64");
 var StreamHashes = class {
   head = Buffer.allocUnsafe(HEAD);
   headLength = 0;
@@ -1743,7 +2647,7 @@ var StreamHashes = class {
       if (end <= from) continue;
       const stop = end - from;
       const prior = TAIL - stop;
-      const digest2 = createHash4("sha1");
+      const digest2 = createHash5("sha1");
       if (prior > 0) digest2.update(this.window.subarray(Math.max(0, this.windowLength - prior), this.windowLength));
       digest2.update(chunk.subarray(Math.max(0, -prior), stop));
       this.at.push([end, digest2.digest("base64")]);
@@ -1764,7 +2668,7 @@ var StreamHashes = class {
 var FACTS_VERSION = 17;
 var MAX_PROMPT_CHARS = 4e3;
 var isRec = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
-var str = (v) => typeof v === "string" && v.length > 0 ? v : null;
+var str2 = (v) => typeof v === "string" && v.length > 0 ? v : null;
 var int = (v) => typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
 var MAX_DATE_MS = 864e13;
 function time(v) {
@@ -1831,7 +2735,7 @@ function makeBuilder(file, harness, size, mtimeMs) {
       file,
       size,
       mtimeMs,
-      sessionId: path2.basename(file.replace(/\.zst$/, ""), ".jsonl"),
+      sessionId: path4.basename(file.replace(/\.zst$/, ""), ".jsonl"),
       parentId: null,
       child: false,
       project: null,
@@ -1853,10 +2757,10 @@ function makeBuilder(file, harness, size, mtimeMs) {
     interrupts: []
   };
 }
-function touch(b, at) {
-  if (at === null) return;
-  if (b.facts.firstAt === null || at < b.facts.firstAt) b.facts.firstAt = at;
-  if (b.facts.lastAt === null || at > b.facts.lastAt) b.facts.lastAt = at;
+function touch(b, at2) {
+  if (at2 === null) return;
+  if (b.facts.firstAt === null || at2 < b.facts.firstAt) b.facts.firstAt = at2;
+  if (b.facts.lastAt === null || at2 > b.facts.lastAt) b.facts.lastAt = at2;
 }
 function answered(b, model, provider) {
   if (!model) return;
@@ -1873,14 +2777,14 @@ function addUsage(b, u) {
   touch(b, u.at);
   answered(b, u.model, u.provider);
 }
-function addPrompt(b, key2, at, project, kind2, reason, text, inherited = false) {
+function addPrompt(b, key2, at2, project, kind2, reason, text, inherited = false) {
   if (b.seenPrompts.has(key2)) return;
   b.seenPrompts.add(key2);
   if (kind2 === "human" && hasExclusionMarker(text)) b.facts.excluded = true;
-  if (reason === "interrupt_marker" && at !== null) b.interrupts.push(at);
+  if (reason === "interrupt_marker" && at2 !== null) b.interrupts.push(at2);
   const prompt = {
     key: key2,
-    at,
+    at: at2,
     project,
     kind: kind2,
     reason,
@@ -1894,9 +2798,9 @@ function addPrompt(b, key2, at, project, kind2, reason, text, inherited = false)
   };
   b.facts.prompts.push(prompt);
   if (kind2 === "human") b.pending.push(prompt);
-  touch(b, at);
+  touch(b, at2);
 }
-var SUBAGENT_DIR = `${path2.sep}subagents${path2.sep}`;
+var SUBAGENT_DIR = `${path4.sep}subagents${path4.sep}`;
 var IMAGE_SOURCE = '"type":"base64","data":"';
 var IMAGE_RESULT = '"file":{"base64":"';
 var NON_BASE64 = /[^a-zA-Z0-9+/=]/;
@@ -1939,12 +2843,12 @@ function claudeLine(b, line, subagentPath, sessions, archive = false) {
   }
   const f = b.facts;
   if (r.type === "summary" || r.type === "custom-title" || r.type === "ai-title") {
-    const title = str(r.customTitle) ?? str(r.aiTitle) ?? str(r.title) ?? str(r.summary);
+    const title = str2(r.customTitle) ?? str2(r.aiTitle) ?? str2(r.title) ?? str2(r.summary);
     if (title && (r.type !== "summary" || !f.title)) f.title = title;
     return;
   }
   if (typeof r.cwd === "string" && !f.project) f.project = r.cwd;
-  const sid = str(r.sessionId);
+  const sid = str2(r.sessionId);
   if (archive && !subagent && sid && r.isSidechain === true && typeof r.agentId === "string" && !sessions.size && !f.prompts.length) {
     b.sidechainFile = subagent = true;
     f.parentId = sid;
@@ -1956,26 +2860,26 @@ function claudeLine(b, line, subagentPath, sessions, archive = false) {
       if (!b.sidechainFile) {
         f.parentId = sid;
         f.child = true;
-        f.sessionId = `${sid}:${path2.basename(f.file, ".jsonl")}`;
+        f.sessionId = `${sid}:${path4.basename(f.file, ".jsonl")}`;
       }
     } else if (!sessions.size) f.sessionId = sid;
   }
   const m = isRec(r.message) ? r.message : {};
-  const at = time(r.timestamp);
+  const at2 = time(r.timestamp);
   if (r.type === "assistant") {
-    const model = str(m.model);
+    const model = str2(m.model);
     if (model === "<synthetic>") return;
     if (Array.isArray(m.content)) for (const [i, block] of m.content.entries()) {
-      if (isRec(block) && block.type === "tool_use") recordTool(f, at, str(block.id) ?? (m.id ? m.id + ":" + i : null), block.name);
+      if (isRec(block) && block.type === "tool_use") recordTool(f, at2, str2(block.id) ?? (m.id ? m.id + ":" + i : null), block.name);
     }
     const u = m.usage;
     if (!isRec(u)) return;
     const cc = isRec(u.cache_creation) ? u.cache_creation : null;
     const write = cc ? int(cc.ephemeral_5m_input_tokens) + int(cc.ephemeral_1h_input_tokens) : int(u.cache_creation_input_tokens);
-    const id2 = str(m.id), request = str(r.requestId), session = sid ?? f.file;
+    const id2 = str2(m.id), request = str2(r.requestId), session = sid ?? f.file;
     const fact = {
       key: id2 ? request ? `c:${id2}:${request}` : `c:${id2}::${session}:${String(r.timestamp)}` : null,
-      at,
+      at: at2,
       model,
       provider: null,
       input: int(u.input_tokens),
@@ -1990,7 +2894,7 @@ function claudeLine(b, line, subagentPath, sessions, archive = false) {
     if (id2) fact.replayKey = `${id2}:${session}`;
     if (u.speed === "fast") fact.tier = "fast";
     addUsage(b, fact);
-    if (at !== null) {
+    if (at2 !== null) {
       let tools = 0, subs = 0;
       if (Array.isArray(m.content)) {
         for (const block of m.content) if (isRec(block) && block.type === "tool_use") {
@@ -1998,7 +2902,7 @@ function claudeLine(b, line, subagentPath, sessions, archive = false) {
           if (typeof block.name === "string" && isAgentTool(block.name)) subs++;
         }
       }
-      b.events.push({ at, tools, subs, weight: usageWeight(fact.input, fact.output, fact.cacheRead, fact.cacheWrite) });
+      b.events.push({ at: at2, tools, subs, weight: usageWeight(fact.input, fact.output, fact.cacheRead, fact.cacheWrite) });
     }
     return;
   }
@@ -2006,7 +2910,7 @@ function claudeLine(b, line, subagentPath, sessions, archive = false) {
   const content = m.content;
   if (Array.isArray(content) && content.some((block) => isRec(block) && block.type === "tool_result")) return;
   if (sid) sessions.add(sid);
-  const origin = isRec(r.origin) ? str(r.origin.kind) : null;
+  const origin = isRec(r.origin) ? str2(r.origin.kind) : null;
   const flagged = r.isMeta === true ? "is_meta" : r.isCompactSummary === true ? "compaction_summary" : origin && origin !== "human" ? `origin_${origin}` : r.entrypoint === "sdk-cli" ? "headless_claude_p" : r.promptSource === "system" ? "prompt_source_system" : null;
   let { kind: kind2, reason, text } = classifyText(textOf(content));
   if (flagged) {
@@ -2017,7 +2921,7 @@ function claudeLine(b, line, subagentPath, sessions, archive = false) {
     reason = null;
     text = "[image]";
   }
-  addPrompt(b, str(r.uuid) ?? `${f.sessionId}:${String(r.timestamp)}`, at, str(r.cwd) ?? f.project, kind2, reason, text);
+  addPrompt(b, str2(r.uuid) ?? `${f.sessionId}:${String(r.timestamp)}`, at2, str2(r.cwd) ?? f.project, kind2, reason, text);
 }
 var newCodexState = () => ({
   lineNo: 0,
@@ -2045,9 +2949,9 @@ var U_KEYS = ["input_tokens", "cached_input_tokens", "output_tokens", "reasoning
 var tuple = (u) => isRec(u) ? U_KEYS.map((k) => int(u[k])) : null;
 var CODEX_NON_MODELS = /* @__PURE__ */ new Set(["codex-auto-review"]);
 var codexModel = (model) => model && !CODEX_NON_MODELS.has(model) ? model : null;
-function codexFact(model, tier, at, d, key2) {
-  const input = d[0], output = d[2], reasoning = d[3], cached = Math.min(d[1], input);
-  const fact = { key: key2, at, model: codexModel(model), provider: "openai", input: input - cached, output, cacheRead: cached, cacheWrite: 0, cacheWrite1h: 0, reasoning };
+function codexFact(model, tier, at2, d, key2) {
+  const input = d[0], output = d[2], reasoning = d[3], cached2 = Math.min(d[1], input);
+  const fact = { key: key2, at: at2, model: codexModel(model), provider: "openai", input: input - cached2, output, cacheRead: cached2, cacheWrite: 0, cacheWrite1h: 0, reasoning };
   if (model && !fact.model) fact.identity = model;
   if (tier) fact.tier = tier;
   return fact;
@@ -2063,7 +2967,7 @@ function codexLine(b, bytes, start, end, s) {
   if (n !== 0 && !call && !CODEX_INTERESTING_HEAD.test(head)) return;
   const line = bytes.subarray(start, end);
   const f = b.facts;
-  const parse2 = () => {
+  const parse3 = () => {
     try {
       const v = JSON.parse(line.toString("utf8"));
       if (isRec(v)) return v;
@@ -2073,39 +2977,39 @@ function codexLine(b, bytes, start, end, s) {
     return null;
   };
   if (n === 0 && head.includes("session_meta")) {
-    const r = parse2();
+    const r = parse3();
     if (!r) return;
     const p = isRec(r.payload) ? r.payload : {};
-    f.sessionId = str(p.id) ?? str(p.session_id) ?? f.sessionId;
-    f.project = str(p.cwd);
-    f.startedAt = str(p.timestamp) ?? str(r.timestamp);
+    f.sessionId = str2(p.id) ?? str2(p.session_id) ?? f.sessionId;
+    f.project = str2(p.cwd);
+    f.startedAt = str2(p.timestamp) ?? str2(r.timestamp);
     const source = p.source;
     if (isRec(source) && "subagent" in source) {
       f.child = true;
       const sub = isRec(source.subagent) ? source.subagent : {};
       const spawn = isRec(sub.thread_spawn) ? sub.thread_spawn : {};
-      f.parentId = str(spawn.parent_thread_id) ?? str(p.parent_thread_id) ?? str(p.forked_from_id);
+      f.parentId = str2(spawn.parent_thread_id) ?? str2(p.parent_thread_id) ?? str2(p.forked_from_id);
     }
-    if (str(p.forked_from_id)) f.forkedFrom = str(p.forked_from_id);
+    if (str2(p.forked_from_id)) f.forkedFrom = str2(p.forked_from_id);
     if (source === "exec" || p.originator === "codex_exec" || p.originator === "codex_sdk_ts") f.automated = true;
     touch(b, time(r.timestamp));
     return;
   }
   if (call) {
     if (s.imported) return;
-    const r = parse2();
+    const r = parse3();
     if (r?.type !== "response_item" || !isRec(r.payload)) return;
     const p = r.payload;
     if (p.type !== "function_call" && p.type !== "custom_tool_call" && p.type !== "web_search_call") return;
-    const at = time(r.timestamp), name = p.type === "web_search_call" ? "web_search" : str(p.name) ?? "";
-    const ns = str(p.namespace);
+    const at2 = time(r.timestamp), name = p.type === "web_search_call" ? "web_search" : str2(p.name) ?? "";
+    const ns = str2(p.namespace);
     const label = ns?.startsWith("mcp__") ? ns + "." + name : name;
-    recordTool(f, at, str(p.call_id) ?? str(p.id), label);
-    if (at !== null) b.events.push({ at, tools: 1, subs: isAgentTool(name) ? 1 : 0, weight: 0 });
+    recordTool(f, at2, str2(p.call_id) ?? str2(p.id), label);
+    if (at2 !== null) b.events.push({ at: at2, tools: 1, subs: isAgentTool(name) ? 1 : 0, weight: 0 });
     return;
   }
   if (head.includes('"token_count"')) {
-    const r = parse2();
+    const r = parse3();
     const p = r && isRec(r.payload) ? r.payload : null;
     const info = p && isRec(p.info) ? p.info : null;
     if (!r || !info) return;
@@ -2128,15 +3032,15 @@ function codexLine(b, bytes, start, end, s) {
     return;
   }
   if (head.includes('"turn_context"')) {
-    const p = parse2()?.payload;
+    const p = parse3()?.payload;
     if (isRec(p)) {
-      b.currentModel = str(p.model) ?? b.currentModel;
+      b.currentModel = str2(p.model) ?? b.currentModel;
       if (typeof p.cwd === "string") f.project = p.cwd;
     }
     return;
   }
   if (head.includes("thread_settings_applied")) {
-    const p = parse2()?.payload;
+    const p = parse3()?.payload;
     const settings = isRec(p) && isRec(p.thread_settings) ? p.thread_settings : null;
     if (settings && "service_tier" in settings) {
       const v = settings.service_tier;
@@ -2145,7 +3049,7 @@ function codexLine(b, bytes, start, end, s) {
     return;
   }
   if (head.includes('"task_started"')) {
-    const p = parse2()?.payload;
+    const p = parse3()?.payload;
     s.imported = isRec(p) && String(p.turn_id ?? "").startsWith("external-import");
     if (!s.imported) {
       s.inTurn = true;
@@ -2154,12 +3058,12 @@ function codexLine(b, bytes, start, end, s) {
     return;
   }
   if (head.includes('"UserMessage"') && head.includes("item_completed")) {
-    const r = parse2();
+    const r = parse3();
     const p = r && isRec(r.payload) ? r.payload : null;
     if (!r || !p) return;
     const item = isRec(p.item) ? p.item : {};
     s.itemPrompts.push({
-      key: str(item.id),
+      key: str2(item.id),
       at: time(r.timestamp),
       text: textOf(item.content),
       imported: s.imported || String(p.turn_id ?? "").startsWith("external-import"),
@@ -2169,14 +3073,14 @@ function codexLine(b, bytes, start, end, s) {
     return;
   }
   if (head.includes('"role":"user"') && head.includes('"response_item"')) {
-    const r = parse2();
+    const r = parse3();
     if (!r) return;
     const p = isRec(r.payload) ? r.payload : {};
     s.responsePrompts.push({ key: null, at: time(r.timestamp), text: textOf(p.content), imported: s.imported, project: f.project, inTurn: s.inTurn });
     return;
   }
   if (head.includes('"event_msg"') && line.subarray(0, 400).includes('"type":"user_message"')) {
-    const r = parse2();
+    const r = parse3();
     if (!r) return;
     const p = isRec(r.payload) ? r.payload : {};
     s.itemPrompts.push({ key: null, at: time(r.timestamp), text: typeof p.message === "string" ? p.message : "", imported: s.imported, project: f.project, inTurn: s.inTurn });
@@ -2184,16 +3088,16 @@ function codexLine(b, bytes, start, end, s) {
   }
   if (codexAbort(b, head)) return;
   if (head.includes('"token_usage_record"')) {
-    const r = parse2();
+    const r = parse3();
     const p = r && isRec(r.payload) ? r.payload : null;
-    const id2 = p ? str(p.response_id) : null;
+    const id2 = p ? str2(p.response_id) : null;
     if (r && p && id2 && isRec(p.usage) && !s.records.has(id2)) s.records.set(id2, { at: time(r.timestamp), usage: p.usage, model: b.currentModel, tier: s.tier });
     return;
   }
   if (head.includes('"type":"compacted"')) {
-    const at = line.lastIndexOf('"compaction_response_id":"');
-    if (at >= 0) {
-      const start2 = at + 26, end2 = line.indexOf(34, start2);
+    const at2 = line.lastIndexOf('"compaction_response_id":"');
+    if (at2 >= 0) {
+      const start2 = at2 + 26, end2 = line.indexOf(34, start2);
       if (end2 > start2) s.compacted.add(line.toString("latin1", start2, end2));
     }
   }
@@ -2202,8 +3106,8 @@ var TOOL_CALL = /"type"\s*:\s*"(?:function_call|custom_tool_call|web_search_call
 var STAMP = /"timestamp":"([^"]{10,40})"/;
 function codexAbort(b, head) {
   if (head.includes('"turn_aborted"') && head.includes('"event_msg"')) {
-    const at = time(STAMP.exec(head)?.[1]);
-    if (at !== null) b.interrupts.push(at);
+    const at2 = time(STAMP.exec(head)?.[1]);
+    if (at2 !== null) b.interrupts.push(at2);
     return true;
   }
   return false;
@@ -2275,35 +3179,35 @@ function piLine(b, line) {
     b.facts.malformed++;
     return;
   }
-  const f = b.facts, at = time(r.timestamp);
+  const f = b.facts, at2 = time(r.timestamp);
   if (r.type === "session") {
-    f.sessionId = str(r.id) ?? f.sessionId;
-    f.project = str(r.cwd);
-    const parent = str(r.parentSession);
+    f.sessionId = str2(r.id) ?? f.sessionId;
+    f.project = str2(r.cwd);
+    const parent = str2(r.parentSession);
     if (parent) {
-      const base = path2.basename(parent.replace(/\\/g, "/")).replace(/\.jsonl$/, "");
+      const base = path4.basename(parent.replace(/\\/g, "/")).replace(/\.jsonl$/, "");
       f.forkedFrom = base.includes("_") ? base.slice(base.lastIndexOf("_") + 1) : base;
     }
-    touch(b, at);
+    touch(b, at2);
     return;
   }
   if (r.type === "model_change") {
-    b.currentModel = str(r.modelId) ?? b.currentModel;
-    b.currentProvider = str(r.provider) ?? b.currentProvider;
+    b.currentModel = str2(r.modelId) ?? b.currentModel;
+    b.currentProvider = str2(r.provider) ?? b.currentProvider;
     return;
   }
   if (r.type !== "message" || !isRec(r.message)) return;
   const m = r.message;
   if (m.role === "assistant" && Array.isArray(m.content)) for (const [i, block] of m.content.entries()) {
-    if (isRec(block) && block.type === "toolCall") recordTool(f, at, str(block.id) ?? (r.id ? r.id + ":" + i : null), block.name);
+    if (isRec(block) && block.type === "toolCall") recordTool(f, at2, str2(block.id) ?? (r.id ? r.id + ":" + i : null), block.name);
   }
   if (m.role === "assistant" && isRec(m.usage)) {
     const u = m.usage;
     const fact = {
       key: `pi:${String(r.id)}@${String(r.timestamp ?? "")}`,
-      at,
-      model: str(m.model) ?? b.currentModel,
-      provider: str(m.provider) ?? b.currentProvider,
+      at: at2,
+      model: str2(m.model) ?? b.currentModel,
+      provider: str2(m.provider) ?? b.currentProvider,
       input: int(u.input),
       output: int(u.output),
       cacheRead: int(u.cacheRead),
@@ -2313,15 +3217,15 @@ function piLine(b, line) {
     };
     if (fact.input + fact.output + fact.cacheRead + fact.cacheWrite > 0) addUsage(b, fact);
     else answered(b, fact.model, fact.provider);
-    if (at !== null) {
+    if (at2 !== null) {
       const tools = Array.isArray(m.content) ? m.content.filter((c) => isRec(c) && typeof c.type === "string" && c.type.toLowerCase().includes("tool")).length : 0;
-      b.events.push({ at, tools, subs: 0, weight: usageWeight(fact.input, fact.output, fact.cacheRead, fact.cacheWrite) });
+      b.events.push({ at: at2, tools, subs: 0, weight: usageWeight(fact.input, fact.output, fact.cacheRead, fact.cacheWrite) });
     }
     return;
   }
   if (m.role === "user") {
     const c = classifyText(textOf(m.content));
-    addPrompt(b, `pi:${String(r.id)}@${String(r.timestamp ?? "")}`, at, f.project, c.kind, c.reason, c.text);
+    addPrompt(b, `pi:${String(r.id)}@${String(r.timestamp ?? "")}`, at2, f.project, c.kind, c.reason, c.text);
   }
 }
 function grokFacts(s, size, mtimeMs, options) {
@@ -2346,15 +3250,15 @@ function grokFacts(s, size, mtimeMs, options) {
     ...s.usage.map((u) => ({ at: time(u.at), usage: u }))
   ].sort((a, b2) => (a.at ?? 0) - (b2.at ?? 0) || Number("usage" in a) - Number("usage" in b2));
   for (const e of events) {
-    const at = e.at;
+    const at2 = e.at;
     if ("turn" in e) {
       const t = e.turn;
       if (t.role === "USER") {
         const c = classifyText(t.text);
-        addPrompt(b, t.key, at, f.project, c.kind, c.reason, c.text, t.inherited);
-      } else if (t.role === "TOOL" && at !== null) {
-        recordTool(f, at, t.key, t.tool, t.inherited);
-        b.events.push({ at, tools: 1, subs: 0, weight: 0 });
+        addPrompt(b, t.key, at2, f.project, c.kind, c.reason, c.text, t.inherited);
+      } else if (t.role === "TOOL" && at2 !== null) {
+        recordTool(f, at2, t.key, t.tool, t.inherited);
+        b.events.push({ at: at2, tools: 1, subs: 0, weight: 0 });
       }
       continue;
     }
@@ -2363,7 +3267,7 @@ function grokFacts(s, size, mtimeMs, options) {
     const provider = model && /^(?:(?:xai|x-ai)\/)?grok(?:-|$)/i.test(model) ? "xai" : null;
     const fact = {
       key: u.key,
-      at,
+      at: at2,
       model,
       provider,
       input: u.input,
@@ -2380,13 +3284,13 @@ function grokFacts(s, size, mtimeMs, options) {
     };
     if (fact.unlinkedUsage) {
       f.usage.push(fact);
-      touch(b, at);
+      touch(b, at2);
     } else addUsage(b, fact);
-    if (at !== null) b.events.push({ at, tools: 0, subs: u.source === "task" ? 1 : 0, weight: usageWeight(u.input, u.output, u.cacheRead, u.cacheWrite) });
+    if (at2 !== null) b.events.push({ at: at2, tools: 0, subs: u.source === "task" ? 1 : 0, weight: usageWeight(u.input, u.output, u.cacheRead, u.cacheWrite) });
   }
   for (const ts of s.spawns ?? []) {
-    const at = time(ts);
-    if (at !== null) b.events.push({ at, tools: 0, subs: 1, weight: 0 });
+    const at2 = time(ts);
+    if (at2 !== null) b.events.push({ at: at2, tools: 0, subs: 1, weight: 0 });
   }
   b.events.sort((a, b2) => a.at - b2.at);
   finishStory(b, f.harness, options);
@@ -2403,10 +3307,10 @@ function extractFile(file, requested, options = {}, previous) {
     if (!session || !stat2) throw new Error("grok_transcript_unreadable");
     return grokFacts(session, stat2.size, stat2.mtimeMs, options);
   }
-  const fd = fs3.openSync(file, "r");
+  const fd = fs4.openSync(file, "r");
   let zst = null;
   try {
-    const stat2 = fs3.fstatSync(fd);
+    const stat2 = fs4.fstatSync(fd);
     const hashes = options.checks?.length ? new StreamHashes(options.checks) : null;
     zst = isZstd(fd) ? zstdStream(fd, file, hashes) : null;
     const harness = requested === "auto" ? sniffHarness(zst ? zst.peek(64 * 1024) : headBytes(fd, 64 * 1024)) : requested;
@@ -2421,7 +3325,7 @@ function extractFile(file, requested, options = {}, previous) {
       const r = previous.resume;
       if (!r || previous.excluded || r.dev !== stat2.dev || r.ino !== stat2.ino || r.offset > stat2.size || r.offset < 1 || tailHash(fd, r.offset) !== r.tail) throw new ResumeMismatch();
       const nl = Buffer.alloc(1);
-      fs3.readSync(fd, nl, 0, 1, r.offset - 1);
+      fs4.readSync(fd, nl, 0, 1, r.offset - 1);
       if (nl[0] !== 10) throw new ResumeMismatch();
       b = resumeBuilder(previous, r, stat2);
       if (r.codex) codex = { ...structuredClone(r.codex), itemPrompts: [], responsePrompts: [] };
@@ -2453,7 +3357,7 @@ function extractFile(file, requested, options = {}, previous) {
           if (bigger.length <= 4 * CHUNK2) sharedBuffer = bigger;
         }
       }
-      const n = zst ? zst.read(buffer, filled, buffer.length - filled) : fs3.readSync(fd, buffer, filled, buffer.length - filled, previous ? position : null);
+      const n = zst ? zst.read(buffer, filled, buffer.length - filled) : fs4.readSync(fd, buffer, filled, buffer.length - filled, previous ? position : null);
       position += n;
       const end = filled + n;
       const bytes = end === buffer.length ? buffer : buffer.subarray(0, end);
@@ -2509,13 +3413,13 @@ function extractFile(file, requested, options = {}, previous) {
     return b.facts;
   } finally {
     zst?.close();
-    fs3.closeSync(fd);
+    fs4.closeSync(fd);
   }
 }
 var ZSTD_MAGIC = 4247762216;
 function headBytes(fd, max) {
   const buffer = Buffer.alloc(max);
-  const n = fs3.readSync(fd, buffer, 0, max, 0);
+  const n = fs4.readSync(fd, buffer, 0, max, 0);
   return buffer.subarray(0, n);
 }
 function isZstd(fd) {
@@ -2548,7 +3452,7 @@ function chunkedZstd(fd) {
       while (!closed && !atEnd && written < length) {
         if (!available && !drain) {
           inOffset = 0;
-          available = fs3.readSync(fd, input, 0, input.length, null);
+          available = fs4.readSync(fd, input, 0, input.length, null);
           if (!available) {
             atEnd = true;
             break;
@@ -2619,7 +3523,7 @@ function decompressZstd(file) {
   zstdMode ??= zstdSupport();
   if (zstdMode === "node") {
     try {
-      return zlib.zstdDecompressSync(fs3.readFileSync(file));
+      return zlib.zstdDecompressSync(fs4.readFileSync(file));
     } catch {
       throw new Error("zstd_corrupt");
     }
@@ -2687,6 +3591,12 @@ function finishStory(b, harness, options, from = 0) {
   }
   f.story = deriveStory(f.prompts, b.events, b.interrupts, { typed: false, counters: harness !== "claude" && !f.child, timezone: f.tz, from, previous: f.story });
 }
+function finishExternalFacts(facts, options = {}) {
+  const b = makeBuilder(facts.file, "pi", facts.size, facts.mtimeMs);
+  b.facts = facts;
+  finishStory(b, facts.harness, options);
+  return facts;
+}
 function stripText(facts) {
   for (const p of facts.prompts) p.text = "";
   return facts;
@@ -2695,23 +3605,133 @@ function tailHash(fd, offset) {
   const start = Math.max(0, offset - TAIL2), buffer = Buffer.alloc(offset - start);
   let read = 0;
   while (read < buffer.length) {
-    const n = fs3.readSync(fd, buffer, read, buffer.length - read, start + read);
+    const n = fs4.readSync(fd, buffer, read, buffer.length - read, start + read);
     if (!n) break;
     read += n;
   }
-  return createHash5("sha256").update(buffer.subarray(0, read)).digest("hex");
+  return createHash6("sha256").update(buffer.subarray(0, read)).digest("hex");
 }
 var TAIL2 = 4096;
 
+// packages/core/src/analytics/t3code-facts.ts
+var at = (v) => v && Number.isFinite(Date.parse(v)) ? Date.parse(v) : null;
+var count2 = (n) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : null;
+var makers = { claudeAgent: "anthropic", codex: "openai", grok: "xai", gemini: "google" };
+function t3Facts(s, transcript, timezone) {
+  if (!transcript.messages.length && !transcript.turns.length || transcript.messages.some((m) => hasExclusionMarker(m.text))) return null;
+  const provider = Object.hasOwn(makers, s.provider) ? makers[s.provider] : s.provider;
+  const runs = new Map(s.runs.map((r) => [r.id, r]));
+  const calls = {};
+  const prompts = [];
+  for (const m of transcript.messages) {
+    if (m.role === "tool") recordTool(calls, at(m.at), m.id, m.tool);
+    if (m.role !== "user") continue;
+    const run = m.run ? runs.get(m.run) : void 0;
+    const c = m.human ? classifyText(m.text) : { kind: "excluded", reason: "t3code_orchestration", text: "" };
+    prompts.push({
+      key: m.id,
+      at: at(m.at),
+      project: s.project,
+      kind: c.kind,
+      reason: c.reason,
+      text: c.kind === "human" ? clean(c.text).slice(0, 8192) : "",
+      before: null,
+      beforeProvider: null,
+      after: run?.model ?? s.defaultModel,
+      afterProvider: provider
+    });
+  }
+  const usage = [];
+  for (const t of transcript.turns) {
+    const u = t.usage;
+    if (u.usageScope !== "main_agent" || u.usageStatus === "unavailable") continue;
+    const input = count2(u.inputTokens), output = count2(u.outputTokens);
+    const cacheRead = count2(u.cachedInputTokens) ?? 0, cacheWrite = count2(u.cacheCreationTokens) ?? 0;
+    if (input === null && output === null && !cacheRead && !cacheWrite) continue;
+    const models = Array.isArray(u.models) ? u.models : [];
+    const observed = t.model ?? (models.length === 1 ? t3Model(models[0]) : null);
+    const run = t.run ? runs.get(t.run) : void 0;
+    const model = observed ?? (models.length > 1 ? null : run?.model ?? s.defaultModel);
+    usage.push({
+      key: t.id,
+      at: at(t.at),
+      model,
+      provider,
+      input: Math.max(0, (input ?? 0) - cacheRead - cacheWrite),
+      output: output ?? 0,
+      cacheRead,
+      cacheWrite,
+      cacheWrite1h: 0,
+      reasoning: Math.min(output ?? 0, count2(u.reasoningTokens) ?? 0),
+      tier: run?.fastMode === void 0 ? void 0 : run.fastMode ? "fast" : "standard",
+      aggregateUsage: true,
+      inferredModel: !!model && !observed,
+      unpriced: u.usageStatus !== "complete" || input === null || output === null || models.length > 1
+    });
+  }
+  const activity = transcript.messages.map((m) => at(m.at)).filter((n) => n !== null);
+  return finishExternalFacts({
+    v: FACTS_VERSION,
+    harness: "t3code",
+    sessionId: s.id,
+    file: s.file,
+    size: 0,
+    mtimeMs: 0,
+    parentId: null,
+    child: s.parentThread !== null,
+    project: s.project,
+    title: null,
+    automated: false,
+    excluded: false,
+    startedAt: clock(s.first),
+    firstAt: activity[0] ?? at(s.first),
+    lastAt: activity.at(-1) ?? at(s.last),
+    activity,
+    prompts,
+    usage,
+    ...calls,
+    malformed: 0,
+    t3: [s]
+  }, { timezone });
+}
+
+// packages/core/src/analytics/t3-reader.ts
+function readFacts(sessions, timezone, snapshots) {
+  const facts = [];
+  const gaps = readT3Transcripts(sessions, (s, transcript) => {
+    const f = t3Facts(s, transcript, timezone);
+    if (f) facts.push(stripText(f));
+  }, "names", snapshots);
+  return { facts, gaps };
+}
+var T3_WORKER = "slopie-t3-reader";
+function runT3Worker(maxBytes) {
+  if (!parentPort) throw new Error("t3_worker_requires_parent");
+  const port = parentPort, snapshots = new T3Snapshots(maxBytes);
+  port.on("message", ({ id: id2, ...request }) => {
+    const reply = (message) => port.postMessage({ id: id2, ...message });
+    try {
+      if (request.op === "catalog") reply({ value: readT3Catalog(request.files, snapshots, request.known) });
+      else if (request.op === "facts") reply({ value: readFacts(request.sessions, request.timezone, snapshots) });
+      else {
+        snapshots.close();
+        reply({});
+      }
+    } catch (error) {
+      reply({ error: error instanceof Error && error.message ? error.message : "t3_reader_failed" });
+    }
+  });
+}
+
 // packages/core/src/analytics/scan-pool.ts
-var readFacts = (job) => stripText(extractFile(job.file, job.harness, { timezone: job.timezone, grokParent: job.grokParent, ...job.archive ? { archive: true } : {}, ...job.checks?.length ? { checks: job.checks } : {} }));
+var readFacts2 = (job) => stripText(extractFile(job.file, job.harness, { timezone: job.timezone, grokParent: job.grokParent, ...job.archive ? { archive: true } : {}, ...job.checks?.length ? { checks: job.checks } : {} }));
 var errorCode = (error) => error instanceof Error && /^[a-z][a-z0-9_]{0,63}$/.test(error.message) ? error.message : "source_unreadable";
 function runScanWorker() {
-  if (!parentPort) throw new Error("scan_worker_requires_parent");
-  const port = parentPort;
+  if (!parentPort2) throw new Error("scan_worker_requires_parent");
+  const port = parentPort2;
   port.on("message", (job) => {
     try {
-      port.postMessage({ facts: readFacts(job) });
+      port.postMessage({ facts: readFacts2(job) });
     } catch (error) {
       port.postMessage({ error: errorCode(error) });
     }
@@ -2719,5 +3739,6 @@ function runScanWorker() {
 }
 
 // packages/cli/src/audit-native-worker.ts
-runScanWorker();
+if (workerData?.role === T3_WORKER) runT3Worker(workerData.maxBytes);
+else runScanWorker();
 //# sourceMappingURL=audit-native-worker.js.map

@@ -1,19 +1,19 @@
 {
   "contractVersion": 2,
-  "version": "1.9.14",
-  "sourceRevision": "2b92967032acd32715f0e985185673ced7935793",
+  "version": "1.9.15",
+  "sourceRevision": "6d793ac70de985598f42491f97574cc0b7584885",
   "files": {
     "dist/potsherd.js": {
-      "bytes": 4325193,
-      "sha256": "fe7cc90d7c0a1db10b915f4b02e4ee9af8514f6488a805a75d382efae38a8df9"
+      "bytes": 4434193,
+      "sha256": "9aee1b5ebb1865f0d4661d03605c2bc2c67f2dc472c27d2c4b8c67c33bb19fef"
     },
     "dist/audit-native-worker.js": {
-      "bytes": 115061,
-      "sha256": "88134390b84716226977c5978c1d1f921fa0135865046033d40b2616fe301c51"
+      "bytes": 163174,
+      "sha256": "1caa8833e0bb8296d9439923d292611d54bea59ea98f8ffcde6aec200cc1ffdc"
     },
     "dist/records-worker.js": {
-      "bytes": 93843,
-      "sha256": "a49789232c22fa0cafa6bb6b3ea9b3ca44c2a37b825a9387c0a62772c6501604"
+      "bytes": 95000,
+      "sha256": "2881933553acd658b38533c28e9a40218b8377f2c77239841de2894684a97508"
     }
   },
   "memory": "plain-text records + SQLite FTS5; no models"

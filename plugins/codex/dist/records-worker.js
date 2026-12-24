@@ -325,37 +325,74 @@ function requireDiskRoom(identity) {
     throw new Error("audit_sqlite_snapshot_disk_limit");
   }
 }
+var PREFIX = "slopie-audit-sqlite-";
+var swept = false;
+function sweepAbandonedSnapshots(root = os.tmpdir()) {
+  let names, removed = 0;
+  try {
+    names = fs.readdirSync(root);
+  } catch {
+    return 0;
+  }
+  for (const name of names) {
+    const pid = Number(/^slopie-audit-sqlite-p(\d+)-/.exec(name)?.[1]);
+    if (!pid || pid === process.pid) continue;
+    try {
+      process.kill(pid, 0);
+      continue;
+    } catch (error) {
+      if (error.code !== "ESRCH") continue;
+    }
+    const dir = path.join(root, name);
+    try {
+      const stat2 = fs.lstatSync(dir);
+      if (!stat2.isDirectory() || process.getuid && stat2.uid !== process.getuid()) continue;
+      fs.rmSync(dir, { recursive: true, force: true });
+      removed++;
+    } catch {
+    }
+  }
+  return removed;
+}
+function cloneFile(file, copy) {
+  if (process.platform === "darwin") {
+    if (spawnSync("/bin/cp", ["-c", file, copy], { stdio: "ignore", timeout: 2e4 }).status === 0) return true;
+  } else {
+    try {
+      fs.copyFileSync(file, copy, fs.constants.COPYFILE_FICLONE_FORCE | fs.constants.COPYFILE_EXCL);
+      return true;
+    } catch (error) {
+      const code = error.code;
+      if (!["ENOTSUP", "EXDEV", "ENOSYS", "EINVAL", "ENOTTY"].includes(code ?? "")) throw error;
+    }
+  }
+  fs.rmSync(copy, { force: true });
+  return false;
+}
+function headerOf(file) {
+  const header = Buffer.alloc(100), fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  try {
+    return header.subarray(0, fs.readSync(fd, header, 0, 100, 0));
+  } finally {
+    fs.closeSync(fd);
+  }
+}
 function capturePointInTime(file, directory, maxBytes, check, buffer) {
   const initial = inspect(file, maxBytes);
   requireDiskRoom(initial);
   const copy = path.join(directory, "snapshot.db");
-  let cloned = false;
-  if (process.platform === "darwin") {
-    cloned = spawnSync("/bin/cp", ["-c", file, copy], { stdio: "ignore", timeout: 2e4 }).status === 0;
-    if (!cloned) fs.rmSync(copy, { force: true });
-  } else {
-    try {
-      fs.copyFileSync(file, copy, fs.constants.COPYFILE_FICLONE_FORCE | fs.constants.COPYFILE_EXCL);
-      cloned = true;
-    } catch (error) {
-      const code = error.code;
-      if (!["ENOTSUP", "EXDEV", "ENOSYS", "EINVAL", "ENOTTY"].includes(code ?? "")) throw error;
-      fs.rmSync(copy, { force: true });
-    }
-  }
-  let database = cloned ? null : stream(file, initial.databaseBytes, initial.database, buffer, check, copy);
+  const cloned = cloneFile(file, copy);
+  if (!cloned) stream(file, initial.databaseBytes, initial.database, buffer, check, copy);
   const identity = inspect(file, maxBytes);
   if (initial.database !== identity.database) throw new Error("audit_sqlite_snapshot_stale");
-  const wal = identity.wal === null ? null : stream(file + "-wal", identity.walBytes, identity.wal, buffer, check, copy + "-wal");
+  if (identity.wal !== null && !cloneFile(file + "-wal", copy + "-wal")) stream(file + "-wal", identity.walBytes, identity.wal, buffer, check, copy + "-wal");
   if (!same(identity, inspect(file, maxBytes))) throw new Error("audit_sqlite_snapshot_stale");
-  if (!database) {
-    fs.chmodSync(copy, 384);
-    const stat2 = fs.lstatSync(copy, { bigint: true });
-    if (!stat2.isFile() || stat2.size !== BigInt(identity.databaseBytes)) throw new Error("audit_sqlite_snapshot_stale");
-    database = stream(copy, identity.databaseBytes, fingerprint(stat2), buffer, check);
-  }
-  const hash = createHash("sha256").update(JSON.stringify([identity.database, identity.wal, identity.journal, identity.shm])).update(database.hash).update(wal === null ? "absent" : wal.hash).digest("hex");
-  return { identity, databaseHeader: database.header, walHeader: wal?.header ?? null, hash };
+  if (identity.wal !== null) fs.chmodSync(copy + "-wal", 384);
+  fs.chmodSync(copy, 384);
+  const stat2 = fs.lstatSync(copy, { bigint: true });
+  if (!stat2.isFile() || stat2.size !== BigInt(identity.databaseBytes)) throw new Error("audit_sqlite_snapshot_stale");
+  const hash = createHash("sha256").update(JSON.stringify([identity.database, identity.wal, identity.journal, identity.shm])).digest("hex");
+  return { identity, databaseHeader: headerOf(copy), walHeader: identity.walBytes ? headerOf(copy + "-wal") : null, hash };
 }
 function validateEnvelope(captured) {
   const db = captured.databaseHeader, wal = captured.walHeader;
@@ -407,7 +444,11 @@ function openAuditSqliteSnapshot(file, maxBytes = MAX_DISK_BYTES, options = {}) 
   const check = deadline(maxCaptureMs);
   check();
   if (!options.pointInTime) requireDiskRoom(initial);
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "slopie-audit-sqlite-"));
+  if (!swept) {
+    swept = true;
+    sweepAbandonedSnapshots();
+  }
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), `${PREFIX}p${process.pid}-`));
   let db;
   try {
     fs.chmodSync(directory, 448);
@@ -423,11 +464,13 @@ function openAuditSqliteSnapshot(file, maxBytes = MAX_DISK_BYTES, options = {}) 
     if (captured.identity.walBytes) fs.truncateSync(copy + "-wal", committedBytes);
     db = openDatabase(copy, { readonly: true, fileMustExist: true });
     db.pragma("temp_store = MEMORY");
+    db.pragma("mmap_size = 1073741824");
     db.pragma("query_only = ON");
     db.prepare("SELECT count(*) FROM sqlite_schema").get();
     for (const name of fs.readdirSync(directory)) fs.chmodSync(path.join(directory, name), 384);
     check();
     const assertCurrent = () => {
+      if (options.pointInTime) return assertIdentityCurrent();
       const now = capture(file, maxBytes, deadline(maxCaptureMs), Buffer.allocUnsafe(BUFFER_BYTES));
       if (now.hash !== captured.hash || !same(now.identity, captured.identity)) throw new Error("audit_sqlite_snapshot_stale");
     };
@@ -2273,7 +2316,7 @@ function recSession(s, sidecar = false) {
 
 // packages/core/src/records/deleg.ts
 import { createHash as createHash4 } from "node:crypto";
-var PREFIX = /^\s*Act as the [\w -]{1,40}? sub-agent for this task\.\s*/i;
+var PREFIX2 = /^\s*Act as the [\w -]{1,40}? sub-agent for this task\.\s*/i;
 var FIRST_USERS = 3;
 function delegKey(task) {
   return createHash4("sha1").update(task.replace(/\s+/g, " ").trim().slice(0, 400)).digest("hex").slice(0, 16);
@@ -2298,7 +2341,7 @@ function delegOf(s) {
   for (const t of s.turns) {
     if (t.role === "USER" && users < FIRST_USERS) {
       users++;
-      if (!d.task && PREFIX.test(t.text)) d.task = delegKey(t.text.replace(PREFIX, ""));
+      if (!d.task && PREFIX2.test(t.text)) d.task = delegKey(t.text.replace(PREFIX2, ""));
     } else if (t.role === "TOOL" && /delegate_task$/.test(t.tool ?? "")) {
       const task = field(t.text, "task");
       if (task) (d.calls ??= []).push([delegKey(task), t.ts, field(t.text, "title")]);
