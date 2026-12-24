@@ -117,8 +117,8 @@ describe('the Wrapped page', () => {
     const page = renderWrappedPage(d);
     expect(Buffer.byteLength(page)).toBeLessThan(1.6 * 1024 * 1024);
     expect(page.startsWith('<!doctype html>')).toBe(true);
-    for (const f of ['Bricolage Grotesque', 'Departure Mono', 'Geist']) expect(page).toContain(`font-family:"${f}"`);
-    expect(page).not.toMatch(/font-family:\s*["']?(Instrument Serif|Doto)/);
+    for (const f of ['Bricolage Grotesque', 'Doto', 'Departure Mono', 'Geist']) expect(page).toContain(`font-family:"${f}"`);
+    expect(page).not.toMatch(/font-family:\s*["']?Instrument Serif/);
     expect(page).not.toMatch(/font-style:\s*italic/);
     const own = `emblem-${d.personality.id.replace(/_/g, '-')}`;
     for (const [k, a] of Object.entries(ASSETS)) {
@@ -160,7 +160,7 @@ describe('the Wrapped page', () => {
     const body = fnSource('renderShare');
     expect(body).toMatch(/var cw = \(w - gap \* \(stats\.length - 1\)\) \/ stats\.length/);
     expect(body).toContain('sz = Math.min(sz, fitSize(st[0]');
-    expect(body).toContain('daily prompts');
+    expect(body).toContain('DAILY PROMPTS');
     expect(fnSource('shareKeys')).toContain('snowKey(night)');
   });
 
@@ -169,7 +169,7 @@ describe('the Wrapped page', () => {
     // the facts: value over label chips, each value and label row on one shared auto-fit size; no sentence list
     expect(body).toContain('function chipRow(x, y, w, big, lab, gap)');
     expect(body).toContain('vs = Math.min(vs, fitSize(c.v');
-    expect(body).toContain('ls = Math.min(ls, fitSize(c.l');
+    expect(body).toContain('ls = Math.min(ls, fitSize(c.l.toUpperCase()');
     expect(body).not.toMatch(/factList|D\.facts/);
     expect(body).toContain('portrait(cx, wide ? 495 : 710, wide ? 436 : 494)');
     expect(body).toContain("l: 'tool calls'");

@@ -85,17 +85,17 @@
 /* Mission control */
 #stage .s-team { justify-content: center; padding-inline: 4cqw; }
 .s-team .hl { font-size: min(8.3cqw,4.6cqh); }
-.s-team .hl .num { display: block; font-size: min(15cqh,31cqw,calc(88cqw / (var(--len) * .57))); line-height: .98; margin: .02em 0; }
+.s-team .hl .num { display: block; font-size: min(14cqh,28cqw,calc(86cqw / (var(--len) * .62))); line-height: .98; margin: .02em 0; }
 .s-team .orbits { position: relative; width: min(104cqw,56cqh); max-width: none; aspect-ratio: 1; margin: -2cqh 0 -2.4cqh; background: radial-gradient(ellipse closest-side,var(--accent-soft),transparent 92%); }
 .orbits .spin { position: absolute; inset: 0; will-change: transform; }
 .orbits canvas { position: absolute; left: 0; top: 0; }
-.s-team .launch-peak { display: flex; align-items: center; gap: 8px; font: 550 clamp(17px,min(4.8cqw,2.7cqh),24px)/1.25 var(--sans); letter-spacing: -.015em; }
+.s-team .launch-peak { display: flex; align-items: center; gap: 8px; font: 500 clamp(17px,min(4.8cqw,2.7cqh),24px)/1.25 var(--sans); letter-spacing: -.015em; }
 .s-team .launch-peak::before {
   content: ""; width: .96em; height: 1.05em;
   background: radial-gradient(#fff8cb, #f4a346 48%, #dd7b40);
   clip-path: polygon(50% 0, 63% 35%, 100% 50%, 63% 64%, 50% 100%, 37% 64%, 0 50%, 37% 35%);
 }
-.s-team .launch-key { font: 400 14px/1.3 var(--sans); color: var(--muted); }
+.s-team .launch-key { font: 400 12px/1.3 var(--pixel); color: var(--muted); }
 .orbits .twinkle { opacity: 0; }
 .orbits .settled { animation: orbit-turn 90s linear infinite; }
 .orbits .settled .twinkle { opacity: .45; animation: orbit-flash 2.4s ease-in-out infinite alternate; }

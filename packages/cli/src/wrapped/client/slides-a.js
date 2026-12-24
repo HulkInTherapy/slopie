@@ -408,7 +408,7 @@ if (D.clock) slide('clock', D.clock.persona === 'night owl' ? { scene: 'scene-ni
   });
   var stars = [];
   if (owl) { var r = rng(5); for (var i = 0; i < 14; i++) { var st = sv('circle', { cx: (r() * size).toFixed(1), cy: (r() * size * .9).toFixed(1), r: (.6 + r() * 1.2).toFixed(2), class: 'star' }, svg); st.style.animationDelay = (r() * 3).toFixed(2) + 's'; stars.push(st); } }
-  var peak = K.peakHour === null ? null : el('div', 'peak-hour', 'peak hour: ' + hr(K.peakHour));
+  var peak = K.peakHour === null ? null : el('div', 'peak-hour', 'peak · ' + hr(K.peakHour));
   add(s, kicker('the clock'), head, box, peak, quip);
   [head, quip, peak].forEach(pre);
   bars.forEach(function (b) { b.style.strokeDashoffset = reduced ? '0' : '1'; });

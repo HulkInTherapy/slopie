@@ -41,7 +41,7 @@ if (D.tools && D.tools.total) slide('tools', { scene: 'scene-sky', dur: 9800 }, 
     if (row.name === 'Other tools' || row.name === 'MCP tools') { grouped += row.calls; return; }
     if (list.children.length >= 5) return;
     var slot = list.children.length + 1;
-    var item = add(el('li'), el('span','tool-rank',String(slot)), el('span','tool-name',row.name), el('span','tool-n',int(row.calls)));
+    var item = add(el('li'), el('span','tool-rank',String(slot).padStart(2,'0')), el('span','tool-name',row.name), el('span','tool-n',int(row.calls)));
     list.appendChild(item);
   });
   if (!list.children.length) list.appendChild(el('li','minor','No public tool names in these logs.'));
@@ -262,7 +262,7 @@ if (D.projects) slide('projects', { scene: null }, function (s) {
   var spot = perch(), deck = el('div', 'deck panel'), cards = [];
   P.top.forEach(function (p, i) {
     var c = el('div', 'icard');
-    add(c, el('span', 'rank', String(i + 1)), el('span', 'pname', p.name), el('span', 'pc', int(p.prompts) + (i ? '' : ' prompts')));
+    add(c, el('span', 'rank', String(i + 1).padStart(2, '0')), el('span', 'pname', p.name), el('span', 'pc', int(p.prompts) + (i ? '' : ' prompts')));
     deck.appendChild(c); cards.push(c);
   });
   var away = P.gotAway ? lineNode([['the one that got away: ' + P.gotAway.name + ', quiet for ' + P.gotAway.idleDays + ' days.', '']], 'minor') : null;

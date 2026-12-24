@@ -127,7 +127,7 @@ test('Wrapped polish on the synthetic demo', async t => {
         const values = [luminance(number.color), luminance(number.paper)];
         const ratio = (Math.max(...values) + .05) / (Math.min(...values) + .05);
         assert.ok(ratio >= 4.5, `${id} in ${colorScheme}: ${ratio}`);
-        assert.match(number.font, /^"?Bricolage Grotesque/);
+        assert.match(number.font, /^"?Doto\b/);
         assert.equal(number.weight, '600');
         assert.equal(number.opacity, '1');
       }
@@ -152,6 +152,13 @@ test('Wrapped polish on the synthetic demo', async t => {
         assert.ok(await button.evaluate(el => el.scrollWidth <= el.clientWidth), `${await button.textContent()} overflows ${at}`);
         for (const other of boxes) assert.ok(box.x >= other.x + other.width || other.x >= box.x + box.width || box.y >= other.y + other.height || other.y >= box.y + box.height, `buttons overlap ${at}`);
         boxes.push(box);
+      }
+      assert.equal(await page.locator('.share-post').innerText(), 'post on'); // logos, not words
+      const names = await page.locator('.share-post button').evaluateAll(all => all.map(b => b.getAttribute('aria-label')));
+      assert.deepEqual(names.slice(0, 2), ['post on x', 'post on linkedin']);
+      for (const button of await page.locator('.share-post button').all()) {
+        const box = await button.boundingBox();
+        assert.ok(box.width >= 40 && box.height >= 40 && box.x >= 0 && box.x + box.width <= width, `a logo button does not fit ${at}`);
       }
       assert.ok(card.y >= 0 && card.height > height * (wide ? .6 : .4), `the card is ${card.height} tall ${at}`);
       const left = Math.min(card.x, ...boxes.map(b => b.x)), right = Math.max(card.x + card.width, ...boxes.map(b => b.x + b.width));

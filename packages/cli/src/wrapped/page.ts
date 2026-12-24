@@ -12,7 +12,7 @@ import {CLIENT} from './client.js';
 import {ASSETS} from './assets.js';
 import {MASCOT_HERO, RIG_DEFS, RIG_PARTS} from './rig.js';
 import {COPY} from './copy.js';
-import {BRICOLAGE_WOFF2, DEPARTURE_WOFF2, GEIST_WOFF2} from './fonts.js';
+import {BRICOLAGE_WOFF2, DEPARTURE_WOFF2, DOTO_WOFF2, GEIST_WOFF2} from './fonts.js';
 import {postText, type WrappedData} from './model.js';
 
 export const CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; font-src data:";
@@ -48,7 +48,7 @@ export function renderWrappedPage(data: WrappedData): string {
     post: {plain: postText(data, null), withMultiple: postText(data, 999).replace('999×', '{x}×')},
     // the few lines the page itself decides (it knows the local time; the model does not)
     eggs: {lateNight: COPY.hello.lateNight, go: COPY.hello.go, dizzy: COPY.eggs.dizzy, singularity: COPY.tokens.unlocked, bossLine: COPY.tokens.tier['boss'],
-      share: {title: COPY.share.title, sub: COPY.share.sub, story: COPY.share.story, wide: COPY.share.wide, post: COPY.share.post, replay: COPY.share.replay, x: COPY.share.x, linkedin: COPY.share.linkedin, native: COPY.share.native}}};
+      share: {title: COPY.share.title, sub: COPY.share.sub, story: COPY.share.story, wide: COPY.share.wide, post: COPY.share.post, replay: COPY.share.replay, on: COPY.share.on}}};
   const title = `${data.label === 'all time' ? 'your agents' : `your ${data.label}`}, wrapped · slopie`;
   return `<!doctype html>
 <html lang="en">
@@ -59,7 +59,7 @@ export function renderWrappedPage(data: WrappedData): string {
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>${escapeText(title)}</title>
-<style>${fontFace('Bricolage Grotesque', BRICOLAGE_WOFF2, '200 800')}${fontFace('Departure Mono', DEPARTURE_WOFF2, '400')}${fontFace('Geist', GEIST_WOFF2)}
+<style>${fontFace('Bricolage Grotesque', BRICOLAGE_WOFF2, '200 800')}${fontFace('Doto', DOTO_WOFF2, '100 900', ';font-variation-settings:"ROND" 100')}${fontFace('Departure Mono', DEPARTURE_WOFF2, '400')}${fontFace('Geist', GEIST_WOFF2)}
 ${CSS}\n${COMPANION}</style>
 </head>
 <body>

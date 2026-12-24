@@ -164,9 +164,7 @@ export const COPY = {
     wide: 'wide',
     post: 'copy text',
     replay: 'replay',
-    x: 'post on x',
-    linkedin: 'linkedin',
-    native: 'share',
+    on: 'post on',
   },
   eggs: {
     dizzy: 'stop it',

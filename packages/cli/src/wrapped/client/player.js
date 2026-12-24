@@ -112,7 +112,7 @@ function go(n) {
     return false;
   });
   syncProgress();
-  document.getElementById('chapter').textContent = n ? n + 1 + ' of ' + S.length : 'wrapped';
+  document.getElementById('chapter').textContent = n ? String(n + 1).padStart(2, '0') + ' / ' + S.length : 'wrapped';
   prevBtn.disabled = n === 0; nextBtn.disabled = n === S.length - 1;
   chime();
 }
