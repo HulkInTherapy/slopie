@@ -127,15 +127,24 @@ function renderShare(wide, scaleTo, keys, options) {
     var dx = (right - left) / cols, dy = (h * .39) / 7, peak = Math.max.apply(null, counts.concat([1]));
     var sorted = counts.filter(Boolean).sort(function (a,b) { return a-b; });
     var levels = [.25, .5, .75, .92].map(function (p) { return sorted[Math.floor(sorted.length * p)]; });
+    // Non-overlapping cells of one shade can share a path and a single fill.
+    var shades = [[], [], [], [], [], [], []];
     counts.forEach(function (n, i) {
-      var col = Math.floor((i + offset) / 7), row = (i + offset) % 7;
-      var px = left + col * dx, py = top + row * dy;
-      g.fillStyle = n ? accent : t.cellOff;
-      g.globalAlpha = n && n !== peak ? .42 + .13 * levels.filter(function (v) { return n > v; }).length : 1;
-      g.beginPath();
-      if (g.roundRect) g.roundRect(px, py, dx - 3, dy - 3, 2.5); else g.rect(px, py, dx - 3, dy - 3);
-      g.fill(); g.globalAlpha = 1;
+      var shade = !n ? 0 : n === peak ? 6 : 1 + levels.filter(function (v) { return n > v; }).length;
+      shades[shade].push(i + offset);
     });
+    shades.forEach(function (cells, shade) {
+      if (!cells.length) return;
+      g.fillStyle = shade ? accent : t.cellOff;
+      g.globalAlpha = shade && shade !== 6 ? .42 + .13 * (shade - 1) : 1;
+      g.beginPath();
+      cells.forEach(function (i) {
+        var px = left + Math.floor(i / 7) * dx, py = top + (i % 7) * dy;
+        if (g.roundRect) g.roundRect(px, py, dx - 3, dy - 3, 2.5); else g.rect(px, py, dx - 3, dy - 3);
+      });
+      g.fill();
+    });
+    g.globalAlpha = 1;
     mono(wide ? 17 : 20, label);
     var caption = grid.span === 'year' ? 'DAILY PROMPTS' : 'PROMPTS · LAST 53 WEEKS';
     g.fillText(caption, left, y + h - 24);
