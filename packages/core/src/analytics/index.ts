@@ -791,7 +791,7 @@ class LocalAuditSession implements AuditSession {
       status, measuredAt: new Date().toISOString(), coverage,
       progress: {stage: status, label: 'Local facts ready', completed: run.total, total: run.total, unit: 'candidate_source', provisional: false, cancellable: false,
         ...(this.detail ? {detail: {...this.detail, stage: 'ready' as const, elapsedMs: Math.round(performance.now() - this.t0)}} : {})},
-      ...(a.app ? {apps: [a.app]} : {}), sources, projects, activity: a.activity, conversations: a.conversations.map(c => c.conversation),
+      ...(a.tools ? {tools: a.tools} : {}), ...(a.app ? {apps: [a.app]} : {}), sources, projects, activity: a.activity, conversations: a.conversations.map(c => c.conversation),
       metrics: {
         conversations: metric(a.topLevelConversations, 'top_level_conversation', 'native_session_id',
           'Distinct top-level conversations, including Claude sessions known only from ~/.claude/history.jsonl'),

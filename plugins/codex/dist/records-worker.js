@@ -1085,6 +1085,9 @@ var clock = (value) => typeof value === "string" && Number.isFinite(Date.parse(v
 // packages/core/src/sources/lines.ts
 import fs3 from "node:fs";
 
+// packages/core/src/analytics/tools.ts
+var known = new Map("Bash Read Edit MultiEdit Write Grep Glob LS Task Agent TaskOutput TaskStop TodoWrite TodoRead Skill NotebookEdit WebSearch WebFetch AskUserQuestion ToolSearch EnterPlanMode ExitPlanMode TaskCreate TaskUpdate TaskGet TaskList exec wait js shell_command exec_command write_stdin apply_patch update_plan view_image spawn_agent send_message wait_agent close_agent request_user_input request_user_input_async list_agents list_mcp_resources read_mcp_resource web_search Shell Find Search run_shell_command read_file write_file list_directory search_file_content replace patch codesearch lsp question delegate_task".split(" ").map((name) => [name.toLowerCase(), name]));
+
 // packages/core/src/analytics/extract.ts
 import fs2 from "node:fs";
 import zlib from "node:zlib";
@@ -2062,8 +2065,8 @@ function parseCodex(file, lim = {}) {
             }
           }
           const kinds = isRec(meta) ? meta["content_item_kinds"] : void 0;
-          const known = kinds !== void 0 && kinds !== null;
-          const injected = known && !(Array.isArray(kinds) ? kinds.includes("user.text") : typeof kinds === "string" ? kinds.includes("user.text") : isRec(kinds) && "user.text" in kinds) || !known && CODEX_INJECT.test(text);
+          const known2 = kinds !== void 0 && kinds !== null;
+          const injected = known2 && !(Array.isArray(kinds) ? kinds.includes("user.text") : typeof kinds === "string" ? kinds.includes("user.text") : isRec(kinds) && "user.text" in kinds) || !known2 && CODEX_INJECT.test(text);
           turns.push(put({ role: injected ? "SYSTEM" : "USER", ts, ref, text: "" }, "text", text, TL));
         }
       } else if (pt === "function_call" || pt === "custom_tool_call" || pt === "local_shell_call" || pt === "web_search_call" || pt === "tool_search_call") {

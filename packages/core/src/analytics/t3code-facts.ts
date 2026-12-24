@@ -1,3 +1,4 @@
+import {recordTool} from './tools.js';
 import {hasExclusionMarker} from '../markers.js';
 import {sourceId} from '../sources/identity.js';
 import {readT3Transcripts, t3Key, t3Model, type T3Catalog, type T3Session, type T3Snapshots, type T3Transcript} from '../sources/t3code.js';
@@ -13,8 +14,10 @@ export function t3Facts(s: T3Session, transcript: T3Transcript, timezone: string
   if ((!transcript.messages.length && !transcript.turns.length) || transcript.messages.some(m => hasExclusionMarker(m.text))) return null;
   const provider = Object.hasOwn(makers, s.provider) ? makers[s.provider]! : s.provider;
   const runs = new Map(s.runs.map(r => [r.id, r]));
+  const calls: Pick<SourceFacts, 'toolCalls'> = {};
   const prompts: SourceFacts['prompts'] = [];
   for (const m of transcript.messages) {
+    if (m.role === 'tool') recordTool(calls, at(m.at), m.id, m.tool);
     if (m.role !== 'user') continue;
     const run = m.run ? runs.get(m.run) : undefined;
     const c = m.human ? classifyText(m.text) : {kind: 'excluded' as const, reason: 't3code_orchestration', text: ''};
@@ -46,7 +49,7 @@ export function t3Facts(s: T3Session, transcript: T3Transcript, timezone: string
     v: FACTS_VERSION, harness: 't3code', sessionId: s.id, file: s.file, size: 0, mtimeMs: 0,
     parentId: null, child: s.parentThread !== null, project: s.project, title: null, automated: false,
     excluded: false, startedAt: clock(s.first),
-    firstAt: activity[0] ?? at(s.first), lastAt: activity.at(-1) ?? at(s.last), activity, prompts, usage, malformed: 0, t3: [s],
+    firstAt: activity[0] ?? at(s.first), lastAt: activity.at(-1) ?? at(s.last), activity, prompts, usage, ...calls, malformed: 0, t3: [s],
   }, {timezone});
 }
 
@@ -77,6 +80,6 @@ export function addT3Facts(catalog: T3Catalog, facts: readonly SourceFacts[], po
   const gaps = readT3Transcripts(pending, (s, transcript) => {
     const f = t3Facts(s, transcript, timezone);
     if (f) fallback.push(stripText(f));
-  }, false, snapshots);
+  }, 'names', snapshots);
   return {native: facts.map(f => bindings.has(f) ? {...f, t3: bindings.get(f)!} : f), fallback, gaps: [...catalog.gaps, ...gaps]};
 }

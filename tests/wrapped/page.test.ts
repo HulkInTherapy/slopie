@@ -54,7 +54,7 @@ describe('the Wrapped page', () => {
     expect([...(css + PAGE_CSS).matchAll(/url\(([^)]*)\)/g)].every(m => m[1]!.startsWith('data:font/woff2;base64,'))).toBe(true);
     expect(PAGE_CSS).not.toMatch(/@import|https?:/i);
     // the runtime sets url() only from embedded data: URIs (assets, a canvas) or an in-SVG fragment
-    expect([...CLIENT.matchAll(/url\(([^)]*)\)?/g)].map(m => m[1])).toEqual(["' + (ASSET['grain-tile'] || c.toDataURL('image/png'", "' + src + '", '#orb']);
+    expect([...CLIENT.matchAll(/url\(([^)]*)\)?/g)].map(m => m[1])).toEqual(["' + (ASSET['grain-tile'] || c.toDataURL('image/png'", '#orb']);
     expect(Object.values(JSON.parse(dataBlock(clean)).assets as Record<string, string>).every(v => /^data:image\/(webp|png);base64,/.test(v))).toBe(true);
   });
 
@@ -122,8 +122,8 @@ describe('the Wrapped page', () => {
     expect(page).not.toMatch(/font-style:\s*italic/);
     const own = `emblem-${d.personality.id.replace(/_/g, '-')}`;
     for (const [k, a] of Object.entries(ASSETS)) {
-      if (!k.startsWith('emblem-')) continue;
-      if (k === own) expect(page, k).toContain(a.b64.slice(0, 200)); else expect(page, k).not.toContain(a.b64.slice(0, 200));
+      if (!k.includes('emblem-')) continue;
+      if (k === own || k === 'night-' + own) expect(page, k).toContain(a.b64.slice(0, 200)); else expect(page, k).not.toContain(a.b64.slice(0, 200));
     }
     // every embedded image is one the page's slides use, and every one is a data: URI
     for (const k of assetKeysFor(d)) expect(ASSETS[k], k).toBeDefined();
@@ -156,12 +156,12 @@ describe('the Wrapped page', () => {
     }
   });
 
-  it('share images: each stat gets its own column with a shared auto-fit size, and decoration avoids every filled box', () => {
+  it('share images: each stat gets its own column with a shared auto-fit size, and the calendar shows daily prompts', () => {
     const body = fnSource('renderShare');
     expect(body).toMatch(/var cw = \(w - gap \* \(stats\.length - 1\)\) \/ stats\.length/);
     expect(body).toContain('sz = Math.min(sz, fitSize(st[0]');
-    expect(body).toContain('function free(x, y, rad)');
-    expect(fnSource('shareKeys')).not.toContain('scene'); // no illustration behind the numbers
+    expect(body).toContain('DAILY PROMPTS');
+    expect(fnSource('shareKeys')).toContain('snowKey(night)');
   });
 
   it('share images: the emblem is the hero and the facts are one compact row of chips', () => {
@@ -171,9 +171,9 @@ describe('the Wrapped page', () => {
     expect(body).toContain('vs = Math.min(vs, fitSize(c.v');
     expect(body).toContain('ls = Math.min(ls, fitSize(c.l.toUpperCase()');
     expect(body).not.toMatch(/factList|D\.facts/);
-    // story: the emblem takes what the layout leaves (400–560 px, was 280); wide: 480 px (was 290)
-    expect(body).toContain('var es = clamp(room - 60, 400, 560)');
-    expect(body).toContain('emblemAt(L + 300, 104 + hh * .8 + 238, 480)');
+    expect(body).toContain('portrait(cx, wide ? 495 : 710, wide ? 436 : 494)');
+    expect(body).toContain("l: 'tool calls'");
+    expect(body).toContain("l: 'sessions'");
     const d = wrappedModel(storySnapshot(), {year: 2026, name: 'Robin'});
     expect(d.chips.length).toBe(d.facts.length);
     for (const c of d.chips) { expect(c.v).toMatch(/^[\d$.,%]+$/); expect(c.l).toMatch(/^[a-z -]+$/); expect(c.l.length).toBeLessThanOrEqual(20); }
@@ -234,13 +234,20 @@ describe('the Wrapped page', () => {
     expect(CLIENT).not.toMatch(/filter:\s*'blur/); // no Web Animations blur either
   });
 
-  it('the subagents slide: a phyllotaxis field, one dot per subagent up to 1,000, drawn once then turned on the compositor', () => {
+  it('allocates stars chronologically, including launches without month data and rounding above the cap', () => {
+    const bands = runInNewContext(fnSource('launchBands') + '\nlaunchBands') as (m: WrappedData['managing'], count: number) => {end: number; peak: boolean}[];
+    const d = wrappedModel(storySnapshot(), {year: 2026, name: 'Robin'});
+    const m = d.managing!;
+    expect(d.copy['team']!.map(plain)).toEqual(['you launched 266 subagents.', 'and i thought we were pair programming.', '88 in august alone.']);
+    expect(bands(m, 266).map(b => b.end)).toEqual([9, 40, 92, 180, 241, 266]);
+    expect(bands(m, 266).filter(b => b.peak)).toEqual([{end: 180, peak: true}]);
+    expect(bands({...m, total: 1001}, 1000).at(-1)).toEqual({end: 1000, peak: false});
+    expect(bands({...m, total: 12, months: []}, 12)).toEqual([{end: 12, peak: false}]);
     const g = fnSource('galaxy');
-    expect(g).toContain('CAP = 1000');
-    expect(g).toContain('2.399963229728653'); // the golden angle
-    expect(g).toContain("'each dot = ' + per + ' subagents'");
-    expect(g).toContain("V.spin.animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }]");
-    expect(g).toContain('if (el >= BLOOM) { finish(); return false; }'); // the per-frame loop ends after the bloom
-    expect(CLIENT).not.toContain('function team(');
+    expect(CLIENT).toContain('var count = Math.min(M.total, 1000)');
+    expect(g).toContain('if (t >= STAGGER + FLIGHT) { rest.width = rest.height = 1; finish(); return false; }');
+    const css = readFileSync(new URL('../../packages/cli/src/wrapped/companion.css', import.meta.url), 'utf8');
+    expect(css).toMatch(/@keyframes orbit-turn .*transform: rotate/);
+    expect(css).toContain('#card.still .orbits');
   });
 });

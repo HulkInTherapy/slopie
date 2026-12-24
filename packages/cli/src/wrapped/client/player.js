@@ -1,7 +1,7 @@
 // player: progress, auto-advance, hold-to-pause, keys, theme, sound, and the easter eggs.
-var stage = document.getElementById('stage'), bars = document.getElementById('bars'), foot = document.getElementById('foot'), card = document.getElementById('card');
+var stage = document.getElementById('stage'), bars = document.getElementById('bars'), card = document.getElementById('card');
 var cur = -1, elapsed = 0, dur = 7000, paused = false, held = false, curNode = null, hold = false, soundOn = store('slopie.muted') !== '1', ac = null;
-var scope = null, curRes = null;
+var scope = null, curRes = null, outgoing = null;
 S.forEach(function () { var i = el('i'); i.appendChild(el('b')); bars.appendChild(i); });
 
 var cardOnscreen = true, progress = null, advanceTimer = 0, advanceStarted = 0;
@@ -64,26 +64,53 @@ function go(n) {
   if (scope) scope.dispose();
   if (curRes && curRes.leave) curRes.leave();
   FX.clear();
+  var direction = cur < n ? 1 : -1;
   var s = S[n], old = curNode, node = el('section', 'slide s-' + s.id + (s.cfg.cls ? ' ' + s.cfg.cls : ''));
   node.setAttribute('aria-live', 'polite');
-  if (old) { old.classList.add('out'); setTimeout(function () { if (old.parentNode) old.parentNode.removeChild(old); }, 340); }
+  // Keep just the outgoing and incoming pages, even on a fast run of taps.
+  if (outgoing) { outgoing.remove(); outgoing = null; }
+  if (old) {
+    outgoing = old;
+    old.setAttribute('inert','');
+    old.style.setProperty('--depart', -direction * 12 + 'px');
+    old.classList.add('out');
+    if (reduced) old.remove();
+    else setTimeout(function () {
+      old.remove();
+      if (old === outgoing) outgoing = null;
+    }, 300);
+  }
   if (S[cur] && S[cur].cfg.share) closeShare();
   if (cur === 0 && n > 0) Music.begin(); // leaving hello is always a gesture (the Start button, a key, a tap)
   Music.mood(MOODS[s.id] || (s.cfg.mood === 'night' ? 'night' : 'calm'));
-  card.setAttribute('data-mood', s.cfg.mood || '');
+  card.setAttribute('data-mood', isDark() && s.cfg.mood || '');
   card.setAttribute('data-slide', s.id);
-  setScene(s.cfg.scene, { cls: s.cfg.cls && /mirror/.test(s.cfg.cls) ? 'mirror' : '' });
-  stage.appendChild(node);
+  // Build off the live layout. Establish the first frame before attaching it.
   scope = new Scope();
   curRes = s.build(node) || {};
+  stage.appendChild(node);
+  if (old && !reduced && !s.cfg.share) {
+    scope.anim(node, [{opacity:0, transform:'translateX(' + direction * 15 + 'px)'},
+      {opacity:1,transform:'none'}], {dur:380, easing:'cubic-bezier(.22,.65,.32,1)',fill:'backwards'});
+  }
   if (!s.cfg.share) Buddy.show(curRes.buddy || null, card);
   curNode = node; cur = n; elapsed = 0; dur = curRes.dur || s.cfg.dur || 7400; hold = !!s.cfg.hold;
   Array.prototype.forEach.call(bars.children, function (b, i) { b.className = i < n ? 'done' : ''; b.firstChild.style.transform = ''; });
-  foot.className = s.cfg.share ? 'off' : s.cfg.noBar ? 'quiet' : '';
   var T = scope;
-  T.every(function () { node.classList.add('on'); if (curRes.enter) curRes.enter(T); return false; });
+  // Decode the next illustration while the current chapter is resting.
+  var next = S[n + 1];
+  if (next && !reduced) T.at(1250, function () {
+    var asset = {first:'plush-letter', last:'plush-letter', team:'plush-pilot', priciest:'plush-purse',
+      personality:emblemKey(isDark()), tokens:'guide-wave', clock:'guide'}[next.id];
+    if (asset) loadImg(asset, function () {});
+  });
+  T.every(function () {
+    node.classList.add('on');
+    if (curRes.enter) curRes.enter(T);
+    return false;
+  });
   syncProgress();
-  var nx = S[n + 1]; if (nx && nx.cfg.scene) T.at(1600, function () { prewarmScene(nx.cfg.scene); });
+  document.getElementById('chapter').textContent = n ? String(n + 1).padStart(2, '0') + ' / ' + S.length : 'wrapped';
   chime();
 }
 /** The lofi bed (music.js): it starts with a 2.5 s fade on the first gesture past hello, never before. */
@@ -127,7 +154,7 @@ document.addEventListener('keydown', function (e) {
 });
 var down = null, holdTimer = 0;
 stage.addEventListener('pointerdown', function (e) {
-  if (e.target.closest && e.target.closest('button, [contenteditable], .mascot')) return;
+  if (e.target.closest && e.target.closest('button, details, [contenteditable], .mascot')) return;
   down = { x: e.clientX, t: performance.now(), held: false };
   holdTimer = setTimeout(function () { if (down) { down.held = true; held = true; syncProgress(); } }, 240);
 });
@@ -142,7 +169,7 @@ stage.addEventListener('pointerup', function (e) {
 });
 stage.addEventListener('pointercancel', function () { clearTimeout(holdTimer); down = null; held = false; syncProgress(); });
 document.getElementById('pause').addEventListener('click', function () { setPause(!paused); });
-Array.prototype.forEach.call(document.querySelectorAll('.ctl button, #share'), function (b) { b.addEventListener('pointerup', function () { b.blur(); }); });
+Array.prototype.forEach.call(document.querySelectorAll('.ctl button'), function (b) { b.addEventListener('pointerup', function () { b.blur(); }); });
 Array.prototype.forEach.call(document.querySelectorAll('[data-act="theme"]'), function (b) { b.addEventListener('click', function () { applyTheme(theme === 'dark' ? 'light' : 'dark', true); }); });
 document.getElementById('back').addEventListener('click', function () { go(cur - 1); });
 /** Muted: a tiny slopie in headphones (it keeps the music to itself). */
@@ -151,7 +178,6 @@ function paintSound() {
   if (soundOn) setIcon(b, 'soundOn'); else { b.textContent = ''; b.appendChild(miniFigure({ prop: 'headphones', eyes: 'happy', mouth: 'smile' })); }
 }
 document.getElementById('sound').addEventListener('click', function () { soundOn = !soundOn; store('slopie.muted', soundOn ? null : '1'); paintSound(); Music.sync(); });
-document.getElementById('share').addEventListener('click', function () { saveShare(false); });
 setIcon(document.getElementById('back'), 'replay');
 
 setPause(false); paintSound(); applyTheme(theme);

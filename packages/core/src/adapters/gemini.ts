@@ -458,6 +458,7 @@ function buildExchanges(
       // rather than throwing the output away.
       b.toolCalls.push({
         name,
+        resultOnly: true,
         input: '',
         ...(result !== undefined ? { result } : {}),
         ...(isError ? { isError: true } : {}),

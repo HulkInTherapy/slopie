@@ -70,6 +70,8 @@ export interface SessionRecord {
 
 /** One tool invocation, as it appears inside an {@link Exchange}. */
 export interface ExchangeToolCall {
+  /** An unmatched result kept for transcript search. No invocation was observed. */
+  resultOnly?: boolean;
   name: string;
   input: string;
   result?: string;

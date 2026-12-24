@@ -7,6 +7,7 @@
  * only ever writes data with `textContent`.
  */
 import CSS from './page.css?raw';
+import COMPANION from './companion.css?raw';
 import {CLIENT} from './client.js';
 import {ASSETS} from './assets.js';
 import {MASCOT_HERO, RIG_DEFS, RIG_PARTS} from './rig.js';
@@ -30,13 +31,12 @@ const fontFace = (family: string, b64: string, weight = '100 900', extra = '') =
 
 /** The illustrations a page carries: what its slides use, and only the user's own personality emblem. */
 export function assetKeysFor(data: WrappedData): string[] {
-  const keys = new Set(['grain-tile', 'hero-2026-light', 'hero-2026-dark', 'scene-dawn', 'scene-sky', 'scene-snowfield', 'scene-noon',
-    `emblem-${data.personality.id.replace(/_/g, '-')}`]);
-  if (data.clock?.persona === 'night owl') keys.add('scene-night');
-  if (data.priciest) keys.add('scene-spotlight');
-  if (data.last) keys.add('scene-night-snow');
-  if (data.personality.scene === 'night') keys.add('scene-night');
-  return [...keys].filter(k => ASSETS[k]);
+  const id = data.personality.id.replace(/_/g, '-');
+  return ['grain-tile', 'hero-2026-light', 'hero-2026-dark', 'guide', 'night-guide',
+    'guide-wave', 'plush-wardrobe', 'plush-party', ...(data.managing ? ['plush-pilot'] : []),
+    ...(data.first || data.last ? ['plush-letter'] : []),
+    ...(data.priciest ? ['plush-purse'] : []), ...(data.manners ? ['plush-storm','plush-love'] : []),
+    'snow-light', 'snow-night', `emblem-${id}`, `night-emblem-${id}`].filter(k => ASSETS[k]);
 }
 
 export function renderWrappedPage(data: WrappedData): string {
@@ -59,7 +59,7 @@ export function renderWrappedPage(data: WrappedData): string {
 <meta name="color-scheme" content="light dark">
 <title>${escapeText(title)}</title>
 <style>${fontFace('Bricolage Grotesque', BRICOLAGE_WOFF2, '200 800')}${fontFace('Doto', DOTO_WOFF2, '100 900', ';font-variation-settings:"ROND" 100')}${fontFace('Departure Mono', DEPARTURE_WOFF2, '400')}${fontFace('Geist', GEIST_WOFF2)}
-${CSS}</style>
+${CSS}\n${COMPANION}</style>
 </head>
 <body>
 <svg id="rig-defs" width="0" height="0" aria-hidden="true" focusable="false"><defs>${RIG_DEFS}</defs></svg>
@@ -69,11 +69,10 @@ ${CSS}</style>
 <div id="scene" aria-hidden="true"></div>
 <canvas id="specks" aria-hidden="true"></canvas>
 <div id="bars" aria-hidden="true"></div>
-<header id="top"><span class="brand">slopie</span>
+<header id="top"><span class="brand">slopie <span id="chapter"></span></span>
 <div class="ctl"><button id="pause" class="ico" aria-label="Pause" aria-pressed="false"></button><button id="sound" class="ico" aria-label="Sound" aria-pressed="false"></button><button id="theme" class="ico" data-act="theme" aria-label="Light or dark"></button></div></header>
 <main id="stage"></main>
 <canvas id="fx" aria-hidden="true"></canvas>
-<footer id="foot"><button id="share" class="pill quiet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4m0 0L8 8m4-4 4 4M5 12v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg><span>share this</span></button><span id="hint">\u2190 \u2192 move \u00b7 space pause \u00b7 100% local</span></footer>
 </div>
 <section id="share-view" aria-label="share your year"></section>
 <header id="share-top"><button id="back" class="ico" aria-label="Back to the story"></button><span class="brand">slopie</span><div class="ctl"><button id="theme2" class="ico" data-act="theme" aria-label="Light or dark"></button></div></header>

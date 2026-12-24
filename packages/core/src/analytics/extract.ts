@@ -1,7 +1,8 @@
 /**
  * Single-pass extraction of audit facts from one native history file.
  *
- * Only two things are kept from a transcript:
+ * Kept from a transcript:
+ *   - tool call identities (hashed) and public tool labels,
  *   - usage metadata of assistant responses (model, token counts, time), and
  *   - the text of user-role messages (redacted), classified as human or not.
  *
@@ -11,6 +12,7 @@
  * The usage rules follow ccusage 20.x; the prompt rules are documented in
  * `classifyText` and next to each harness below.
  */
+import {recordTool, type ToolFact} from './tools.js';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import {execFileSync} from 'node:child_process';
@@ -36,7 +38,8 @@ import {StreamHashes} from './copy-prune.js';
  * 8: deferred Codex compactions keep their request-time model/tier; unknown Codex identities stay unknown;
  *    per-prompt word lists replace per-file word counters; archive sources carry their native identity.
  */
-export const FACTS_VERSION = 16;
+// 17: count tool invocations, including assistant messages without usage.
+export const FACTS_VERSION = 17;
 
 export type NativeHarness = Exclude<AuditHarness, 'opencode' | 'cursor' | 'gemini' | 'copilot' | 'antigravity' | 'grok-cli' | 't3code'>;
 
@@ -119,6 +122,7 @@ export interface PromptFact {
 }
 
 export interface SourceFacts {
+  toolCalls?: ToolFact[];
   v: number;
   harness: AuditHarness;
   file: string;
@@ -349,8 +353,8 @@ function withoutClaudeImageData(line: Buffer): string | null {
 function claudeLine(b: Builder, line: Buffer, subagentPath: boolean, sessions: Set<string>, archive = false): void {
   let subagent = subagentPath || !!b.sidechainFile;
   const record = withoutClaudeImageData(line) ?? line;
-  const assistant = record.includes('"type":"assistant"');
-  if (assistant ? !record.includes('"usage"') : (subagent || !record.includes('"type":"user"'))) {
+  const assistant = record.includes('"type":"assistant"') || record.includes('"type": "assistant"');
+  if (assistant ? !record.includes('"usage"') && !record.includes('"tool_use"') : (subagent || !record.includes('"type":"user"'))) {
     // Titles are tiny records; everything else here is irrelevant.
     if (line.length > 4096 || (!record.includes('-title"') && !record.includes('"type":"summary"'))) return;
   }
@@ -377,10 +381,13 @@ function claudeLine(b: Builder, line: Buffer, subagentPath: boolean, sessions: S
   const m = isRec(r.message) ? r.message : {};
   const at = time(r.timestamp);
   if (r.type === 'assistant') {
-    const u = m.usage;
-    if (!isRec(u)) return;
     const model = str(m.model);
     if (model === '<synthetic>') return;
+    if (Array.isArray(m.content)) for (const [i, block] of m.content.entries()) {
+      if (isRec(block) && block.type === 'tool_use') recordTool(f, at, str(block.id) ?? (m.id ? m.id + ':' + i : null), block.name);
+    }
+    const u = m.usage;
+    if (!isRec(u)) return;
     const cc = isRec(u.cache_creation) ? u.cache_creation : null;
     const write = cc ? int(cc.ephemeral_5m_input_tokens) + int(cc.ephemeral_1h_input_tokens) : int(u.cache_creation_input_tokens);
     const id = str(m.id), request = str(r.requestId), session = sid ?? f.file;
@@ -471,7 +478,7 @@ function codexFact(model: string | null, tier: 'fast' | 'standard' | undefined, 
 
 /** Whether a Codex line (judged by its first bytes) can matter; everything else is skipped unread. */
 function codexWanted(head: string, lineNo: number): boolean {
-  return (lineNo === 0 && head.includes('session_meta')) || head.includes('"token_count"') || head.includes('"turn_context"')
+  return TOOL_CALL.test(head) || (lineNo === 0 && head.includes('session_meta')) || head.includes('"token_count"') || head.includes('"turn_context"')
     || head.includes('thread_settings_applied') || head.includes('"task_started"') || head.includes('"token_usage_record"')
     || head.includes('"type":"compacted"') || (head.includes('"UserMessage"') && head.includes('item_completed'))
     || (head.includes('"role":"user"') && head.includes('"response_item"')) || (head.includes('"event_msg"') && head.includes('"type":"user_message"'));
@@ -479,12 +486,13 @@ function codexWanted(head: string, lineNo: number): boolean {
 
 // Most rollout rows are tool output or assistant text. Screen those out before
 // allocating a parser closure or walking through every handler.
-const CODEX_INTERESTING_HEAD = /"token_count"|"turn_context"|thread_settings_applied|"task_started"|"token_usage_record"|"type":"compacted"|"UserMessage"|"role":"user"|"event_msg"|"type":"(?:function_call|custom_tool_call)"/;
+const CODEX_INTERESTING_HEAD = /"token_count"|"turn_context"|thread_settings_applied|"task_started"|"token_usage_record"|"type":"compacted"|"UserMessage"|"role":"user"|"event_msg"/;
 
 function codexLine(b: Builder, bytes: Buffer, start: number, end: number, s: CodexState): void {
   const n = s.lineNo++;
   const head = bytes.toString('latin1', start, Math.min(start + 260, end));
-  if (n !== 0 && !CODEX_INTERESTING_HEAD.test(head)) return;
+  const call = TOOL_CALL.test(head) && head.includes('"response_item"');
+  if (n !== 0 && !call && !CODEX_INTERESTING_HEAD.test(head)) return;
   const line = bytes.subarray(start, end);
   const f = b.facts;
   const parse = (): Rec | null => {
@@ -509,6 +517,21 @@ function codexLine(b: Builder, bytes: Buffer, start: number, end: number, s: Cod
     if (str(p.forked_from_id)) f.forkedFrom = str(p.forked_from_id);
     if (source === 'exec' || p.originator === 'codex_exec' || p.originator === 'codex_sdk_ts') f.automated = true;
     touch(b, time(r.timestamp));
+    return;
+  }
+  if (call) {
+    if (s.imported) return;
+    const r = parse();
+    if (r?.type !== 'response_item' || !isRec(r.payload)) return;
+    const p = r.payload;
+    if (p.type !== 'function_call' && p.type !== 'custom_tool_call' && p.type !== 'web_search_call') return;
+    const at = time(r.timestamp), name = p.type === 'web_search_call' ? 'web_search' : str(p.name) ?? '';
+    // An MCP namespace may expose a private project or server name. Preserve
+    // the distinction between two integrations exporting the same method.
+    const ns = str(p.namespace);
+    const label = ns?.startsWith('mcp__') ? ns + '.' + name : name;
+    recordTool(f, at, str(p.call_id) ?? str(p.id), label);
+    if (at !== null) b.events.push({at, tools: 1, subs: isAgentTool(name) ? 1 : 0, weight: 0});
     return;
   }
   if (head.includes('"token_count"')) {
@@ -579,7 +602,7 @@ function codexLine(b: Builder, bytes: Buffer, start: number, end: number, s: Cod
     s.itemPrompts.push({key: null, at: time(r.timestamp), text: typeof p.message === 'string' ? p.message : '', imported: s.imported, project: f.project, inTurn: s.inTurn});
     return;
   }
-  if (codexToolOrAbort(b, head)) return;
+  if (codexAbort(b, head)) return;
   if (head.includes('"token_usage_record"')) {
     const r = parse();
     const p = r && isRec(r.payload) ? r.payload : null;
@@ -598,17 +621,9 @@ function codexLine(b: Builder, bytes: Buffer, start: number, end: number, s: Cod
   }
 }
 
-const TOOL_CALL = /"type":"(?:function_call|custom_tool_call)"/;
-const NAME = /"name":"([^"]{1,80})"/;
+const TOOL_CALL = /"type"\s*:\s*"(?:function_call|custom_tool_call|web_search_call)"/;
 const STAMP = /"timestamp":"([^"]{10,40})"/;
-/** Codex tool calls and aborted turns, judged from the line head only (the body can be huge). */
-function codexToolOrAbort(b: Builder, head: string): boolean {
-  if (TOOL_CALL.test(head) && head.includes('"response_item"')) {
-    const at = time(STAMP.exec(head)?.[1]);
-    const name = NAME.exec(head)?.[1] ?? '';
-    if (at !== null) b.events.push({at, tools: 1, subs: isAgentTool(name) ? 1 : 0, weight: 0});
-    return true;
-  }
+function codexAbort(b: Builder, head: string): boolean {
   if (head.includes('"turn_aborted"') && head.includes('"event_msg"')) {
     const at = time(STAMP.exec(head)?.[1]);
     if (at !== null) b.interrupts.push(at);
@@ -699,6 +714,9 @@ function piLine(b: Builder, line: Buffer): void {
   }
   if (r.type !== 'message' || !isRec(r.message)) return;
   const m = r.message;
+  if (m.role === 'assistant' && Array.isArray(m.content)) for (const [i, block] of m.content.entries()) {
+    if (isRec(block) && block.type === 'toolCall') recordTool(f, at, str(block.id) ?? (r.id ? r.id + ':' + i : null), block.name);
+  }
   if (m.role === 'assistant' && isRec(m.usage)) {
     const u = m.usage;
     const fact: UsageFact = {
@@ -749,6 +767,7 @@ export function grokFacts(s: GrokSession, size: number, mtimeMs: number, options
         const c = classifyText(t.text);
         addPrompt(b, t.key, at, f.project, c.kind, c.reason, c.text, t.inherited);
       } else if (t.role === 'TOOL' && at !== null) {
+        recordTool(f, at, t.key, t.tool, t.inherited);
         b.events.push({at, tools: 1, subs: 0, weight: 0});
       }
       continue;
@@ -854,7 +873,7 @@ export function extractFile(file: string, requested: NativeHarness | 'auto', opt
     for (;;) {
       if (filled === buffer.length) {
         // A line longer than the buffer: drop it unread unless its head says we need it.
-        if (harness === 'codex' && !codexWanted(buffer.toString('latin1', 0, Math.min(filled, 400)), codex.lineNo)) { codexToolOrAbort(b, buffer.toString('latin1', 0, Math.min(filled, 400))); skipping = true; base += filled; filled = 0; codex.lineNo++; }
+        if (harness === 'codex' && !codexWanted(buffer.toString('latin1', 0, Math.min(filled, 400)), codex.lineNo)) { codexAbort(b, buffer.toString('latin1', 0, Math.min(filled, 400))); skipping = true; base += filled; filled = 0; codex.lineNo++; }
         else if (buffer.length >= MAX_LINE) { skipping = true; base += filled; filled = 0; b.facts.malformed++; }
         else { const bigger = Buffer.allocUnsafe(buffer.length * 2); buffer.copy(bigger, 0, 0, filled); buffer = bigger; if (bigger.length <= 4 * CHUNK) sharedBuffer = bigger; }
       }
@@ -1042,6 +1061,7 @@ function resumeBuilder(previous: SourceFacts, r: ResumeState, stat: fs.Stats): B
   const facts: SourceFacts = {...previous, size: stat.size, mtimeMs: stat.mtimeMs, usage: [...previous.usage], prompts: previous.prompts.map(p => ({...p})),
     ...(previous.sessionIds ? {sessionIds: [...previous.sessionIds]} : {}),
     ...(previous.story ? {story: {vocab: null, topics: null}} : {})};
+  if (previous.toolCalls) facts.toolCalls = [...previous.toolCalls];
   delete facts.resume;
   const b = makeBuilder(previous.file, previous.harness as NativeHarness, stat.size, stat.mtimeMs);
   b.facts = facts;
@@ -1057,7 +1077,7 @@ function resumeBuilder(previous: SourceFacts, r: ResumeState, stat: fs.Stats): B
 function finishStory(b: Builder, harness: AuditHarness, options: ExtractOptions, from = 0): void {
   const f = b.facts;
   f.tz = options.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-  if (f.excluded) { for (const p of f.prompts) { p.text = ''; delete p.f; delete p.lex; delete p.q; delete p.excerpt; delete p.exw; } delete f.story; return; }
+  if (f.excluded) { delete f.toolCalls; for (const p of f.prompts) { p.text = ''; delete p.f; delete p.lex; delete p.q; delete p.excerpt; delete p.exw; } delete f.story; return; }
   // Claude's typed text lives in history.jsonl; its transcripts expand pastes inline.
   f.story = deriveStory(f.prompts, b.events, b.interrupts, {typed: false, counters: harness !== 'claude' && !f.child, timezone: f.tz, from, previous: f.story});
 }

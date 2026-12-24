@@ -10,6 +10,7 @@ import {storySnapshot} from '../audit-ui/story-fixture.js';
 // SYNTHETIC data only.
 const fnSource = (name: string) => { const i = CLIENT.indexOf(`\nfunction ${name}(`); return CLIENT.slice(i + 1, CLIENT.indexOf('\n}\n', i) + 2); };
 const PAGE_CSS = readFileSync(new URL('../../packages/cli/src/wrapped/page.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+const COMPANION_CSS = readFileSync(new URL('../../packages/cli/src/wrapped/companion.css', import.meta.url), 'utf8');
 const base = () => wrappedModel(storySnapshot(), {year: 2026, name: 'Robin'});
 const slideIds = () => [...CLIENT.matchAll(/slide\('([a-z]+)'/g)].map(m => m[1]);
 /** A slide's builder, from its slide('id' call to the next top-level slide or section. */
@@ -18,12 +19,16 @@ const slideSource = (id: string) => { const i = CLIENT.indexOf(`slide('${id}'`);
 describe('the living slopie', () => {
   const page = renderWrappedPage(base());
 
-  it('inlines the rig once: one defs block, one template, no raster poses left', () => {
+  it('embeds plush costumes and one fallback SVG rig without duplicate IDs', () => {
     expect(page.split(RIG_DEFS).length - 1).toBe(1);
     expect(page.split(RIG_PARTS).length - 1).toBe(1);
     expect(page).toContain('<template id="rig">');
     expect(RIG_PARTS).not.toMatch(/\sid="/); // clones never duplicate an id
     for (const id of ['eyes-layer', 'eyes-open', 'eyes-blink', 'eyes-sleepy', 'right-grip', 'zzz', 'prop-party-hat', 'prop-selfie', 'prop-manager-clipboard']) expect(RIG_PARTS).toContain(`data-p="${id}"`);
+    const keys = assetKeysFor(base());
+    expect(keys).toEqual(expect.arrayContaining(['guide-wave', 'plush-party', 'plush-wardrobe', 'plush-pilot', 'plush-purse', 'plush-letter']));
+    const minimal = assetKeysFor({...base(), managing: null, first: null, last: null, priciest: null});
+    for (const key of ['plush-pilot', 'plush-letter', 'plush-purse']) expect(minimal).not.toContain(key);
     expect(Object.keys(ASSETS).filter(k => k.startsWith('mascot-'))).toEqual([]);
     expect(assetKeysFor(base()).filter(k => k.startsWith('mascot-'))).toEqual([]);
     expect(CLIENT).not.toMatch(/\bMascot\(|drawBlob|poseFrames|mascot-mini/);
@@ -31,8 +36,10 @@ describe('the living slopie', () => {
     expect(JSON.parse(/id="wrapped-data">([\s\S]*?)<\/script>/.exec(page)![1]!).assets['mascot-hero']).toMatch(/^data:image\/webp;base64,/);
   });
 
-  it('stays inside its budget: runtime ≤ 12 KB, rig + raster ≈ 37 KB of art', () => {
-    expect(Buffer.byteLength(CLIENT_PARTS.buddy)).toBeLessThanOrEqual(12 * 1024);
+  it('keeps the plush animator and fallback within the offline page budget', () => {
+    expect(Buffer.byteLength(CLIENT_PARTS.buddy)).toBeLessThanOrEqual(24 * 1024);
+    expect(Buffer.byteLength(ASSETS['plush-wardrobe']!.b64, 'base64')).toBeLessThan(100_000);
+    expect(Buffer.byteLength(page + COMPANION_CSS + PAGE_CSS)).toBeLessThan(1.6 * 1024 * 1024);
     expect(Buffer.byteLength(RIG_DEFS + RIG_PARTS)).toBeLessThan(40 * 1024);
   });
 
@@ -45,7 +52,10 @@ describe('the living slopie', () => {
   });
 
   it('lives on the compositor: breathing is CSS on the wrapper, expressions swap groups, reduced motion is still', () => {
-    expect(PAGE_CSS).toMatch(/\.b-fig \{[^}]*animation: b-breathe/);
+    expect(COMPANION_CSS).toMatch(/\.b-fig \{[^}]*animation: plush-breathe/);
+    expect(COMPANION_CSS).toContain('@keyframes scarf-lift');
+    expect(COMPANION_CSS).toContain('@keyframes plush-wave');
+    expect(COMPANION_CSS).toMatch(/prefers-reduced-motion: reduce[^}]*animation: none/);
     expect(PAGE_CSS).toMatch(/@keyframes b-breathe \{ 50% \{ transform: [^}]*\} \}/);
     expect(PAGE_CSS).toMatch(/prefers-reduced-motion: reduce\) \{ \.b-fig, \.b-sh/);
     expect(PAGE_CSS).toMatch(/#card\.still \.buddy \*/); // paused when the card is not visible
@@ -58,14 +68,19 @@ describe('the living slopie', () => {
     expect(b).toContain('taps >= 5'); // the old easter egg
   });
 
-  it('appears on every slide with a pose that fits, and hops between them', () => {
+  it('yields to the portrait on the final two pages and matches each narrated chapter', () => {
     const ids = slideIds();
     for (const id of ids) {
-      if (id === 'share') { expect(fnSource('openShare')).toContain("prop: 'selfie'"); continue; }
+      if (id === 'share') { expect(fnSource('openShare')).toContain('Buddy.show(null, card)'); continue; }
+      if (id === 'personality') {
+        expect(slideSource(id)).toContain('portrait-art');
+        expect(slideSource(id)).not.toMatch(/buddy:|FX\.sparkle|foil|shuffle/);
+        continue;
+      }
       expect(slideSource(id), id).toMatch(/buddy: \{ pose:/);
     }
     expect(fnSource('go')).toContain('Buddy.show(curRes.buddy || null, card)');
-    const props: Record<string, string> = {hello: 'party-hat', first: 'quill', bill: 'receipt', days: 'winter', models: 'headphones', length: 'receipt', priciest: 'monocle', projects: 'hard-hat', team: 'manager'};
+    const props: Record<string, string> = {hello: 'party-hat', first: 'quill', bill: 'receipt', days: 'winter', models: 'headphones', length: 'receipt', priciest: 'monocle', projects: 'hard-hat', team: 'pilot'};
     for (const [id, prop] of Object.entries(props)) expect(slideSource(id), id).toContain(`prop: '${prop}'`);
     expect(slideSource('clock')).toContain("prop: 'nightcap'");
     expect(slideSource('clock')).toContain("prop: 'mug'");

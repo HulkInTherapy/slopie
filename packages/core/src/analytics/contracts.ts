@@ -55,7 +55,14 @@ export interface AuditPromptJudgment { promptId: string; conversationId: string;
 export interface AuditUsage { state: Availability; /** Uncached input tokens. */ inputTokens: number|null; /** Output tokens (reasoning included). */ outputTokens: number|null; /** Cache read + cache write. */ cacheTokens: number|null; /** Already included in outputTokens. */ reasoningTokens: number|null; costUsd: number|null; measurementBasis: string|null; inclusion: string|null; priceVersion: string|null; cacheReadTokens?: number; cacheWriteTokens?: number; }
 export interface AuditWorkBar { label: string; count: number; denominator: number; state: Availability; }
 export interface AuditSemantics { state: 'not_run'|'no_key'|'running'|'partial'|'complete'|'cancelled'|'error'; qualified: boolean; model: string|null; classifiedPrompts: number; eligiblePrompts: number; uncertainPrompts: number; unclassifiedPrompts?:number; work: readonly AuditWorkBar[]; requestCount: number; cacheHits: number; estimatedCostUsd: number|null; reportedCostUsd: number|null; unresolvedCostUsd: number|null; errorCode: string|null; }
+export interface ToolSummary {
+  total: number;
+  distinct: number;
+  rows: {name: string; calls: number}[];
+}
+
 export interface AuditSnapshot {
+  tools?: ToolSummary;
   schemaVersion: 'audit-v1'; snapshotId: string; sequence: number; measuredAt: string; commitment?:string;
   scope: AuditScope; status: AuditState; coverage: AuditCoverage; progress: AuditProgress;
   sourceEpochs?: Epochs|null;

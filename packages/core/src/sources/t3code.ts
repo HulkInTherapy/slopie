@@ -432,7 +432,7 @@ interface TurnRow {
 }
 
 /** Look up only unmatched sessions, by the projections' thread or run indexes. */
-export function readT3Transcripts(sessions: readonly T3Session[], accept: (s: T3Session, t: T3Transcript) => void, includeTools = false, snapshots?: T3Snapshots): string[] {
+export function readT3Transcripts(sessions: readonly T3Session[], accept: (s: T3Session, t: T3Transcript) => void, includeTools: boolean | 'names' = false, snapshots?: T3Snapshots): string[] {
   if (!snapshots) {
     const local = new T3Snapshots();
     try { return readT3Transcripts(sessions, accept, includeTools, local); } finally { local.close(); }
@@ -474,8 +474,7 @@ export function readT3Transcripts(sessions: readonly T3Session[], accept: (s: T3
         FROM ${V2}turn_items WHERE run_id=? AND json_valid(payload_json) AND type IN ('user_message','assistant_message')
       `) : null;
       const tools = includeTools && tables.has(V2 + 'turn_items') ? db.prepare(`
-        SELECT turn_item_id,type,updated_at,json_extract(payload_json,'$.input') AS input,
-          json_extract(payload_json,'$.output') AS output,json_extract(payload_json,'$.toolName') AS tool,
+        SELECT turn_item_id,type,updated_at,${includeTools === true ? "json_extract(payload_json,'$.input') AS input, json_extract(payload_json,'$.output') AS output" : 'NULL AS input, NULL AS output'},json_extract(payload_json,'$.toolName') AS tool,
           json_extract(payload_json,'$.startedAt') AS at
         FROM ${V2}turn_items WHERE run_id=? AND json_valid(payload_json) AND type IN ('command_execution','dynamic_tool')
       `) : null;

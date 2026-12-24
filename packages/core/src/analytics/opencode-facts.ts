@@ -3,6 +3,7 @@
  * read in place, read-only, and turned into the same `SourceFacts` the JSONL
  * harnesses produce. The database is never copied.
  */
+import {recordTool} from './tools.js';
 import fs from 'node:fs';
 import {openDatabase} from '../sqlite-driver.js';
 import type {AuditSqliteSnapshot} from '../audit-sqlite.js';
@@ -25,6 +26,7 @@ const time = (v: unknown): number | null => {
 /** Converts OpenCode message metadata (with `message.tokens`) into facts. */
 function toFacts(file: string, size: number, mtimeMs: number, session: {id: string; project: string | null; parent: string | null; title: string | null},
   records: readonly Rec[], prompts: readonly {key: string; text: string; time: string | null}[]): SourceFacts {
+  const calls: Pick<SourceFacts, 'toolCalls'> = {};
   const usage: UsageFact[] = [];
   let model: string | null = null, provider: string | null = null, firstAt: number | null = null, lastAt: number | null = null;
   const touch = (at: number | null) => { if (at === null) return; firstAt = firstAt === null ? at : Math.min(firstAt, at); lastAt = lastAt === null ? at : Math.max(lastAt, at); };
@@ -37,6 +39,9 @@ function toFacts(file: string, size: number, mtimeMs: number, session: {id: stri
     provider = str(m.providerID) ?? str(modelObj.providerID) ?? provider;
     const at = time(r.timestamp) ?? time(isRec(m.time) ? m.time.created : null);
     touch(at);
+    if (Array.isArray(r.content)) for (const part of r.content) {
+      if (isRec(part) && part.type === 'tool') recordTool(calls, at, str(part.callID) ?? str(part.id), part.tool);
+    }
     answers.push({at, model, provider});
     const t = isRec(m.tokens) ? m.tokens : null;
     if (!t) continue;
@@ -49,7 +54,7 @@ function toFacts(file: string, size: number, mtimeMs: number, session: {id: stri
     if (fact.input + fact.output + fact.cacheRead + fact.cacheWrite > 0) usage.push(fact);
   }
   const facts: SourceFacts = {
-    v: FACTS_VERSION, harness: 'opencode', file, size, mtimeMs, sessionId: session.id, parentId: session.parent, child: session.parent !== null,
+    ...calls, v: FACTS_VERSION, harness: 'opencode', file, size, mtimeMs, sessionId: session.id, parentId: session.parent, child: session.parent !== null,
     project: session.project, title: session.title, automated: false, excluded: false, startedAt: null, firstAt, lastAt, usage, prompts: [], malformed: 0,
   };
   for (const p of prompts) {

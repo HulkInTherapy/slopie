@@ -4,11 +4,29 @@ const require = __potsherdCreateRequire(import.meta.url);
 // packages/core/src/analytics/scan-pool.ts
 import { Worker, parentPort } from "node:worker_threads";
 
+// packages/core/src/analytics/tools.ts
+import { createHash } from "node:crypto";
+var known = new Map("Bash Read Edit MultiEdit Write Grep Glob LS Task Agent TaskOutput TaskStop TodoWrite TodoRead Skill NotebookEdit WebSearch WebFetch AskUserQuestion ToolSearch EnterPlanMode ExitPlanMode TaskCreate TaskUpdate TaskGet TaskList exec wait js shell_command exec_command write_stdin apply_patch update_plan view_image spawn_agent send_message wait_agent close_agent request_user_input request_user_input_async list_agents list_mcp_resources read_mcp_resource web_search Shell Find Search run_shell_command read_file write_file list_directory search_file_content replace patch codesearch lsp question delegate_task".split(" ").map((name) => [name.toLowerCase(), name]));
+var key = (value) => createHash("sha256").update(value).digest("base64url").slice(0, 20);
+function recordTool(facts, at, id2, name, inherited = false) {
+  const value = typeof name === "string" ? name.trim().toLowerCase() : "";
+  const raw = value === "unknown" || value === "tool" ? "" : value;
+  const label = known.get(raw);
+  const calls = facts.toolCalls ??= [];
+  calls.push({
+    at,
+    id: key(id2 ? "id:" + id2 : "row:" + calls.length + ":" + at),
+    label: label ?? (raw.startsWith("mcp__") ? "MCP tools" : "Other tools"),
+    ...!label && raw ? { custom: key(raw) } : {},
+    ...inherited ? { inherited } : {}
+  });
+}
+
 // packages/core/src/analytics/extract.ts
 import fs3 from "node:fs";
 import zlib from "node:zlib";
 import { execFileSync } from "node:child_process";
-import { createHash as createHash4 } from "node:crypto";
+import { createHash as createHash5 } from "node:crypto";
 import path2 from "node:path";
 
 // packages/core/src/markers.ts
@@ -25,10 +43,10 @@ function hasExclusionMarker(text) {
 }
 
 // packages/core/src/analytics/source.ts
-import { createHash as createHash2 } from "node:crypto";
+import { createHash as createHash3 } from "node:crypto";
 
 // packages/core/src/redact.ts
-import { createHash } from "node:crypto";
+import { createHash as createHash2 } from "node:crypto";
 
 // packages/core/src/theme.ts
 var ANSI_RE = new RegExp("\\u001b\\[[0-9;]*m", "g");
@@ -561,7 +579,7 @@ var OPEN = "\u2039";
 var CLOSE = "\u203A";
 var MASK_RE = new RegExp(`${OPEN}redacted:[a-z-]+:[0-9a-f]{8}${CLOSE}`, "g");
 function secretDigest(secret) {
-  return createHash("sha256").update(secret, "utf8").digest("hex").slice(0, 8);
+  return createHash2("sha256").update(secret, "utf8").digest("hex").slice(0, 8);
 }
 function redact(text) {
   if (typeof text !== "string" || text.length === 0) return { text: text ?? "", hits: [] };
@@ -620,7 +638,7 @@ function claim(claimed, s) {
 }
 
 // packages/core/src/analytics/source.ts
-var digest = (value) => createHash2("sha256").update(value).digest("hex");
+var digest = (value) => createHash3("sha256").update(value).digest("hex");
 var clean = (text) => redact(elideBinary(text)).text;
 var clock = (value) => typeof value === "string" && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null;
 
@@ -749,12 +767,12 @@ function auditProfanity(prompts, partial = false) {
       containing.add(prompt.id);
       counter.occurrences++;
       counter.prompts.add(prompt.id);
-      const normalized = raw.toLowerCase(), key = normalized + "\0" + bucket;
-      const term = terms.get(key) ?? { term: normalized, kind: bucket, occurrences: 0, ids: /* @__PURE__ */ new Set(), samples: [] };
+      const normalized = raw.toLowerCase(), key2 = normalized + "\0" + bucket;
+      const term = terms.get(key2) ?? { term: normalized, kind: bucket, occurrences: 0, ids: /* @__PURE__ */ new Set(), samples: [] };
       term.occurrences++;
       term.ids.add(prompt.id);
       if (term.samples.length < 3) term.samples.push({ promptId: prompt.id, conversationId: prompt.conversationId, startUtf16: start, endUtf16: end, route: prompt.route });
-      terms.set(key, term);
+      terms.set(key2, term);
       if (matches.length < 8) matches.push({ term: raw, kind: bucket, promptId: prompt.id, conversationId: prompt.conversationId, startUtf16: start, endUtf16: end, route: prompt.route });
     }
   }
@@ -1515,7 +1533,7 @@ function acpText(v) {
   if (c?.type === "image" || c?.type === "image_url") return "[image]";
   return "";
 }
-function buildUsage(usage, key, at, fallbackModel, fallbackInferred, inherited) {
+function buildUsage(usage, key2, at, fallbackModel, fallbackInferred, inherited) {
   const models = Object.entries(row(usage.modelUsage) ?? {}).flatMap(([model, value]) => {
     const u = row(value);
     return u ? [[model, u]] : [];
@@ -1528,7 +1546,7 @@ function buildUsage(usage, key, at, fallbackModel, fallbackInferred, inherited) 
     if (fullInput + output === 0) return [];
     const ticks = num2(u.costUsdTicks);
     return [{
-      key: `${key}:${model ?? i}`,
+      key: `${key2}:${model ?? i}`,
       at,
       model,
       input,
@@ -1697,12 +1715,12 @@ function readGrokBuild(file, declaredParent = null, transcript = true, maxText =
 }
 
 // packages/core/src/analytics/copy-prune.ts
-import { createHash as createHash3 } from "node:crypto";
+import { createHash as createHash4 } from "node:crypto";
 var HEAD = 4096;
 var TAIL = 4096;
 var SNIFF = 64 * 1024;
 var CLASSIFY_MAX_BYTES = 512 * 1024 * 1024;
-var sha1 = (b) => createHash3("sha1").update(b).digest("base64");
+var sha1 = (b) => createHash4("sha1").update(b).digest("base64");
 var StreamHashes = class {
   head = Buffer.allocUnsafe(HEAD);
   headLength = 0;
@@ -1725,7 +1743,7 @@ var StreamHashes = class {
       if (end <= from) continue;
       const stop = end - from;
       const prior = TAIL - stop;
-      const digest2 = createHash3("sha1");
+      const digest2 = createHash4("sha1");
       if (prior > 0) digest2.update(this.window.subarray(Math.max(0, this.windowLength - prior), this.windowLength));
       digest2.update(chunk.subarray(Math.max(0, -prior), stop));
       this.at.push([end, digest2.digest("base64")]);
@@ -1743,7 +1761,7 @@ var StreamHashes = class {
 };
 
 // packages/core/src/analytics/extract.ts
-var FACTS_VERSION = 16;
+var FACTS_VERSION = 17;
 var MAX_PROMPT_CHARS = 4e3;
 var isRec = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 var str = (v) => typeof v === "string" && v.length > 0 ? v : null;
@@ -1855,13 +1873,13 @@ function addUsage(b, u) {
   touch(b, u.at);
   answered(b, u.model, u.provider);
 }
-function addPrompt(b, key, at, project, kind2, reason, text, inherited = false) {
-  if (b.seenPrompts.has(key)) return;
-  b.seenPrompts.add(key);
+function addPrompt(b, key2, at, project, kind2, reason, text, inherited = false) {
+  if (b.seenPrompts.has(key2)) return;
+  b.seenPrompts.add(key2);
   if (kind2 === "human" && hasExclusionMarker(text)) b.facts.excluded = true;
   if (reason === "interrupt_marker" && at !== null) b.interrupts.push(at);
   const prompt = {
-    key,
+    key: key2,
     at,
     project,
     kind: kind2,
@@ -1889,9 +1907,9 @@ function imageEnd(line, start) {
 }
 function withoutClaudeImageData(line) {
   if (line.length < LARGE_IMAGE) return null;
-  const key = line.toString("latin1", 0, 1024).indexOf(IMAGE_SOURCE);
-  if (key < 0) return null;
-  const start = key + IMAGE_SOURCE.length, end = imageEnd(line, start);
+  const key2 = line.toString("latin1", 0, 1024).indexOf(IMAGE_SOURCE);
+  if (key2 < 0) return null;
+  const start = key2 + IMAGE_SOURCE.length, end = imageEnd(line, start);
   if (end < 0) return null;
   const prefix = line.toString("utf8", 0, start);
   const copy = line.toString("latin1", end, Math.min(line.length, end + 2048)).indexOf(IMAGE_RESULT);
@@ -1904,8 +1922,8 @@ function withoutClaudeImageData(line) {
 function claudeLine(b, line, subagentPath, sessions, archive = false) {
   let subagent = subagentPath || !!b.sidechainFile;
   const record = withoutClaudeImageData(line) ?? line;
-  const assistant = record.includes('"type":"assistant"');
-  if (assistant ? !record.includes('"usage"') : subagent || !record.includes('"type":"user"')) {
+  const assistant = record.includes('"type":"assistant"') || record.includes('"type": "assistant"');
+  if (assistant ? !record.includes('"usage"') && !record.includes('"tool_use"') : subagent || !record.includes('"type":"user"')) {
     if (line.length > 4096 || !record.includes('-title"') && !record.includes('"type":"summary"')) return;
   }
   let r;
@@ -1945,10 +1963,13 @@ function claudeLine(b, line, subagentPath, sessions, archive = false) {
   const m = isRec(r.message) ? r.message : {};
   const at = time(r.timestamp);
   if (r.type === "assistant") {
-    const u = m.usage;
-    if (!isRec(u)) return;
     const model = str(m.model);
     if (model === "<synthetic>") return;
+    if (Array.isArray(m.content)) for (const [i, block] of m.content.entries()) {
+      if (isRec(block) && block.type === "tool_use") recordTool(f, at, str(block.id) ?? (m.id ? m.id + ":" + i : null), block.name);
+    }
+    const u = m.usage;
+    if (!isRec(u)) return;
     const cc = isRec(u.cache_creation) ? u.cache_creation : null;
     const write = cc ? int(cc.ephemeral_5m_input_tokens) + int(cc.ephemeral_1h_input_tokens) : int(u.cache_creation_input_tokens);
     const id2 = str(m.id), request = str(r.requestId), session = sid ?? f.file;
@@ -2024,21 +2045,22 @@ var U_KEYS = ["input_tokens", "cached_input_tokens", "output_tokens", "reasoning
 var tuple = (u) => isRec(u) ? U_KEYS.map((k) => int(u[k])) : null;
 var CODEX_NON_MODELS = /* @__PURE__ */ new Set(["codex-auto-review"]);
 var codexModel = (model) => model && !CODEX_NON_MODELS.has(model) ? model : null;
-function codexFact(model, tier, at, d, key) {
+function codexFact(model, tier, at, d, key2) {
   const input = d[0], output = d[2], reasoning = d[3], cached = Math.min(d[1], input);
-  const fact = { key, at, model: codexModel(model), provider: "openai", input: input - cached, output, cacheRead: cached, cacheWrite: 0, cacheWrite1h: 0, reasoning };
+  const fact = { key: key2, at, model: codexModel(model), provider: "openai", input: input - cached, output, cacheRead: cached, cacheWrite: 0, cacheWrite1h: 0, reasoning };
   if (model && !fact.model) fact.identity = model;
   if (tier) fact.tier = tier;
   return fact;
 }
 function codexWanted(head, lineNo) {
-  return lineNo === 0 && head.includes("session_meta") || head.includes('"token_count"') || head.includes('"turn_context"') || head.includes("thread_settings_applied") || head.includes('"task_started"') || head.includes('"token_usage_record"') || head.includes('"type":"compacted"') || head.includes('"UserMessage"') && head.includes("item_completed") || head.includes('"role":"user"') && head.includes('"response_item"') || head.includes('"event_msg"') && head.includes('"type":"user_message"');
+  return TOOL_CALL.test(head) || lineNo === 0 && head.includes("session_meta") || head.includes('"token_count"') || head.includes('"turn_context"') || head.includes("thread_settings_applied") || head.includes('"task_started"') || head.includes('"token_usage_record"') || head.includes('"type":"compacted"') || head.includes('"UserMessage"') && head.includes("item_completed") || head.includes('"role":"user"') && head.includes('"response_item"') || head.includes('"event_msg"') && head.includes('"type":"user_message"');
 }
-var CODEX_INTERESTING_HEAD = /"token_count"|"turn_context"|thread_settings_applied|"task_started"|"token_usage_record"|"type":"compacted"|"UserMessage"|"role":"user"|"event_msg"|"type":"(?:function_call|custom_tool_call)"/;
+var CODEX_INTERESTING_HEAD = /"token_count"|"turn_context"|thread_settings_applied|"task_started"|"token_usage_record"|"type":"compacted"|"UserMessage"|"role":"user"|"event_msg"/;
 function codexLine(b, bytes, start, end, s) {
   const n = s.lineNo++;
   const head = bytes.toString("latin1", start, Math.min(start + 260, end));
-  if (n !== 0 && !CODEX_INTERESTING_HEAD.test(head)) return;
+  const call = TOOL_CALL.test(head) && head.includes('"response_item"');
+  if (n !== 0 && !call && !CODEX_INTERESTING_HEAD.test(head)) return;
   const line = bytes.subarray(start, end);
   const f = b.facts;
   const parse2 = () => {
@@ -2069,6 +2091,19 @@ function codexLine(b, bytes, start, end, s) {
     touch(b, time(r.timestamp));
     return;
   }
+  if (call) {
+    if (s.imported) return;
+    const r = parse2();
+    if (r?.type !== "response_item" || !isRec(r.payload)) return;
+    const p = r.payload;
+    if (p.type !== "function_call" && p.type !== "custom_tool_call" && p.type !== "web_search_call") return;
+    const at = time(r.timestamp), name = p.type === "web_search_call" ? "web_search" : str(p.name) ?? "";
+    const ns = str(p.namespace);
+    const label = ns?.startsWith("mcp__") ? ns + "." + name : name;
+    recordTool(f, at, str(p.call_id) ?? str(p.id), label);
+    if (at !== null) b.events.push({ at, tools: 1, subs: isAgentTool(name) ? 1 : 0, weight: 0 });
+    return;
+  }
   if (head.includes('"token_count"')) {
     const r = parse2();
     const p = r && isRec(r.payload) ? r.payload : null;
@@ -2086,8 +2121,8 @@ function codexLine(b, bytes, start, end, s) {
     if (totalSig) s.previousTotal = totalSig;
     if (!d || !(d[0] || d[1] || d[2] || d[3])) return;
     s.deltas.add(d.join(","));
-    const key = totalSig ? `x:${totalSig}|${last ? last.join(",") : ""}` : `y:${String(r.timestamp ?? "")}|${d.join(",")}`;
-    const fact = codexFact(b.currentModel, s.tier, time(r.timestamp), d, key);
+    const key2 = totalSig ? `x:${totalSig}|${last ? last.join(",") : ""}` : `y:${String(r.timestamp ?? "")}|${d.join(",")}`;
+    const fact = codexFact(b.currentModel, s.tier, time(r.timestamp), d, key2);
     addUsage(b, fact);
     if (fact.at !== null) b.events.push({ at: fact.at, tools: 0, subs: 0, weight: usageWeight(fact.input, fact.output, fact.cacheRead, fact.cacheWrite) });
     return;
@@ -2147,7 +2182,7 @@ function codexLine(b, bytes, start, end, s) {
     s.itemPrompts.push({ key: null, at: time(r.timestamp), text: typeof p.message === "string" ? p.message : "", imported: s.imported, project: f.project, inTurn: s.inTurn });
     return;
   }
-  if (codexToolOrAbort(b, head)) return;
+  if (codexAbort(b, head)) return;
   if (head.includes('"token_usage_record"')) {
     const r = parse2();
     const p = r && isRec(r.payload) ? r.payload : null;
@@ -2163,16 +2198,9 @@ function codexLine(b, bytes, start, end, s) {
     }
   }
 }
-var TOOL_CALL = /"type":"(?:function_call|custom_tool_call)"/;
-var NAME = /"name":"([^"]{1,80})"/;
+var TOOL_CALL = /"type"\s*:\s*"(?:function_call|custom_tool_call|web_search_call)"/;
 var STAMP = /"timestamp":"([^"]{10,40})"/;
-function codexToolOrAbort(b, head) {
-  if (TOOL_CALL.test(head) && head.includes('"response_item"')) {
-    const at = time(STAMP.exec(head)?.[1]);
-    const name = NAME.exec(head)?.[1] ?? "";
-    if (at !== null) b.events.push({ at, tools: 1, subs: isAgentTool(name) ? 1 : 0, weight: 0 });
-    return true;
-  }
+function codexAbort(b, head) {
   if (head.includes('"turn_aborted"') && head.includes('"event_msg"')) {
     const at = time(STAMP.exec(head)?.[1]);
     if (at !== null) b.interrupts.push(at);
@@ -2211,12 +2239,12 @@ function finishCodex(b, s) {
       if (seen.has(p.key)) return;
       seen.add(p.key);
     }
-    const key = `codex:${p.key ?? `${i}@${p.at ?? ""}`}`;
-    if (reason) return addPrompt(b, key, p.at, p.project, "excluded", reason, "");
-    if (p.imported) return addPrompt(b, key, p.at, p.project, "excluded", "imported_from_claude_transcript", "");
+    const key2 = `codex:${p.key ?? `${i}@${p.at ?? ""}`}`;
+    if (reason) return addPrompt(b, key2, p.at, p.project, "excluded", reason, "");
+    if (p.imported) return addPrompt(b, key2, p.at, p.project, "excluded", "imported_from_claude_transcript", "");
     const raw = classifyText(p.text);
     const c = raw.kind === "human" ? classifyText(cleanCodexText(raw.text)) : raw;
-    addPrompt(b, key, p.at, p.project, c.kind, c.reason, c.text);
+    addPrompt(b, key2, p.at, p.project, c.kind, c.reason, c.text);
     if (!p.inTurn) f.prompts[f.prompts.length - 1].imp = 1;
   });
   if (!s.anyTurn) {
@@ -2266,6 +2294,9 @@ function piLine(b, line) {
   }
   if (r.type !== "message" || !isRec(r.message)) return;
   const m = r.message;
+  if (m.role === "assistant" && Array.isArray(m.content)) for (const [i, block] of m.content.entries()) {
+    if (isRec(block) && block.type === "toolCall") recordTool(f, at, str(block.id) ?? (r.id ? r.id + ":" + i : null), block.name);
+  }
   if (m.role === "assistant" && isRec(m.usage)) {
     const u = m.usage;
     const fact = {
@@ -2322,6 +2353,7 @@ function grokFacts(s, size, mtimeMs, options) {
         const c = classifyText(t.text);
         addPrompt(b, t.key, at, f.project, c.kind, c.reason, c.text, t.inherited);
       } else if (t.role === "TOOL" && at !== null) {
+        recordTool(f, at, t.key, t.tool, t.inherited);
         b.events.push({ at, tools: 1, subs: 0, weight: 0 });
       }
       continue;
@@ -2404,7 +2436,7 @@ function extractFile(file, requested, options = {}, previous) {
     for (; ; ) {
       if (filled === buffer.length) {
         if (harness === "codex" && !codexWanted(buffer.toString("latin1", 0, Math.min(filled, 400)), codex.lineNo)) {
-          codexToolOrAbort(b, buffer.toString("latin1", 0, Math.min(filled, 400)));
+          codexAbort(b, buffer.toString("latin1", 0, Math.min(filled, 400)));
           skipping = true;
           base += filled;
           filled = 0;
@@ -2620,6 +2652,7 @@ function resumeBuilder(previous, r, stat2) {
     ...previous.sessionIds ? { sessionIds: [...previous.sessionIds] } : {},
     ...previous.story ? { story: { vocab: null, topics: null } } : {}
   };
+  if (previous.toolCalls) facts.toolCalls = [...previous.toolCalls];
   delete facts.resume;
   const b = makeBuilder(previous.file, previous.harness, stat2.size, stat2.mtimeMs);
   b.facts = facts;
@@ -2640,6 +2673,7 @@ function finishStory(b, harness, options, from = 0) {
   const f = b.facts;
   f.tz = options.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   if (f.excluded) {
+    delete f.toolCalls;
     for (const p of f.prompts) {
       p.text = "";
       delete p.f;
@@ -2665,7 +2699,7 @@ function tailHash(fd, offset) {
     if (!n) break;
     read += n;
   }
-  return createHash4("sha256").update(buffer.subarray(0, read)).digest("hex");
+  return createHash5("sha256").update(buffer.subarray(0, read)).digest("hex");
 }
 var TAIL2 = 4096;
 

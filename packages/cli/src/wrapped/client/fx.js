@@ -73,13 +73,15 @@ var FX = (function () {
 })();
 
 /**
- * About 1,800 frost specks swirl around the card, then converge on the pixels of `text` set in Doto.
+ * A bounded field of frost specks swirl around the card, then converge on the pixels of `text` set in Doto.
  * Draws on its own canvas (a slide's), returns {lock(cb)}; cb fires when the swarm has settled, so the real
  * DOM number can take over without a jump (the swarm is drawn at the same size and place).
  */
 function swarm(scope, cv, box, text, font, color, onLock, cx, cy) {
-  if (reduced) { if (onLock) onLock(); return; }
-  var W = box.width, H = box.height, g = fitCanvas(cv, W, H);
+  if (reduced || compactMotion) { if (onLock) onLock(); return; }
+  var W = Math.round(box.width), H = Math.round(box.height);
+  cv.width = W; cv.height = H;
+  var g = cv.getContext('2d');
   var off = document.createElement('canvas'), ow = Math.ceil(W), oh = Math.ceil(H);
   off.width = ow; off.height = oh;
   var og = off.getContext('2d');
@@ -87,13 +89,13 @@ function swarm(scope, cv, box, text, font, color, onLock, cx, cy) {
   og.fillText(text, cx === undefined ? ow / 2 : cx, cy === undefined ? oh / 2 : cy);
   var data = og.getImageData(0, 0, ow, oh).data, targets = [], step = 3;
   for (var y = 0; y < oh; y += step) for (var x = 0; x < ow; x += step) if (data[(y * ow + x) * 4 + 3] > 140) targets.push([x, y]);
-  var r = rng(2026), N = Math.min(1800, Math.max(600, targets.length * 2)), P = [];
+  var r = rng(2026), N = Math.min(650, Math.max(200, targets.length)), P = [];
   for (var i = 0; i < targets.length; i++) { var j = Math.floor(r() * (i + 1)), t = targets[i]; targets[i] = targets[j]; targets[j] = t; }
   for (i = 0; i < N; i++) {
     var a = r() * 6.2832, rad = (.25 + r() * .75) * Math.max(W, H) * .7, tg = targets.length ? targets[i % targets.length] : [W / 2, H / 2];
     P.push({ a: a, rad: rad, sp: (.4 + r() * .9) * (r() < .5 ? 1 : -1), x: W / 2 + Math.cos(a) * rad, y: H / 2 + Math.sin(a) * rad, tx: tg[0], ty: tg[1], s: .7 + r() * 1.3, d: r() * 500, extra: i >= targets.length });
   }
-  var T_SWIRL = 900, T_GATHER = 1500, locked = false;
+  var T_SWIRL = 360, T_GATHER = 1120, locked = false;
   scope.every(function (now, dt, el) {
     g.clearRect(0, 0, W, H);
     g.fillStyle = color;
@@ -105,10 +107,15 @@ function swarm(scope, cv, box, text, font, color, onLock, cx, cy) {
       var x = lerp(sx, p.tx, e), y = lerp(sy, p.ty, e), alpha = p.extra ? (1 - e) * .5 : .35 + .55 * e;
       if (alpha < .02) continue;
       g.globalAlpha = alpha;
-      g.beginPath(); g.arc(x, y, p.s * (1 - .3 * e) + (p.extra ? 0 : e * .6), 0, 6.2832); g.fill();
+      var radius = p.s * (1 - .3 * e) + (p.extra ? 0 : e * .6);
+      g.fillRect(x - radius, y - radius, radius * 2, radius * 2);
     }
     g.globalAlpha = 1;
     if (gk >= 1 && !locked) { locked = true; if (onLock) onLock(); }
-    if (locked && el > T_SWIRL + T_GATHER + 450) { g.clearRect(0, 0, W, H); return false; }
+    if (locked) {
+      scope.anim(cv, [{opacity:1},{opacity:0}], {dur:320});
+      scope.at(350, function () { cv.width = cv.height = 1; });
+      return false;
+    }
   });
 }

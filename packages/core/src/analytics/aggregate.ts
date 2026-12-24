@@ -6,6 +6,7 @@
  *   prompts -> human prompts -> projects, activity, repeated lines
  *   files  -> conversations (top-level and child)
  */
+import {toolSummary} from './tools.js';
 import path from 'node:path';
 import {sourceId} from '../sources/identity.js';
 import {digest} from './source.js';
@@ -100,6 +101,7 @@ export interface UsageSummary {
 }
 
 export interface Aggregate {
+  tools?: ReturnType<typeof toolSummary>;
   /** Story inputs: prompts with their facts, priced kept usage, sources in scope; `primary` is one copy per session (word counters). */
   story: {refs: StoryPromptRef[]; costOf: Map<UsageFact, number>; sources: SourceFacts[]; primary: ReadonlySet<SourceFacts>;
     /** Kept (deduplicated, in-scope) responses with their source. */
@@ -587,6 +589,7 @@ export function aggregate(input: AggregateInput): Aggregate {
   }).sort((a, b) => (b.valueUsd ?? 0) - (a.valueUsd ?? 0) || a.id.localeCompare(b.id));
 
   return {
+    tools: toolSummary(sources, eventScope, inRange, projectAllowed, forgottenForks),
     story: {refs, costOf, sources, primary, rows: usageRows, usage: summary}, automatedRuns,
     conversations: list, prompts, around, models: modelRows, app, harness, tokens, costUsd, estimatedCostUsd, aggregatePriceEstimate, familyPriceEstimate,
     responses: usageRows.length, unpricedResponses, unpricedTokens, inferredModelResponses, compactionResponses,
