@@ -55,6 +55,30 @@ test('Wrapped polish on the synthetic demo', async t => {
   await page.addInitScript(() => localStorage.setItem('slopie.muted','1'));
   page.on('pageerror', err => { throw err; });
 
+  await t.test('interrupting a hop starts the next hop where the guide is visible', async () => {
+    const tab = await browser.newPage({viewport: {width: 390, height: 844}, reducedMotion: 'no-preference'});
+    try {
+      await tab.addInitScript(() => localStorage.setItem('slopie.muted', '1'));
+      await tab.goto(pathToFileURL(demo).href);
+      await show(tab, 'hello');
+      const jump = await tab.evaluate(() => {
+        const act = document.querySelector('.b-act'), guide = act.closest('button');
+        const next = () => document.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight'}));
+        const anchor = () => {
+          const m = new DOMMatrix(getComputedStyle(act).transform);
+          return [guide.offsetLeft + guide.offsetWidth * .484 + m.e, guide.offsetTop + guide.offsetHeight * .82 + m.f];
+        };
+        next();
+        for (const motion of act.getAnimations()) { motion.pause(); motion.currentTime = 170; }
+        const before = anchor();
+        next();
+        const after = anchor();
+        return Math.hypot(before[0] - after[0], before[1] - after[1]);
+      });
+      assert.ok(jump < 3, 'interrupted hop jumped ' + jump + 'px');
+    } finally { await tab.close(); }
+  });
+
   await t.test('modified navigation shortcuts leave the story alone', async () => {
     await page.goto(pathToFileURL(demo).href);
     await show(page, 'first');

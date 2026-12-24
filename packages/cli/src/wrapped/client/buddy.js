@@ -191,7 +191,7 @@ var Buddy = (function () {
   add(act, F.svg); add(fig, act); add(btn, sh, fig);
   var base = POSE0, over = null, overT = 0, asleep = false, lastIn = performance.now(), blinkT = 0, last = '', taps = 0, tapT = 0, home = null;
   var plush = Plush(act, F), ex = 0, ey = 0, tx = 0, ty = 0, follow = null;
-  var lidT, sayT, hideT, pos = null;
+  var lidT, sayT, hideT, pos = null, hop = null;
   function paint() { var p = over || base; plush.set(asleep && !over ? { eyes: 'sleepy', mouth: 'none', fx: ['zzz'], prop: p.prop } : p, !asleep && !over); }
   function play(frames, o) { return anim(act, frames, o); }
   function wob(degs, dur, delay) { play(degs.map(function (d) { return { rotate: d + 'deg' }; }), { dur: dur, delay: delay || 0, easing: 'ease-in-out', fill: 'none' }); }
@@ -283,6 +283,15 @@ var Buddy = (function () {
     [overT, blinkT, lidT, sayT, hideT].forEach(clearTimeout);
     if (follow) { Loop.remove(follow); follow = null; }
     var from = btn.isConnected && !btn.hidden && home && parent === btn.parentNode ? pos : null;
+    // An interrupted hop has not reached pos yet. Preserve its visible pivot and size
+    // before cancelling the old animation (transform-origin is 48.4% 82%).
+    if (from && hop && hop.playState !== 'finished' && window.DOMMatrix) {
+      var m = new DOMMatrix(getComputedStyle(act).transform);
+      var size = from.s * Math.hypot(m.a, m.b);
+      from = {x: from.x + m.e + (from.s - size) * .484,
+        y: from.y + m.f + (from.s - size) * .82, s: size};
+    }
+    hop = null;
     if (act.getAnimations) act.getAnimations().concat(sh.getAnimations()).forEach(function (a) { a.cancel(); });
     btn.querySelectorAll('.say, .b-pop').forEach(function (b) { b.remove(); });
     over = null; asleep = false; taps = 0; btn.classList.remove('zz');
@@ -306,7 +315,7 @@ var Buddy = (function () {
     var k = a.s / b.s, dx = a.x + a.s * .484 - b.x - b.s * .484, dy = a.y + a.s * .82 - b.y - b.s * .82;
     var lean = clamp(-dx / 14, -9, 9) || (flies ? -9 : 3), up = Math.max(16, b.s * .11);
     function at(x, y, s, r, sy) { return 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) rotate(' + r + 'deg) scale(' + s.toFixed(3) + ',' + (s * (sy || 1)).toFixed(3) + ')'; }
-    play([
+    hop = play([
       { transform: at(dx, dy, k, 0), easing: 'cubic-bezier(.2,.6,.4,1)' },
       { transform: at(dx * .46, Math.min(dy, 0) * .5 + Math.max(dy, 0) * .35 - up, (k + 1) / 2, lean), offset: .46, easing: 'cubic-bezier(.5,0,.75,.6)' },
       { transform: at(0, 0, 1.03, 0, flies ? 1 : .93), offset: .8, easing: 'cubic-bezier(.3,0,.4,1)' },
