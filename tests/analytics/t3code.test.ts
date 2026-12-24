@@ -332,6 +332,20 @@ describe('T3 Code history', () => {
       } finally { db.close(); }
     });
 
+    it('does not reuse runs from a different database with the same thread and timestamp', () => {
+      const a = fixture(), b = fixture();
+      for (const [f, provider] of [[a, 'claudeAgent'], [b, 'codex']] as const) {
+        const db = projections(f);
+        try {
+          const end = finish(db);
+          insert(db, 'Finch', provider, null, COMPLETE);
+          end('Finch');
+        } finally { db.close(); }
+      }
+      const known = readT3Catalog([a.file]).threads;
+      expect(readT3Catalog([b.file], undefined, known).sessions).toEqual(readT3Catalog([b.file]).sessions);
+    });
+
     it('stay forgotten after they were cached', async () => {
       const f = fixture(), db = projections(f), end = finish(db);
       try {

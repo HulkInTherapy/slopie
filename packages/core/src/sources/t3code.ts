@@ -52,7 +52,7 @@ export interface T3Catalog {
   threads: T3ThreadStates;
 }
 /** T3 moves a thread's `updated_at` with every message, item and run, so an unchanged finished thread need not be read again. */
-export interface T3ThreadState {updatedAt: string; orphans: boolean; runs: V2RunRow[]}
+export interface T3ThreadState {file: string; updatedAt: string; orphans: boolean; runs: V2RunRow[]}
 export type T3ThreadStates = Map<string, T3ThreadState>;
 export const T3_STATES_VERSION = 1;
 export interface T3Message {
@@ -320,7 +320,10 @@ function v2Sessions(db: Db, tables: Set<string>, file: string, legacy: Map<strin
     ${tables.has('orchestration_v2_legacy_imports') ? 'LEFT JOIN orchestration_v2_legacy_imports i ON i.thread_id=t.thread_id' : ''}
     WHERE json_valid(t.payload_json)
   `).all() as V2ThreadRow[];
-  const changed = threads.filter(t => known?.get(t.thread_id)?.updatedAt !== t.updated_at);
+  const changed = threads.filter(t => {
+    const saved = known?.get(t.thread_id);
+    return saved?.file !== file || saved.updatedAt !== t.updated_at;
+  });
   // With few changes, look threads up one by one; otherwise one pass over each table is cheaper.
   const few = changed.length * 4 < threads.length;
   const orphans = new Set<string>();
@@ -349,7 +352,7 @@ function v2Sessions(db: Db, tables: Set<string>, file: string, legacy: Map<strin
   const runRows: V2RunRow[] = [];
   for (const t of threads) {
     const state = isChanged.has(t.thread_id)
-      ? {updatedAt: t.updated_at, orphans: orphans.has(t.thread_id), runs: freshRuns.get(t.thread_id) ?? []}
+      ? {file, updatedAt: t.updated_at, orphans: orphans.has(t.thread_id), runs: freshRuns.get(t.thread_id) ?? []}
       : known!.get(t.thread_id)!;
     t.has_messages = state.orphans;
     runRows.push(...state.runs);
