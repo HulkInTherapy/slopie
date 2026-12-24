@@ -102,6 +102,7 @@ function go(n) {
   // Decode the next illustration while the current chapter is resting.
   var next = S[n + 1];
   if (next && !reduced) T.at(1250, function () {
+    if (next.cfg.share) { shareAssets(function () {}); return; }
     var asset = {first:'guide-wave', last:'plush-letter', team:'plush-pilot', priciest:'plush-purse',
       personality:emblemKey(isDark()), tokens:'guide-wave', talk:'plush-megaphone', length:'plush-pencil', projects:'plush-folders', nickname:'guide-wave', manners:'plush-love', clock:isDark() ? 'night-guide' : 'guide'}[next.id] || 'plush-wardrobe';
     loadImg(asset, function () {});
@@ -146,6 +147,7 @@ function applyTheme(t, replay) {
 /* ── input ────────────────────────────────────────────────────────────── */
 var KONAMI = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowLeft', 'ArrowRight', 'b', 'a'], kIdx = 0;
 document.addEventListener('keydown', function (e) {
+  if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.target && e.target.isContentEditable) return;
   // easter egg: the Konami code rains tiny slopies for four seconds
   kIdx = e.key === KONAMI[kIdx] || e.key.toLowerCase() === KONAMI[kIdx] ? kIdx + 1 : (e.key === KONAMI[0] ? 1 : 0);

@@ -55,6 +55,36 @@ test('Wrapped polish on the synthetic demo', async t => {
   await page.addInitScript(() => localStorage.setItem('slopie.muted','1'));
   page.on('pageerror', err => { throw err; });
 
+  await t.test('modified navigation shortcuts leave the story alone', async () => {
+    await page.goto(pathToFileURL(demo).href);
+    await show(page, 'first');
+    await page.keyboard.press('Control+ArrowRight');
+    assert.equal(await page.locator('#card').getAttribute('data-slide'), 'first');
+  });
+
+  await t.test('a burst of name edits paints only the last share preview', async () => {
+    await page.goto(pathToFileURL(demo).href);
+    await show(page, 'share');
+    await page.waitForFunction(() => document.querySelector('.share-card')?.width === 720);
+    const names = await page.evaluate(async () => {
+      const input = document.querySelector('.share-name input');
+      const ctx = document.querySelector('.share-card').getContext('2d');
+      const draw = ctx.fillText, seen = [];
+      ctx.fillText = function (text, ...args) {
+        if (text.startsWith('Finch')) seen.push(text);
+        return draw.call(this, text, ...args);
+      };
+      for (let i = 1; i <= 5; i++) {
+        input.value = 'Finch ' + i;
+        input.dispatchEvent(new Event('input'));
+      }
+      await new Promise(requestAnimationFrame);
+      localStorage.removeItem('slopie.shareName');
+      return seen;
+    });
+    assert.deepEqual(names, ['Finch 5']);
+  });
+
   await t.test('first and last quotes use Geist and keep the original case', async () => {
     await page.goto(pathToFileURL(demo).href);
     for (const id of ['first', 'last']) {

@@ -192,7 +192,12 @@ function drawPreview() {
   shareAssets(function (keys) {
     if (previewCv !== target || request !== previewRequest) return;
     if (document.hidden) { previewPending = true; return; }
-    renderShare(false, 720, keys, {canvas:target, dark:isDark(), name:shareName});
+    // Cached assets resolve synchronously. Paint only the latest edit or theme in this frame.
+    requestAnimationFrame(function () {
+      if (previewCv !== target || request !== previewRequest) return;
+      if (document.hidden) { previewPending = true; return; }
+      renderShare(false, 720, keys, {canvas:target, dark:isDark(), name:shareName});
+    });
   });
 }
 function saveShare(wide) { fontsReady(function () { shareAssets(function (keys) { download(renderShare(wide, null, keys), wide ? 'wide' : 'story'); }); }); }
