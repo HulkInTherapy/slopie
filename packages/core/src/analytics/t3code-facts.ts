@@ -63,7 +63,7 @@ const revision = (s: T3Session): number => parseInt(digest(JSON.stringify(s)).sl
 const allowed = (t: T3Session, policy: AggregatePolicy) => !policy.ignored(t.project) && !policy.forgotten.has(sourceId('t3code', t.id))
   && !(t.native && policy.forgotten.has(sourceId(t.native.harness, t.native.id)));
 // Only finished threads are cached: a live one can grow between two reads of the same revision.
-const settled = (s: T3Session, catalog: T3Catalog) => s.version === 2 && catalog.threads.has(s.thread);
+const settled = (s: T3Session, catalog: T3Catalog) => s.version === 2 && !!catalog.threads.get(s.thread)?.updatedAt;
 const cached = (s: T3Session, catalog: T3Catalog, timezone: string, cache?: FactsCache) =>
   settled(s, catalog) ? cache?.get(t3CacheKey(s), 0, revision(s), timezone) ?? null : null;
 

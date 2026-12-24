@@ -346,6 +346,28 @@ describe('T3 Code history', () => {
       expect(readT3Catalog([b.file], undefined, known).sessions).toEqual(readT3Catalog([b.file]).sessions);
     });
 
+    it('keep a subagent matched to its native transcript, and are read again while a run is in progress', () => {
+      const f = fixture(), db = projections(f), end = finish(db);
+      try {
+        insert(db, 'Parent Heron', 'claudeAgent', 'native-heron', COMPLETE); end('Parent Heron');
+        insert(db, 'Running Swift', 'codex', null, COMPLETE);
+        db.prepare(`INSERT INTO ${P}threads VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run('Child Heron', 'project', 'Child', 'claudeAgent', null, at(1), at(2), '{}');
+        db.prepare(`INSERT INTO ${P}messages VALUES (?, ?, ?, ?, ?, ?)`).run('child', 'Child Heron', null, 'user', at(1), json({text: 'Synthetic task'}));
+        db.prepare(`INSERT INTO ${P}subagents VALUES (?, ?, ?, ?, ?, ?, ?)`).run('Parent Heron', 'run-Parent Heron', 'Child Heron', null, 'provider', 'claudeAgent',
+          json({nativeTaskRef: {strength: 'strong', nativeId: 'task1'}}));
+        const first = readT3Catalog([f.file]);
+        expect(first.sessions.find(s => s.thread === 'Child Heron')?.native).toEqual({harness: 'claude', id: 'native-heron:agent-task1'});
+        expect(first.threads.get('Child Heron')).toMatchObject({updatedAt: at(2), orphans: true, task: {id: 'task1'}});
+        expect(first.threads.get('Running Swift')?.updatedAt).toBe('');
+        expect(readT3Catalog([f.file], undefined, first.threads).sessions).toEqual(first.sessions);
+        end('Running Swift');
+        db.prepare(`UPDATE ${P}threads SET updated_at=? WHERE thread_id=?`).run(at(9), 'Child Heron');
+        const later = readT3Catalog([f.file], undefined, first.threads);
+        expect(later.sessions).toEqual(readT3Catalog([f.file]).sessions);
+        expect(later.threads.get('Running Swift')?.updatedAt).toBe(at(5));
+      } finally { db.close(); }
+    });
+
     it('stay forgotten after they were cached', async () => {
       const f = fixture(), db = projections(f), end = finish(db);
       try {

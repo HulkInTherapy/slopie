@@ -52,7 +52,14 @@ export interface T3Catalog {
   threads: T3ThreadStates;
 }
 /** T3 moves a thread's `updated_at` with every message, item and run, so an unchanged finished thread need not be read again. */
-export interface T3ThreadState {file: string; updatedAt: string; orphans: boolean; runs: V2RunRow[]}
+export interface T3ThreadState {
+  file: string;
+  /** Empty while a run is in progress: the thread is then read again next time. */
+  updatedAt: string;
+  orphans: boolean; runs: V2RunRow[];
+  /** The strong native task id of the subagent row that started this thread. It never changes once recorded. */
+  task?: {subagent: number; id: string};
+}
 export type T3ThreadStates = Map<string, T3ThreadState>;
 export const T3_STATES_VERSION = 1;
 export interface T3Message {
@@ -320,16 +327,18 @@ function v2Sessions(db: Db, tables: Set<string>, file: string, legacy: Map<strin
     ${tables.has('orchestration_v2_legacy_imports') ? 'LEFT JOIN orchestration_v2_legacy_imports i ON i.thread_id=t.thread_id' : ''}
     WHERE json_valid(t.payload_json)
   `).all() as V2ThreadRow[];
-  const changed = threads.filter(t => {
-    const saved = known?.get(t.thread_id);
-    return saved?.file !== file || saved.updatedAt !== t.updated_at;
-  });
+  // A state saved from another database says nothing about this one, even for the same thread id.
+  const savedState = (id: string) => { const saved = known?.get(id); return saved?.file === file ? saved : undefined; };
+  const changed = threads.filter(t => savedState(t.thread_id)?.updatedAt !== t.updated_at);
   // With few changes, look threads up one by one; otherwise one pass over each table is cheaper.
   const few = changed.length * 4 < threads.length;
   const orphans = new Set<string>();
   if (few) {
     const one = db.prepare(`SELECT 1 FROM ${V2}messages WHERE thread_id=? AND run_id IS NULL LIMIT 1`);
-    for (const t of changed) if (one.get(t.thread_id)) orphans.add(t.thread_id);
+    for (const t of changed) {
+      // A long thread keeps the messages it had, and finding the first one again means walking its whole history.
+      if (savedState(t.thread_id)?.orphans || one.get(t.thread_id)) orphans.add(t.thread_id);
+    }
   } else for (const r of db.prepare(`SELECT DISTINCT thread_id FROM ${V2}messages WHERE run_id IS NULL`).all() as {thread_id: string}[]) orphans.add(r.thread_id);
   const completes = (db.prepare(`PRAGMA table_info(${V2}runs)`).all() as {name: string}[]).some(c => c.name === 'completed_at');
   const runQuery = (where: string) => db.prepare(`
@@ -352,12 +361,13 @@ function v2Sessions(db: Db, tables: Set<string>, file: string, legacy: Map<strin
   const runRows: V2RunRow[] = [];
   for (const t of threads) {
     const state = isChanged.has(t.thread_id)
-      ? {file, updatedAt: t.updated_at, orphans: orphans.has(t.thread_id), runs: freshRuns.get(t.thread_id) ?? []}
-      : known!.get(t.thread_id)!;
+      ? {file, updatedAt: t.updated_at, orphans: orphans.has(t.thread_id), runs: freshRuns.get(t.thread_id) ?? [], task: savedState(t.thread_id)?.task}
+      : savedState(t.thread_id)!;
     t.has_messages = state.orphans;
     runRows.push(...state.runs);
-    // A run in progress can add items before T3 writes the thread again.
-    if (completes && state.runs.every(r => r.done)) states.set(t.thread_id, state);
+    // A run in progress can add items before T3 writes the thread again, so such a thread is always read again.
+    if (!completes || !state.runs.every(r => r.done)) state.updatedAt = '';
+    states.set(t.thread_id, state);
   }
   const refs = new Map<string, {harness: AuditHarness; id: string}>();
   for (const r of db.prepare(`
@@ -371,15 +381,16 @@ function v2Sessions(db: Db, tables: Set<string>, file: string, legacy: Map<strin
     if (ref) refs.set(r.provider_thread_id, ref);
   }
   const byThread = new Map(threads.map(t => [t.thread_id, t]));
-  const links = new Map<string, {parent: string; run: string | null; kind: T3Session['parentKind']; native: T3Session['native']; taskId: string | null}>();
+  const links = new Map<string, {parent: string; run: string | null; kind: T3Session['parentKind']; native: T3Session['native']; subagent: number}>();
   const byRun = new Map<string, T3Session>();
-  if (tables.has(V2 + 'subagents')) for (const r of db.prepare(`
-    SELECT thread_id,run_id,child_thread_id,provider_thread_id,origin,
-      CASE WHEN json_extract(payload_json,'$.nativeTaskRef.strength')='strong'
-        AND provider='claudeAgent' THEN json_extract(payload_json,'$.nativeTaskRef.nativeId') END AS task_id
-    FROM ${V2}subagents WHERE json_valid(payload_json) AND (child_thread_id IS NOT NULL OR provider_thread_id IS NOT NULL)
-  `).iterate() as Iterable<{thread_id: string; run_id: string | null; child_thread_id: string | null; provider_thread_id: string | null; origin: string; task_id: string | null}>) {
-    const edge = {parent: r.thread_id, run: r.run_id, native: r.provider_thread_id ? refs.get(r.provider_thread_id) ?? null : null, taskId: r.task_id, kind: r.origin === 'app_owned' ? 'delegated' as const : 'subagent' as const};
+  // The payload holds the subagent's whole prompt and result, on pages of its own: only the few links that need
+  // a task id open it (below).
+  const hasSubagents = tables.has(V2 + 'subagents');
+  if (hasSubagents) for (const r of db.prepare(`
+    SELECT rowid AS subagent,thread_id,run_id,child_thread_id,provider_thread_id,origin
+    FROM ${V2}subagents WHERE child_thread_id IS NOT NULL OR provider_thread_id IS NOT NULL ORDER BY rowid
+  `).iterate() as Iterable<{subagent: number; thread_id: string; run_id: string | null; child_thread_id: string | null; provider_thread_id: string | null; origin: string}>) {
+    const edge = {parent: r.thread_id, run: r.run_id, native: r.provider_thread_id ? refs.get(r.provider_thread_id) ?? null : null, subagent: r.subagent, kind: r.origin === 'app_owned' ? 'delegated' as const : 'subagent' as const};
     if (r.child_thread_id && r.child_thread_id !== r.thread_id) links.set(r.child_thread_id, edge);
     if (r.provider_thread_id) links.set(r.provider_thread_id, edge);
   }
@@ -429,6 +440,11 @@ function v2Sessions(db: Db, tables: Set<string>, file: string, legacy: Map<strin
     s.runs.push({id: r.run_id, at: r.started_at ?? r.requested_at, started: !!r.started_at, model: t3Model(r.model), ...t3Options(options)});
     byRun.set(r.run_id, s);
   }
+  const taskOf = hasSubagents ? db.prepare(`
+    SELECT CASE WHEN json_valid(payload_json) THEN CASE WHEN json_extract(payload_json,'$.nativeTaskRef.strength')='strong'
+      THEN json_extract(payload_json,'$.nativeTaskRef.nativeId') END END AS id
+    FROM ${V2}subagents WHERE rowid=? AND provider='claudeAgent'
+  `) : null;
   for (const t of threads) {
     if (t.imported || (!legacy.has(t.thread_id) && t.has_messages)) imported.add(t.thread_id);
     const pendingLegacy = legacy.has(t.thread_id) && !t.imported;
@@ -446,10 +462,14 @@ function v2Sessions(db: Db, tables: Set<string>, file: string, legacy: Map<strin
     if (old && t.imported) s.id = digest(`legacy:${t.thread_id}`).slice(0, 32);
     s.orphanMessages = true;
     const edge = links.get(t.thread_id);
-    if (!s.native && edge?.taskId && /^[a-z0-9_-]+$/i.test(edge.taskId)) {
+    const state = states.get(t.thread_id);
+    const task = s.native || !edge ? undefined : state?.task?.subagent === edge.subagent ? state.task.id
+      : (taskOf?.get(edge.subagent) as {id: unknown} | undefined)?.id;
+    if (!s.native && edge && typeof task === 'string' && /^[a-z0-9_-]+$/i.test(task)) {
+      if (state) state.task = {subagent: edge.subagent, id: task};
       const parent = (edge.run ? byRun.get(edge.run)?.native : null)
         ?? refs.get(byThread.get(edge.parent)?.active_provider_thread_id ?? '');
-      if (parent?.harness === 'claude') s.native = native('claudeAgent', `${parent.id}:agent-${edge.taskId}`);
+      if (parent?.harness === 'claude') s.native = native('claudeAgent', `${parent.id}:agent-${task}`);
     }
     // Provider-created messages without a run are native subagent snapshots.
     if (t.provider_created && t.parent && !s.native) s.parentThread = t.parent;

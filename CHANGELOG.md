@@ -6,6 +6,8 @@ Public releases use package versions. Internal development phase numbers are pla
 
 - Wrapped starts at once. The terminal shows something before the update check and before the program loads, live counts ease up instead of jumping, and a progress bar follows the bytes read. When the page opens in your browser the terminal says so and gets out of the way instead of playing its reel first.
 - Large T3 Code histories no longer freeze the scan. slopie stopped hashing T3's whole database on every run, reads it on its own thread alongside the other sources, and reuses finished threads. If T3's database cannot be read, Wrapped now says so instead of quietly leaving those sessions out.
+- Repeat runs are quicker. The cache keeps its many small files in one, and slopie no longer opens the full text of every T3 Code subagent to find which ones it needs. Forgetting a session still removes its cached copy from disk.
+- Fixed cached results that could be reused after an interrupted or overlapping scan, or across two T3 Code databases, and stopped late T3 Code reads after quitting. Modified shortcuts such as Cmd+1 stay with the browser, and slopie carries on from where it is when you change pages mid-hop.
 - Wrapped is redrawn. One set of buttons, and a layout that gives slopie the free space on every page. slopie hops from page to page, has new megaphone, pencil and folder costumes, and stands on your step of the token ladder. Desktop gets a landscape behind the card, arrows on both sides and a side-by-side share page. Sharing is one row: "post on", then the X, LinkedIn and share icons.
 - The background sync after Wrapped runs at low priority, so the page's first seconds stay smooth.
 
