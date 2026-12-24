@@ -349,7 +349,10 @@ function sweepAbandonedSnapshots(root = os.tmpdir()) {
     try {
       const stat2 = fs.lstatSync(dir);
       if (!stat2.isDirectory() || process.getuid && stat2.uid !== process.getuid()) continue;
-      fs.rmSync(dir, { recursive: true, force: true });
+      const entries = fs.readdirSync(dir, { withFileTypes: true });
+      if (entries.some((e) => !e.isFile() || !/^snapshot\.db(?:-wal|-shm|-journal)?$/.test(e.name))) continue;
+      for (const e of entries) fs.unlinkSync(path.join(dir, e.name));
+      fs.rmdirSync(dir);
       removed++;
     } catch {
     }
@@ -1268,12 +1271,18 @@ function v2Sessions(db, tables, file, legacy, known2) {
     ${tables.has("orchestration_v2_legacy_imports") ? "LEFT JOIN orchestration_v2_legacy_imports i ON i.thread_id=t.thread_id" : ""}
     WHERE json_valid(t.payload_json)
   `).all();
-  const changed = threads.filter((t) => known2?.get(t.thread_id)?.updatedAt !== t.updated_at);
+  const savedState = (id2) => {
+    const saved = known2?.get(id2);
+    return saved?.file === file ? saved : void 0;
+  };
+  const changed = threads.filter((t) => savedState(t.thread_id)?.updatedAt !== t.updated_at);
   const few = changed.length * 4 < threads.length;
   const orphans = /* @__PURE__ */ new Set();
   if (few) {
     const one = db.prepare(`SELECT 1 FROM ${V2}messages WHERE thread_id=? AND run_id IS NULL LIMIT 1`);
-    for (const t of changed) if (one.get(t.thread_id)) orphans.add(t.thread_id);
+    for (const t of changed) {
+      if (savedState(t.thread_id)?.orphans || one.get(t.thread_id)) orphans.add(t.thread_id);
+    }
   } else for (const r of db.prepare(`SELECT DISTINCT thread_id FROM ${V2}messages WHERE run_id IS NULL`).all()) orphans.add(r.thread_id);
   const completes = db.prepare(`PRAGMA table_info(${V2}runs)`).all().some((c) => c.name === "completed_at");
   const runQuery = (where) => db.prepare(`
@@ -1295,10 +1304,11 @@ function v2Sessions(db, tables, file, legacy, known2) {
   const states = /* @__PURE__ */ new Map();
   const runRows = [];
   for (const t of threads) {
-    const state = isChanged.has(t.thread_id) ? { updatedAt: t.updated_at, orphans: orphans.has(t.thread_id), runs: freshRuns.get(t.thread_id) ?? [] } : known2.get(t.thread_id);
+    const state = isChanged.has(t.thread_id) ? { file, updatedAt: t.updated_at, orphans: orphans.has(t.thread_id), runs: freshRuns.get(t.thread_id) ?? [], task: savedState(t.thread_id)?.task } : savedState(t.thread_id);
     t.has_messages = state.orphans;
     runRows.push(...state.runs);
-    if (completes && state.runs.every((r) => r.done)) states.set(t.thread_id, state);
+    if (!completes || !state.runs.every((r) => r.done)) state.updatedAt = "";
+    states.set(t.thread_id, state);
   }
   const refs = /* @__PURE__ */ new Map();
   for (const r of db.prepare(`
@@ -1314,13 +1324,12 @@ function v2Sessions(db, tables, file, legacy, known2) {
   const byThread = new Map(threads.map((t) => [t.thread_id, t]));
   const links = /* @__PURE__ */ new Map();
   const byRun = /* @__PURE__ */ new Map();
-  if (tables.has(V2 + "subagents")) for (const r of db.prepare(`
-    SELECT thread_id,run_id,child_thread_id,provider_thread_id,origin,
-      CASE WHEN json_extract(payload_json,'$.nativeTaskRef.strength')='strong'
-        AND provider='claudeAgent' THEN json_extract(payload_json,'$.nativeTaskRef.nativeId') END AS task_id
-    FROM ${V2}subagents WHERE json_valid(payload_json) AND (child_thread_id IS NOT NULL OR provider_thread_id IS NOT NULL)
+  const hasSubagents = tables.has(V2 + "subagents");
+  if (hasSubagents) for (const r of db.prepare(`
+    SELECT rowid AS subagent,thread_id,run_id,child_thread_id,provider_thread_id,origin
+    FROM ${V2}subagents WHERE child_thread_id IS NOT NULL OR provider_thread_id IS NOT NULL ORDER BY rowid
   `).iterate()) {
-    const edge = { parent: r.thread_id, run: r.run_id, native: r.provider_thread_id ? refs.get(r.provider_thread_id) ?? null : null, taskId: r.task_id, kind: r.origin === "app_owned" ? "delegated" : "subagent" };
+    const edge = { parent: r.thread_id, run: r.run_id, native: r.provider_thread_id ? refs.get(r.provider_thread_id) ?? null : null, subagent: r.subagent, kind: r.origin === "app_owned" ? "delegated" : "subagent" };
     if (r.child_thread_id && r.child_thread_id !== r.thread_id) links.set(r.child_thread_id, edge);
     if (r.provider_thread_id) links.set(r.provider_thread_id, edge);
   }
@@ -1383,6 +1392,11 @@ function v2Sessions(db, tables, file, legacy, known2) {
     s.runs.push({ id: r.run_id, at: r.started_at ?? r.requested_at, started: !!r.started_at, model: t3Model(r.model), ...t3Options(options) });
     byRun.set(r.run_id, s);
   }
+  const taskOf = hasSubagents ? db.prepare(`
+    SELECT CASE WHEN json_valid(payload_json) THEN CASE WHEN json_extract(payload_json,'$.nativeTaskRef.strength')='strong'
+      THEN json_extract(payload_json,'$.nativeTaskRef.nativeId') END END AS id
+    FROM ${V2}subagents WHERE rowid=? AND provider='claudeAgent'
+  `) : null;
   for (const t of threads) {
     if (t.imported || !legacy.has(t.thread_id) && t.has_messages) imported.add(t.thread_id);
     const pendingLegacy = legacy.has(t.thread_id) && !t.imported;
@@ -1397,9 +1411,12 @@ function v2Sessions(db, tables, file, legacy, known2) {
     if (old && t.imported) s.id = digest(`legacy:${t.thread_id}`).slice(0, 32);
     s.orphanMessages = true;
     const edge = links.get(t.thread_id);
-    if (!s.native && edge?.taskId && /^[a-z0-9_-]+$/i.test(edge.taskId)) {
+    const state = states.get(t.thread_id);
+    const task = s.native || !edge ? void 0 : state?.task?.subagent === edge.subagent ? state.task.id : taskOf?.get(edge.subagent)?.id;
+    if (!s.native && edge && typeof task === "string" && /^[a-z0-9_-]+$/i.test(task)) {
+      if (state) state.task = { subagent: edge.subagent, id: task };
       const parent = (edge.run ? byRun.get(edge.run)?.native : null) ?? refs.get(byThread.get(edge.parent)?.active_provider_thread_id ?? "");
-      if (parent?.harness === "claude") s.native = native("claudeAgent", `${parent.id}:agent-${edge.taskId}`);
+      if (parent?.harness === "claude") s.native = native("claudeAgent", `${parent.id}:agent-${task}`);
     }
     if (t.provider_created && t.parent && !s.native) s.parentThread = t.parent;
   }

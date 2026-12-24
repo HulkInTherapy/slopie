@@ -347,7 +347,10 @@ function sweepAbandonedSnapshots(root = os.tmpdir()) {
     try {
       const stat2 = fs.lstatSync(dir);
       if (!stat2.isDirectory() || process.getuid && stat2.uid !== process.getuid()) continue;
-      fs.rmSync(dir, { recursive: true, force: true });
+      const entries = fs.readdirSync(dir, { withFileTypes: true });
+      if (entries.some((e) => !e.isFile() || !/^snapshot\.db(?:-wal|-shm|-journal)?$/.test(e.name))) continue;
+      for (const e of entries) fs.unlinkSync(path.join(dir, e.name));
+      fs.rmdirSync(dir);
       removed++;
     } catch {
     }
