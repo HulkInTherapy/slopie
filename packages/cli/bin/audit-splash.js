@@ -117,7 +117,10 @@ export function wakeLine(argv = process.argv.slice(2)) {
   if ((argv.length && argv[0] !== 'wrapped' && first) || argv.some(arg => PLAIN_FLAGS.has(arg.split('=')[0]))) return;
   if (!stdin.isTTY || !stdout.isTTY || process.env.SLOPIE_NO_SPLASH === '1' || process.env.TERM === 'dumb') return;
   const plain = 'NO_COLOR' in process.env || argv.includes('--no-color');
-  stdout.write(`${plain ? '' : '\x1b[2m'}  slopie is waking up${argv.includes('--ascii') ? '...' : '…'}${plain ? '' : '\x1b[0m'}`);
+  const label = '  slopie is waking up' + (argv.includes('--ascii') ? '...' : '…');
+  // Clearing the current row cannot erase a wrapped prefix.
+  if (stdout.columns && stdout.columns <= label.length) return;
+  stdout.write(`${plain ? '' : '\x1b[2m'}${label}${plain ? '' : '\x1b[0m'}`);
   const originalOut = stdout.write, originalErr = stderr.write;
   let active = true;
   const clear = () => {
