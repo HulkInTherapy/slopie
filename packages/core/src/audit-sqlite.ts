@@ -78,7 +78,11 @@ export function sweepAbandonedSnapshots(root = os.tmpdir()): number {
     try {
       const stat = fs.lstatSync(dir);
       if (!stat.isDirectory() || (process.getuid && stat.uid !== process.getuid())) continue;
-      fs.rmSync(dir, {recursive: true, force: true});
+      // A matching prefix alone does not establish ownership of everything inside.
+      const entries = fs.readdirSync(dir, {withFileTypes: true});
+      if (entries.some(e => !e.isFile() || !/^snapshot\.db(?:-wal|-shm|-journal)?$/.test(e.name))) continue;
+      for (const e of entries) fs.unlinkSync(path.join(dir, e.name));
+      fs.rmdirSync(dir);
       removed++;
     } catch { /* another run may have removed it first */ }
   }

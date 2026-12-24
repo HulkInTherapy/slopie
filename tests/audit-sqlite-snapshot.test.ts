@@ -45,6 +45,14 @@ describe('point-in-time copies',()=>{
    if(process.platform==='darwin')expect(bytes).toBeLessThan(10_000);else expect(bytes).toBeLessThan(size+10_000);
   }finally{snapshot.db.close();}
  });
+ it('keeps unrelated contents even under a dead snapshot prefix',()=>{
+  const {dir}=fixture(),dead=spawnSync(process.execPath,['-e','']).pid;
+  const other=path.join(dir,`slopie-audit-sqlite-p${dead}-backup`);
+  fs.mkdirSync(other);
+  fs.writeFileSync(path.join(other,'notes.txt'),'keep');
+  expect(sweepAbandonedSnapshots(dir)).toBe(0);
+  expect(fs.readFileSync(path.join(other,'notes.txt'),'utf8')).toBe('keep');
+ });
  it('left by a killed run are removed by the next one; a running owner and other folders are kept',()=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'audit-sweep-'));
   try{const dead=spawnSync(process.execPath,['-e','']).pid,make=(name:string)=>{fs.mkdirSync(path.join(root,name));fs.writeFileSync(path.join(root,name,'snapshot.db'),'synthetic');};
