@@ -94,6 +94,8 @@ export class FactsCache {
     try {
       const facts = deserialize(fs.readFileSync(path.join(this.root, meta.shard))) as SourceFacts;
       if (!facts || facts.v !== FACTS_VERSION || facts.file !== (meta.source ?? meta.file)) return null;
+      // Shards and index are separate atomic writes. A crash or competing writer can mix generations.
+      if (facts.size !== meta.size || facts.mtimeMs !== meta.mtimeMs || facts.tz !== meta.tz) return null;
       this.shardsRead++;
       this.loaded.set(meta.file, facts);
       return facts;

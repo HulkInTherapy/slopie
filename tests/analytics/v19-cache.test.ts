@@ -7,6 +7,19 @@ import {cleanup, claudeAssistant, claudeUser, home, jsonl, run} from './v19-help
 afterEach(cleanup);
 
 describe('sharded facts cache', () => {
+  it('rejects a shard from an older write even when the index matches the file', async () => {
+    const {dirs, options, write} = home();
+    const file = write(path.join(dirs.claude, 'projects', 'p', 's.jsonl'), [claudeUser('a', 'first question', 0, 's')]);
+    await run(options);
+    const dir = path.join(dirs.cache, fs.readdirSync(dirs.cache).find(f => f.startsWith('facts-'))!);
+    const shard = path.join(dir, fs.readdirSync(dir).find(f => /^[0-9a-f]{40}\.bin$/.test(f))!);
+    const stale = fs.readFileSync(shard);
+    fs.appendFileSync(file, jsonl([claudeUser('b', 'next question', 1, 's')]));
+    expect((await run(options)).metrics.humanPrompts.value).toBe(2);
+    fs.writeFileSync(shard, stale);
+    expect((await run(options)).metrics.humanPrompts.value).toBe(2);
+  });
+
   it('an appended session rewrites its own shard and the index, not every cached source', async () => {
     const {dirs, options, write} = home();
     const files = [0, 1, 2, 3].map(i => write(path.join(dirs.claude, 'projects', 'p', `s${i}.jsonl`), [claudeUser(`u${i}`, `synthetic prompt ${i}`, i, `s${i}`), claudeAssistant(`m${i}`, i + 1, `s${i}`)]));
