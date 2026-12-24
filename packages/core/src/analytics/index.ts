@@ -511,7 +511,10 @@ class LocalAuditSession implements AuditSession {
       let t3Keys = new Set<string>();
       if (found.t3Databases.length) {
         const t3Catalog = await reading;
-        const t3 = await addT3Facts(t3Catalog, facts, policy, tz, t3Reader, cache, await t3Early);
+        const early = await t3Early;
+        if (this.controller.signal.aborted) return this.finishCancelled();
+        const t3 = await addT3Facts(t3Catalog, facts, policy, tz, t3Reader, cache, early);
+        if (this.controller.signal.aborted) return this.finishCancelled();
         t3Keys = t3.keys;
         cache.saveT3Threads(policy.forgotten.size ? null : t3Catalog.threads);
         this.timings['t3Read'] = t3.read;

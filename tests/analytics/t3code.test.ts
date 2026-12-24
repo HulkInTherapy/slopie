@@ -359,6 +359,27 @@ describe('T3 Code history', () => {
     });
   });
 
+  it('does not start late T3 reads after cancellation during aggregation', async () => {
+    const f = fixture(), db = projections(f);
+    insert(db, 'Finch', 'claudeAgent', CLAUDE, COMPLETE);
+    db.close();
+    f.fillClaude();
+    const reader = inlineT3Reader();
+    const facts = vi.spyOn(reader, 'facts');
+    const session = createAuditSession({...f.options, wrappedProgress: true, nativeScanExecutor: {
+      t3: () => reader,
+      async scan(jobs, accept) { for (const job of jobs) accept({job, error: 'source_unreadable'}); },
+      async close() {},
+    }});
+    try {
+      const result = await session.run(event => {
+        if (event.type === 'progress' && event.progress.detail?.stage === 'aggregating') session.cancel();
+      });
+      expect(result.status).toBe('cancelled');
+      expect(facts).not.toHaveBeenCalled();
+    } finally { session.dispose(); }
+  });
+
   it('falls back to reading here when the reader thread cannot start', async () => {
     const f = fixture(), db = projections(f);
     insert(db, 'Threaded Finch', 'claudeAgent', null, COMPLETE);
