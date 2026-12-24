@@ -57,7 +57,7 @@ export const COPY = {
   },
   bill: {
     kicker: 'the bill',
-    pre: "if you'd paid api prices, this year cost",
+    pre: "your total at api prices",
     plans: "that's {m} max plans. anthropic says thanks.",
     onePlan: "about one max plan's worth. sensible.",
     covered: 'a max plan would have covered it. barely.',
@@ -126,7 +126,7 @@ export const COPY = {
   },
   priciest: {
     kicker: 'priciest prompt',
-    pre: 'one prompt cost',
+    pre: 'one prompt, at api prices',
     worth: '{x}× your usual. hope it was worth it.',
     splurge: '{x}× your usual. a little splurge.',
     reveal: 'show me',
@@ -141,9 +141,9 @@ export const COPY = {
     away: 'the one that got away: {name}.',
   },
   team: {
-    kicker: 'your team',
-    head: 'you hired *{n}* subagents.',
-    raise: 'none of them asked for a raise.',
+    kicker: 'mission control',
+    head: 'you launched *{n}* subagents.',
+    quip: 'and i thought we were pair programming.',
     peak: '{n} in {month} alone.',
   },
   last: {

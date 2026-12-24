@@ -54,8 +54,6 @@ function rethemeScene() {
   var src = ASSET[snowKey(isDark())];
   if (src) landscape.src = src;
   landscape.hidden = !src;
-  var guide = ASSET[isDark() ? 'night-guide' : 'guide'];
-  if (guide) root.style.setProperty('--guide', 'url(' + guide + ')');
 }
 function setScene(key, o) {
   sceneBox.dataset.sky = key || 'quiet';

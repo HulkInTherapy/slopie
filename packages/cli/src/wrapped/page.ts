@@ -7,6 +7,7 @@
  * only ever writes data with `textContent`.
  */
 import CSS from './page.css?raw';
+import COMPANION from './companion.css?raw';
 import {CLIENT} from './client.js';
 import {ASSETS} from './assets.js';
 import {MASCOT_HERO, RIG_DEFS, RIG_PARTS} from './rig.js';
@@ -32,6 +33,9 @@ const fontFace = (family: string, b64: string, weight = '100 900', extra = '') =
 export function assetKeysFor(data: WrappedData): string[] {
   const id = data.personality.id.replace(/_/g, '-');
   return ['grain-tile', 'hero-2026-light', 'hero-2026-dark', 'guide', 'night-guide',
+    'guide-wave', 'plush-wardrobe', 'plush-party', ...(data.managing ? ['plush-pilot'] : []),
+    ...(data.first || data.last ? ['plush-letter'] : []),
+    ...(data.priciest ? ['plush-purse'] : []), ...(data.manners ? ['plush-storm','plush-love'] : []),
     'snow-light', 'snow-night', `emblem-${id}`, `night-emblem-${id}`].filter(k => ASSETS[k]);
 }
 
@@ -55,7 +59,7 @@ export function renderWrappedPage(data: WrappedData): string {
 <meta name="color-scheme" content="light dark">
 <title>${escapeText(title)}</title>
 <style>${fontFace('Bricolage Grotesque', BRICOLAGE_WOFF2, '200 800')}${fontFace('Doto', DOTO_WOFF2, '100 900', ';font-variation-settings:"ROND" 100')}${fontFace('Departure Mono', DEPARTURE_WOFF2, '400')}${fontFace('Geist', GEIST_WOFF2)}
-${CSS}</style>
+${CSS}\n${COMPANION}</style>
 </head>
 <body>
 <svg id="rig-defs" width="0" height="0" aria-hidden="true" focusable="false"><defs>${RIG_DEFS}</defs></svg>

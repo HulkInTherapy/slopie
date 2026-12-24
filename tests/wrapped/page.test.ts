@@ -54,7 +54,7 @@ describe('the Wrapped page', () => {
     expect([...(css + PAGE_CSS).matchAll(/url\(([^)]*)\)/g)].every(m => m[1]!.startsWith('data:font/woff2;base64,'))).toBe(true);
     expect(PAGE_CSS).not.toMatch(/@import|https?:/i);
     // the runtime sets url() only from embedded data: URIs (assets, a canvas) or an in-SVG fragment
-    expect([...CLIENT.matchAll(/url\(([^)]*)\)?/g)].map(m => m[1])).toEqual(["' + (ASSET['grain-tile'] || c.toDataURL('image/png'", "' + guide + '", "' + src + '", '#orb']);
+    expect([...CLIENT.matchAll(/url\(([^)]*)\)?/g)].map(m => m[1])).toEqual(["' + (ASSET['grain-tile'] || c.toDataURL('image/png'", "' + src + '", '#orb']);
     expect(Object.values(JSON.parse(dataBlock(clean)).assets as Record<string, string>).every(v => /^data:image\/(webp|png);base64,/.test(v))).toBe(true);
   });
 
@@ -234,13 +234,20 @@ describe('the Wrapped page', () => {
     expect(CLIENT).not.toMatch(/filter:\s*'blur/); // no Web Animations blur either
   });
 
-  it('the subagents slide: a phyllotaxis field, one dot per subagent up to 1,000, drawn once then turned on the compositor', () => {
+  it('allocates stars chronologically, including launches without month data and rounding above the cap', () => {
+    const bands = runInNewContext(fnSource('launchBands') + '\nlaunchBands') as (m: WrappedData['managing'], count: number) => {end: number; peak: boolean}[];
+    const d = wrappedModel(storySnapshot(), {year: 2026, name: 'Robin'});
+    const m = d.managing!;
+    expect(d.copy['team']!.map(plain)).toEqual(['you launched 266 subagents.', 'and i thought we were pair programming.', '88 in august alone.']);
+    expect(bands(m, 266).map(b => b.end)).toEqual([9, 40, 92, 180, 241, 266]);
+    expect(bands(m, 266).filter(b => b.peak)).toEqual([{end: 180, peak: true}]);
+    expect(bands({...m, total: 1001}, 1000).at(-1)).toEqual({end: 1000, peak: false});
+    expect(bands({...m, total: 12, months: []}, 12)).toEqual([{end: 12, peak: false}]);
     const g = fnSource('galaxy');
-    expect(g).toContain('CAP = 1000');
-    expect(g).toContain('2.399963229728653'); // the golden angle
-    expect(g).toContain("'each dot = ' + per + ' subagents'");
-    expect(g).toContain("V.spin.animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }]");
-    expect(g).toContain('if (el >= BLOOM) { finish(); return false; }'); // the per-frame loop ends after the bloom
-    expect(CLIENT).not.toContain('function team(');
+    expect(CLIENT).toContain('var count = Math.min(M.total, 1000)');
+    expect(g).toContain('if (t >= STAGGER + FLIGHT) { finish(); return false; }');
+    const css = readFileSync(new URL('../../packages/cli/src/wrapped/companion.css', import.meta.url), 'utf8');
+    expect(css).toMatch(/@keyframes orbit-turn .*transform: rotate/);
+    expect(css).toContain('#card.still .orbits');
   });
 });

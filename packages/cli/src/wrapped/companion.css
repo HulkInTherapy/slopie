@@ -1,0 +1,139 @@
+/* The body, moving paw or scarf, and eye layer share the same portrait coordinates. */
+.fig { position: relative; }
+/* The footer spans the whole card. Keep pokes beside the share pill reachable. */
+#card > .buddy { z-index: 6; }
+.plush {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  pointer-events: none;
+  overflow: hidden;
+  transform-origin: 48% 86%;
+}
+.plush > * { position: absolute; inset: 0; width: 100%; height: auto; }
+.plush [hidden], .plush[hidden] { display: none; }
+.buddy .b-act { filter: drop-shadow(0 3px 4px rgba(40,65,150,.1)); }
+.buddy .b-fig { transform-origin: 50% 94%; animation: plush-breathe 3.6s ease-in-out infinite; }
+.buddy .b-sh { left: 12%; top: 89%; width: 76%; height: 9%; opacity: .67; }
+#card[data-slide="team"] .b-fig { animation: pilot-hover 4.8s ease-in-out infinite; }
+#card[data-slide="team"] .b-sh, #card[data-slide="clock"] .b-sh { display: none; }
+#card[data-slide="models"] .b-fig { animation: plush-dance 2.8s ease-in-out infinite; }
+#card[data-slide="talk"] .say { left: -4%; top: 14%; }
+@keyframes plush-breathe {
+  40% { transform: translateY(-2.8%) rotate(-1.6deg); }
+  70% { transform: translateY(-1%) rotate(.6deg); }
+}
+@keyframes pilot-hover {
+  33% { transform: translate(-1.4%, -3%) rotate(-3deg); }
+  74% { transform: translate(2.2%, 2%) rotate(2deg); }
+}
+@keyframes plush-dance {
+  14%, 67% { transform: translateY(-6%); }
+  32% { transform: rotate(-7deg); }
+  81% { transform: rotate(6deg); }
+}
+
+[data-suit="wave"] .b-coat { clip-path: polygon(0 0, 100% 0, 100% 35%, 81% 35%, 82% 50%, 88% 58%, 100% 58%, 100% 100%, 0 100%); }
+[data-suit="wave"] .b-joint {
+  clip-path: ellipse(11.3% 14% at 85% 45.5%);
+  transform-origin: 78% 56%;
+  animation: plush-wave 5.1s .6s ease-in-out infinite;
+}
+[data-suit="party"] .b-coat { clip-path: polygon(0 0, 100% 0, 100% 41%, 84% 41%, 87% 58%, 92% 63%, 100% 63%, 100% 100%, 0 100%); }
+[data-suit="party"] .b-joint {
+  clip-path: ellipse(12.1% 11.1% at 85.5% 54%);
+  transform-origin: 78% 61%;
+  animation: plush-wave 5.1s 1.2s ease-in-out infinite;
+}
+@keyframes plush-wave {
+  0%, 38%, 100% { transform: none; }
+  7%, 23% { transform: rotate(-15deg); }
+  15%, 31% { transform: rotate(5deg); }
+}
+[data-suit="pilot"] .b-coat { clip-path: polygon(0 0, 74% 0, 73% 48%, 71% 57%, 72% 100%, 0 100%); }
+[data-suit="pilot"] .b-joint {
+  clip-path: polygon(67% 0, 100% 0, 100% 100%, 71% 100%, 71% 61%, 58% 48%, 72% 44%);
+  transform-origin: 61% 49%;
+  animation: scarf-lift 1.65s ease-in-out infinite;
+}
+@keyframes scarf-lift {
+  0%, 100% { transform: rotate(-3deg); }
+  50% { transform: rotate(3.5deg); }
+}
+.plush[data-fx~="zzz"]::after {
+  content: "z"; position: absolute; left: 77%; top: 6%; color: var(--muted);
+  font: 600 14px/1 var(--display);
+  animation: doze 2.2s ease-out infinite;
+}
+@keyframes doze { to { opacity: 0; transform: translate(9px, -12px) scale(1.3); } }
+.plush[data-fx~="sweat-drop"]::after {
+  content: ""; position: absolute; top: 35%; right: 24%; width: 6%; height: 6%;
+  background: radial-gradient(circle at 25% 65%, white, #7cc4fb 48%, #5c82c2);
+  border-radius: 50% 0 50% 50%; rotate: -31deg;
+  animation: b-drip 1.3s ease-in .8s 3;
+}
+.plush[data-fx~="sparkles"]::before, .plush[data-fx~="sparkles"]::after {
+  content: ""; position: absolute; top: 8%; left: 12%; z-index: 1; width: 16%; height: 20%;
+  background: radial-gradient(#fffbba, #f6ae46);
+  clip-path: polygon(50% 0, 63% 35%, 100% 50%, 63% 64%, 50% 100%, 37% 64%, 0 50%, 37% 35%);
+  animation: orbit-flash 1s ease-in-out infinite alternate; opacity:.38;
+}
+.plush[data-fx~="sparkles"]::after { top: 24%; left: 78%; width: 12%; height: 15%; animation-delay: -.7s; }
+@media (prefers-reduced-motion: reduce) {
+  .buddy .plush *, .buddy .plush::before, .buddy .plush::after { animation: none; }
+}
+
+/* Mission control */
+#stage .s-team {
+  padding: max(68px, 9.5cqh) 4cqw max(80px, 10cqh);
+  justify-content: center;
+  gap: clamp(5px, 1.2cqh, 14px);
+  text-align: center;
+  align-items: center;
+}
+#stage .s-team .hl { font-size: min(8.3cqw, 4.8cqh); line-height: 1.03; white-space: normal; }
+.s-team .hl .num {
+  display: block;
+  font-size: min(12cqh, 23cqw, calc(86cqw / (var(--len) * .62)));
+  line-height: .98;
+  margin: .05em 0;
+  letter-spacing: -.03em;
+}
+.s-team .orbits {
+  width: min(98cqw, 49cqh);
+  max-width: none;
+  margin-block: -2.1cqh;
+  flex: 0 0 auto;
+  background: radial-gradient(ellipse closest-side, var(--accent-soft), transparent 92%);
+}
+.s-team .launch-peak {
+  display: flex; align-items: center; gap: 7px; color: var(--ink);
+  font: 500 clamp(14px, 4cqw, 20px)/1.25 var(--sans); letter-spacing: -.025em;
+}
+.s-team .launch-peak::before {
+  content: ""; width: .96em; height: 1.05em;
+  background: radial-gradient(#fff8cb, #f4a346 48%, #dd7b40);
+  clip-path: polygon(50% 0, 63% 35%, 100% 50%, 63% 64%, 50% 100%, 37% 64%, 0 50%, 37% 35%);
+}
+.s-team .quip { color: var(--muted); font-size: clamp(14px, 3.8cqw, 18px); letter-spacing: -.02em; }
+.s-team .launch-key { font: 400 11px/1.3 var(--pixel); color: var(--muted); }
+.orbits .twinkle { opacity: 0; }
+.orbits .settled { animation: orbit-turn 90s linear infinite; }
+.orbits .settled .twinkle { opacity: .45; animation: orbit-flash 2.4s ease-in-out infinite alternate; }
+@keyframes orbit-turn { to { transform: rotate(1turn); } }
+@keyframes orbit-flash { to { opacity: .95; } }
+#card.still .orbits * { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  /* The shared short transition would still animate the final glint opacity. */
+  .orbits .settled, .orbits .settled .twinkle { animation: none; transition: none !important; }
+}
+@container (max-height: 680px) {
+  #stage .s-team { gap: 5px; }
+  #stage .s-team:has(.launch-key) .orbits { width: min(92cqw, 40cqh); }
+  .s-team .orbits { width: min(96cqw, 44cqh); }
+  #stage .s-team .quip { font-size: min(3.8cqw, 15px); }
+}
+
+/* Room for the winter outfit to the right of the activity heading. */
+#stage .s-days .hl { max-width: 69%; }
+#stage .s-days :is(.line, .minor) { max-width: 96%; }

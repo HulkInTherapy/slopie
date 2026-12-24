@@ -72,62 +72,64 @@ if (D.tools && D.tools.total) slide('tools', { scene: 'scene-sky', dur: 10500 },
 if (D.manners) slide('manners', { scene: 'scene-noon', cls: 'mirror' }, function (s) {
   var M = D.manners, f = M.fbombs, t = M.thanks, sweet = t > f;
   var head = lineNode(copy('manners', 0), 'hl'), quip = lineNode(copy('manners', 1), 'line quip');
-  var arena = el('div', 'arena');
-  var total = f + t, cap = 40, nF = total ? Math.round(Math.min(cap, total) * f / total) : 0, nT = total ? Math.min(cap, total) - nF : 0;
-  if (f > 0 && !nF) { nF = 1; nT = Math.max(0, nT - 1); }
-  if (t > 0 && !nT) { nT = 1; nF = Math.max(0, nF - 1); }
-  var bubbles = [], r = rng(f * 13 + t);
-  for (var i = 0; i < nF + nT; i++) {
-    var swear = i < nF, b = el('div', 'bubble ' + (swear ? 'swear' : 'heart'));
-    if (swear) b.appendChild(el('span', 'censor', ['$#!%', '#@*!', '%$#&', '@!#$'][i % 4]));
-    else { var hs = sv('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, b); sv('path', { d: 'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z' }, hs); }
-    bubbles.push({ e: b, swear: swear, ord: r() });
-    arena.appendChild(b);
+  // Two sides of one dial. The arcs encode the exact shares, while the
+  // captions below stay readable even when one side has no calls at all.
+  var arena = el('div', 'arena'), dial = el('div', 'temper');
+  var svg = sv('svg', {viewBox: '0 0 320 320', 'aria-hidden': 'true'}, dial);
+  var total = f + t, arcs = [];
+  sv('circle', {cx:160,cy:160,r:144,class:'temper-base'},svg);
+  for (var i = 0; i < 60; i++) {
+    sv('line', {x1:160, y1:2, x2:160, y2:i % 5 ? 6 : 10,
+      transform:'rotate(' + (6*i) + ' 160 160)', class:'temper-tick'}, svg);
   }
-  bubbles.sort(function (a, b) { return a.ord - b.ord; });
-  var labF = add(el('div', 'stack-lab l'), bigNum(int(f), 'sm'), el('span', 'kick', 'f-bombs')), labT = add(el('div', 'stack-lab r'), bigNum(int(t), 'sm'), el('span', 'kick', 'thank-yous'));
-  add(arena, labF, labT);
+  function side(key, value, direction) {
+    var share = total ? value / total : 0;
+    if (!share) return;
+    var circle = sv('circle', {cx:160,cy:160,r:144,pathLength:100,class:'temper-arc ' + key,
+      transform:'translate(160 160) scale(' + direction + ' 1) rotate(-90) translate(-160 -160)'},svg);
+    var length = share === 1 ? 100 : Math.max(.1, share * 100 - 1.4);
+    circle.setAttribute('stroke-dasharray', length + ' 100');
+    arcs.push({circle:circle, length:length});
+  }
+  side('storm', f, -1); side('love', t, 1);
+  function plush(pose) {
+    var image = el('img', 'temper-pet ' + pose);
+    image.alt = ''; image.src = ASSET['plush-' + pose] || ASSET.guide;
+    return image;
+  }
+  var storm = plush('storm'), heart = plush('love');
+  add(dial, storm, heart);
+  var left = bigNum(int(f), 'sm'), right = bigNum(int(t), 'sm');
+  function reading(value, label, side) {
+    return add(el('div', 'reading ' + side), value, el('span', '', label));
+  }
+  var pair = add(el('div', 'tally'), reading(left, f === 1 ? 'f-bomb' : 'f-bombs', 'storm'),
+    reading(right, t === 1 ? 'thank-you' : 'thank-yous', 'love'));
+  add(arena, dial, pair);
   add(s, kicker('manners'), head, arena, quip);
-  [head, quip, labF, labT].forEach(pre);
-  bubbles.forEach(function (b) { b.e.style.opacity = '0'; });
+  [head, quip].forEach(pre);
   return {
-    // hothead: steam and angry brows; sweetheart: blush, heart eyes and a heart balloon
-    buddy: { pose: f === 0 && t === 0 ? { mouth: 'smile' } : sweet ? { eyes: 'heart', mouth: 'smile', fx: ['blush'], prop: 'balloon' } : { eyes: 'angry', brows: 'angry', mouth: 'worried', fx: ['steam-puffs'] },
-      at: onEl(arena, .5, 1, sz(.24, 84, 112)), delay: 200 },
+    buddy: { pose: sweet ? {eyes:'heart', fx:['blush']} : {eyes:'angry', fx: ['steam-puffs']}, at: corner('br', sz(.16, 60, 80)) },
     enter: function (T) {
       stagger(T, [head], 80, 0);
-      var W = arena.clientWidth, H = arena.clientHeight, bw = 38, bh = 26, gap = 4, rowsMax = Math.max(3, Math.floor((H - 96) / (bh + gap)) - 1);
-      var colsT = Math.max(1, Math.ceil(nT / rowsMax));
-      var cloud = rng(f * 31 + t), cloudW = W * .64 - bw, cloudH = H - 136;
-      // Hearts keep their stack on the right. Space the censored chips over an irregular ellipse on the left.
-      var iF = 0, iT = 0;
-      bubbles.forEach(function (b, k) {
-        var idx = b.swear ? iF++ : iT++;
-        var sx = W - colsT * (bw + gap) + gap + (idx % colsT) * (bw + gap);
-        var sy = H - 84 - (Math.floor(idx / colsT) + 1) * (bh + gap), tilt = 0, size = 1;
-        if (b.swear) {
-          var angle = idx * Math.PI * (3 - Math.sqrt(5)) + (cloud() - .5) * .7;
-          var radius = Math.sqrt((idx + .5) / nF) * (.41 + cloud() * .10);
-          sx = 8 + cloudW * (.5 + Math.cos(angle) * radius);
-          sy = 24 + cloudH * (.5 + Math.sin(angle) * radius);
-          tilt = (cloud() - .5) * 26;
-          size = .8 + cloud() * .42;
-        }
-        var px = W * .08 + r() * (W * .84 - bw), py = H * .04 + r() * (H * .62 - bh);
-        b.e.style.left = '0px'; b.e.style.top = '0px';
-        var delay = 300 + Math.pow(k / Math.max(1, bubbles.length), .75) * 1700, rot = (r() - .5) * 18;
-        var settled = 'translate(' + sx + 'px,' + sy + 'px) rotate(' + tilt + 'deg) scale(' + size + ')';
-        b.e.style.transform = settled;
-        T.at(delay, function () {
-          b.e.style.opacity = '';
-          T.anim(b.e, [{ opacity: 0, transform: 'translate(' + px + 'px,' + py + 'px) scale(.3) rotate(' + rot + 'deg)' }, { opacity: 1, transform: 'translate(' + px + 'px,' + py + 'px) scale(1) rotate(' + rot + 'deg)' }], { feel: 'pop' });
+      countUp(T, left, f, int, 1750, 440);
+      countUp(T, right, t, int, 1750, 440);
+      if (!reduced) {
+        T.anim(svg, [{opacity:0, transform:'scale(.85) rotate(-12deg)'}, {opacity:1,transform:'none'}], {dur:900,fill:'backwards'});
+        arcs.forEach(function (a) { T.tween(1700, function (k) {
+          a.circle.style.strokeDashoffset = String(a.length * (1-k));
+        }, {ease:Ease.inOutSine}); });
+        [storm, heart].forEach(function (pet, i) {
+          var dir = i ? 1 : -1;
+          T.anim(pet, [{opacity:0,transform:'translate(' + dir * 28 + 'px,28px) rotate(' + dir * 12 + 'deg)'},
+            {opacity:1,transform:'translate(0,-5px)',offset:.68},{transform:'none'}], {delay:360 + i*220,dur:920,fill:'backwards'});
         });
-        T.at(2600 + idx * 22, function () {
-          T.anim(b.e, [{ transform: 'translate(' + px + 'px,' + py + 'px) rotate(' + rot + 'deg)' }, { transform: settled }], { feel: 'settle', dur: 700 });
+        T.at(2100, function () {
+          if (f) T.anim(storm, [0,-4,3,-2,1,0].map(function (a) { return {transform:'rotate(' + a + 'deg)'}; }), {dur:460});
+          if (t) T.anim(heart, [{transform:'none'}, {transform:'translateY(-10%) rotate(5deg)'}, {transform:'none'}], {dur:820,delay:320});
         });
-      });
-      T.at(3150, function () { stagger(T, [labF, labT], 0, 120); });
-      stagger(T, [quip], 3500, 0);
+      }
+      stagger(T, [quip], 2450, 0);
     }
   };
 });
@@ -221,34 +223,35 @@ if (D.lengths) slide('length', { scene: 'scene-sky', cls: 'mirror' }, function (
   };
 });
 
-/* ── 10. priciest: a coin flips, lands, and the bill counts up ────────── */
-if (D.priciest) slide('priciest', { scene: 'scene-spotlight', dur: 8000 }, function (s) {
+/* A frosted purse and a little flurry that lands on the estimate. */
+if (D.priciest) slide('priciest', { scene: 'scene-spotlight', dur: 8500 }, function (s) {
   var P = D.priciest, lead = lineNode(copy('priciest', 0), 'hl sm'), quip = lineNode(copy('priciest', 1), 'line quip');
-  var coinBox = el('div', 'coin-box'), coin = el('div', 'coin'), shadow = el('i', 'coin-shadow');
-  add(coin, el('b', 'face', '$'), el('b', 'face back', '$'), el('i', 'edge'));
-  add(coinBox, shadow, coin);
-  var num = bigNum('$' + int(P.usd));
+  var pocket = el('div', 'pocket'), num = bigNum('$' + int(P.usd));
   var card = P.quote ? noteCard(P.quote, day(P.day) + (P.model ? ' · ' + P.model.toLowerCase() : ''), 'pri') : null;
-  add(s, kicker('priciest prompt'), lead, coinBox, num, quip, card);
-  [lead, quip, card, coin, shadow, num].forEach(pre);
+  pocket.setAttribute('aria-hidden', 'true');
+  add(s, kicker('priciest prompt'), lead, pocket, num, quip, card);
+  [lead, quip, card, num].forEach(pre);
   return {
-    buddy: { pose: { prop: 'monocle', brows: 'raised', mouth: 'worried', fx: ['sweat-drop'] }, at: corner('bl', sz(.22, 80, 108), .03, -.01), delay: 1400 },
+    buddy: { pose: { prop: 'monocle', brows: 'raised', mouth: 'worried', fx: ['sweat-drop'] },
+      at: onEl(pocket, .5, .82, function () { return pocket.offsetHeight; }), delay: 260 },
     enter: function (T) {
-      stagger(T, [lead], 80, 0);
-      shown(coin); shown(shadow);
-      // a toss: up, three and a half turns, down, a bounce, then still
-      T.anim(coin, [
-        { transform: 'translateY(30px) rotateX(0deg) scale(.7)', opacity: 0, offset: 0 },
-        { transform: 'translateY(-110px) rotateX(900deg) scale(1)', opacity: 1, offset: .45, easing: 'cubic-bezier(.3,0,.6,1)' },
-        { transform: 'translateY(0) rotateX(1800deg) scale(1)', opacity: 1, offset: .78, easing: 'cubic-bezier(.5,0,.8,.6)' },
-        { transform: 'translateY(-14px) rotateX(1800deg)', opacity: 1, offset: .88 },
-        { transform: 'translateY(0) rotateX(1800deg)', opacity: 1, offset: 1 }
-      ], { dur: 1700, delay: 300, easing: 'ease-out' });
-      T.anim(shadow, [{ transform: 'scaleX(1)', opacity: .5, offset: 0 }, { transform: 'scaleX(.4)', opacity: .15, offset: .45 }, { transform: 'scaleX(1.1)', opacity: .5, offset: .78 }, { transform: 'scaleX(1)', opacity: .45, offset: 1 }], { dur: 1700, delay: 300 });
-      T.at(1650, function () { var b = coin.getBoundingClientRect(), c = document.getElementById('card').getBoundingClientRect(); FX.sparkle(b.left - c.left + b.width / 2, b.bottom - c.top - 6, 10, { speed: 2, size: 4, cols: ['#f2c66d', '#ffffff'] }); });
-      dotIn(T, num, P.usd, function (v) { return '$' + int(v); }, 1900, 1100);
-      stagger(T, [quip], 2800, 0);
-      if (card) T.at(3200, function () { shown(card); T.anim(card, [{ opacity: 0, transform: 'translateY(30px)' }, { opacity: 1, transform: 'none' }], { feel: 'settle' }); });
+      stagger(T, [lead], 60, 0);
+      var rand = rng(492);
+      for (var i = 0; i < 16; i++) {
+        var a = 2 * Math.PI * i / 16, mote = el('i');
+        var radius = .47 + rand() * .16;
+        mote.style.left = (50 + Math.cos(a) * radius * 100) + '%';
+        mote.style.top = (50 + Math.sin(a) * radius * 80) + '%';
+        mote.style.opacity = String(rand() * .6 + .38);
+        pocket.appendChild(mote);
+        if (!reduced) T.anim(mote, [
+          {transform:'translateY(-42px) scale(.2)',opacity:0},
+          {transform:'translateY(-10px) scale(1.3)',opacity:1,offset:.55},
+          {transform:'none'}
+        ], {dur:1150+rand()*500,delay:200+i*60,fill:'backwards'});
+      }
+      dotIn(T, num, P.usd, function (v) { return '$' + int(v); }, 700, 1350);
+      stagger(T, [quip, card], 1750, 270);
     }
   };
 });
@@ -289,136 +292,139 @@ if (D.projects) slide('projects', { scene: null, cls: 'desk' }, function (s) {
   };
 });
 
-/* ── 12. your team: a sunflower galaxy of subagents ───────────────────── */
+/* ── 12. mission control ─────────────────────────────────────────────── */
 if (D.managing) slide('team', { scene: 'scene-snowfield', cls: 'mirror', dur: 9400 }, function (s) {
-  var M = D.managing, head = el('h1', 'hl'), n = bigNum('0', 'inline');
-  add(head, document.createTextNode('you hired '), n, document.createTextNode(' subagents.'));
-  head.setAttribute('aria-label', 'you hired ' + int(M.total) + ' subagents.');
-  var quip = lineNode(copy('team', 1), 'line quip'), note = copy('team', 2) ? lineNode(copy('team', 2), 'minor') : null;
-  var box = el('div', 'orbits'), spin = el('div', 'spin'), field = el('canvas', 'field'), tw = el('canvas', 'twinkle'), halo = el('canvas', 'halo');
-  var plus = el('span', 'plus'), peak = el('span', 'peak');
-  add(spin, field, tw); add(box, halo, spin, peak, plus);
-  add(s, kicker('your team'), head, box, quip, note);
-  [head, quip, note, plus, peak, halo, tw].forEach(pre);
+  var M = D.managing, head = lineNode(copy('team', 0), 'hl', 'h1'), n = head.querySelector('.em');
+  n.classList.add('num', 'inline');
+  n.style.setProperty('--len', int(M.total).length);
+  n.textContent = int(M.total);
+  head.setAttribute('aria-label', head.textContent);
+  n.setAttribute('aria-hidden', 'true');
+  var quip = lineNode(copy('team', 1), 'line quip');
+  var note = M.peakMonth && copy('team', 2) ? lineNode(copy('team', 2), 'launch-peak') : null;
+  var box = el('div', 'orbits'), spin = el('div', 'spin'), field = el('canvas', 'field'), glints = el('canvas', 'twinkle');
+  var count = Math.min(M.total, 1000);
+  var key = M.total > count ? el('p', 'launch-key', int(M.total) + ' launches across ' + int(count) + ' stars') : null;
+  box.setAttribute('aria-hidden', 'true');
+  add(box, add(spin, glints, field));
+  add(s, kicker('mission control'), head, box, note, quip, key);
+  [head, quip, note, key].forEach(pre);
   return {
-    // the manager, whistle and clipboard, in the middle of its galaxy
-    buddy: { pose: { prop: 'manager', eyes: 'happy', mouth: 'grin' }, at: onEl(box, .5, .62, function (r) { return clamp(box.offsetWidth * .3, 74, 104); }), delay: 200 },
+    buddy: { pose: { prop: 'pilot', mouth: 'smile' }, at: onEl(box, .5, .65, function () { return box.offsetWidth * .46; }), delay: 80 },
     enter: function (T) {
-      stagger(T, [head], 80, 0);
-      galaxy(T, { box: box, spin: spin, field: field, tw: tw, halo: halo, peak: peak, plus: plus }, M, n, function () { stagger(T, [quip, note], 0, 160); });
+      stagger(T, [head], 50, 0);
+      galaxy(T, { box: box, spin: spin, field: field, glints: glints, count: count }, M, n, function () {
+        stagger(T, [note, quip, key], 0, 140);
+      });
     }
   };
 });
-/**
- * One soft dot per subagent (up to 1,000; above that each dot stands for several, and the page says so),
- * laid out as a phyllotaxis sunflower around slopie, earliest months inside, tinted month by month. The dots
- * bloom outward from the mascot over 2.5 s; then the finished field is one pre-rendered canvas that turns very
- * slowly on the compositor (a CSS transform), with a second sparse layer that twinkles by opacity alone.
- * The busiest month gets a warm arc and a label. No per-frame drawing once it has bloomed.
- */
+
+/** Round cumulative boundaries, never individual months. Undated launches keep their own band. */
+function launchBands(M, count) {
+  var starts = 0, bands = [];
+  M.months.forEach(function (m) {
+    starts += m.n;
+    bands.push({ end: Math.round(starts * count / M.total), peak: m.month === M.peakMonth });
+  });
+  if (starts < M.total) bands.push({ end: count, peak: false });
+  return bands;
+}
+
+/** Reusable lit beads and four-point stars. The same highlights sit on the warm peak and the icy orbits. */
+function launchStar(col, star) {
+  var tile = el('canvas'), g = tile.getContext('2d');
+  tile.width = tile.height = 64;
+  var halo = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  halo.addColorStop(0, col); halo.addColorStop(.38, rgba(col, .38)); halo.addColorStop(1, rgba(col, 0));
+  g.fillStyle = halo; g.fillRect(0, 0, 64, 64);
+  var shine = g.createRadialGradient(28, 26, 0, 30, 30, 16);
+  shine.addColorStop(0, '#fff'); shine.addColorStop(.24, 'rgba(255,255,255,.8)'); shine.addColorStop(.87, col); shine.addColorStop(1, col);
+  g.fillStyle = shine; g.beginPath();
+  if (star) {
+    g.moveTo(32, 3); g.quadraticCurveTo(34, 30, 56, 32); g.quadraticCurveTo(34, 34, 32, 61);
+    g.quadraticCurveTo(30, 34, 8, 32); g.quadraticCurveTo(30, 30, 32, 3);
+  } else g.arc(32, 32, 14, 0, Math.PI * 2);
+  g.fill();
+  return tile;
+}
+
+/** Launch from the pilot's paw, month by month. Only the brief flight draws on the shared clock.
+ * Landed stars accumulate in a backing canvas, then the compositor takes over the drift and glints. */
 function galaxy(T, V, M, counter, done) {
-  var S0 = V.box.clientWidth, c0 = S0 / 2, k = dpr(), dark = isDark() || card.getAttribute('data-mood') === 'night';
-  var months = M.months.filter(function (m) { return m.n > 0; });
-  if (!months.length) months = [{ month: '', n: M.total }];
-  var sum = months.reduce(function (a, b) { return a + b.n; }, 0) || 1, CAP = 1000, per = Math.max(1, Math.ceil(sum / CAP));
-  var peakN = Math.max.apply(null, months.map(function (x) { return x.n; })), peakI = -1;
-  var rMin = 58, rMax = c0 - 30, dots = [], GOLD = 2.399963229728653, r = rng(773);
-  var N = Math.min(sum, CAP), cumulative = 0, previous = 0;
-  var counts = months.map(function (m) {
-    cumulative += m.n;
-    var next = Math.round(cumulative * N / sum), count = next - previous;
-    previous = next;
-    return count;
-  });
-  var stops = dark ? ['#bfd8ff', '#a6aeff', '#c9a8ff', '#ff9ec7'] : ['#7fa6ff', '#5b67f0', '#9a82ee', '#ee8fb0'];
-  function tint(f) { var x = f * (stops.length - 1), i = Math.min(stops.length - 2, Math.floor(x)), u = x - i, a = parseInt(stops[i].slice(1), 16), b = parseInt(stops[i + 1].slice(1), 16);
-    return [(a >> 16) + ((b >> 16) - (a >> 16)) * u, ((a >> 8) & 255) + (((b >> 8) & 255) - ((a >> 8) & 255)) * u, (a & 255) + ((b & 255) - (a & 255)) * u].map(Math.round); }
-  var spacing = Math.sqrt(Math.PI * (rMax * rMax - rMin * rMin) / N), dr = clamp(spacing * .3, 1.3, 4.6);
-  // one glow sprite per month
-  var sprites = months.map(function (m, i) {
-    var c = tint(months.length > 1 ? i / (months.length - 1) : .4), px = Math.ceil(dr * 5 * k), sp = document.createElement('canvas'); sp.width = sp.height = px;
-    var g = sp.getContext('2d'), h = px / 2, gr = g.createRadialGradient(h, h, 0, h, h, h);
-    gr.addColorStop(0, 'rgba(' + c + ',1)'); gr.addColorStop(.2, 'rgba(' + c + ',.95)'); gr.addColorStop(.38, 'rgba(' + c + ',.32)'); gr.addColorStop(1, 'rgba(' + c + ',0)');
-    g.fillStyle = gr; g.fillRect(0, 0, px, px);
-    if (counts[i] && m.n === peakN && peakI < 0) peakI = i;
-    return sp;
-  });
-  var idx = 0, bands = [];
-  counts.forEach(function (cnt, mi) {
-    var r0 = null, r1 = 0;
-    for (var j = 0; j < cnt; j++, idx++) {
-      var singleRing = !M.months.length && N <= 32;
-      var rad = singleRing ? (rMin + rMax) / 2 : Math.sqrt(rMin * rMin + (rMax * rMax - rMin * rMin) * (idx + .5) / N), a = singleRing ? idx * Math.PI * 2 / N : idx * GOLD;
-      dots.push({ x: Math.cos(a) * rad, y: Math.sin(a) * rad, a: a, rad: rad, m: mi, tw: r() < .09 });
-      if (r0 === null) r0 = rad; r1 = rad;
-    }
-    bands.push([r0, r1]);
-  });
-  var sz = dr * 5, half = sz / 2;
-  function paint(g, list) { list.forEach(function (d) { g.drawImage(sprites[d.m], c0 + d.x - half, c0 + d.y - half, sz, sz); }); }
-  var fg = fitCanvas(V.field, S0, S0);
-  // the twinkle layer: a few brighter specks, drawn once
-  var tg = fitCanvas(V.tw, S0, S0);
-  tg.fillStyle = dark ? 'rgba(255,255,255,.9)' : 'rgba(255,255,255,.95)';
-  dots.forEach(function (d) { if (d.tw) { tg.beginPath(); tg.arc(c0 + d.x, c0 + d.y, Math.max(.8, dr * .55), 0, 6.2832); tg.fill(); } });
-  if (per > 1) V.plus.textContent = 'each dot = ' + per + ' subagents';
-  var BLOOM = 2500, STAGGER = 1800, FLIGHT = BLOOM - STAGGER, shown_ = -1, landed = 0;
-  // dots that have landed are painted once into `rest`; each frame draws rest plus only the dots in flight
-  var rest = document.createElement('canvas'); rest.width = V.field.width; rest.height = V.field.height;
-  var rg = rest.getContext('2d'); rg.setTransform(k, 0, 0, k, 0, 0);
-  function finish() {
-    fg.clearRect(0, 0, S0, S0); paint(fg, dots);
-    counter.textContent = int(M.total);
-    drawHalo();
-    if (!reduced) {
-      // the whole field turns, very slowly, on the compositor
-      shown(V.tw);
-      if (V.spin.animate) {
-        var spin = V.spin.animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }], { duration: 300000, iterations: Infinity });
-        var twinkle = V.tw.animate([{ opacity: .15 }, { opacity: .85 }], { duration: 2600, iterations: Infinity, direction: 'alternate', easing: 'ease-in-out' });
-        T.on(document, 'visibilitychange', function () {
-          if (document.hidden) { spin.pause(); twinkle.pause(); } else { spin.play(); twinkle.play(); }
-        });
-        T.onDispose(function () { spin.cancel(); twinkle.cancel(); });
+  var N = V.count, bands = launchBands(M, N);
+  var size = V.box.clientWidth, c = size / 2, dark = isDark(), rand = rng(773), tau = Math.PI * 2;
+  var field = fitCanvas(V.field, size, size), glints = fitCanvas(V.glints, size, size);
+  // Keep the composition square and scale it with the card on resize.
+  [V.field, V.glints].forEach(function (e) { e.style.width = e.style.height = '100%'; });
+  var colors = dark ? ['#6798ff', '#95dbff', '#b3a2ff', '#ffa958'] : ['#4468da', '#5daafa', '#9273dc', '#ea8c37'];
+  var beads = colors.map(function (color) { return [launchStar(color, false), launchStar(color, true)]; });
+  var rings = Math.min(8, Math.ceil(Math.sqrt(N / 34))), dots = [], band = 0;
+  var tilt = -.32, cos = Math.cos(tilt), sin = Math.sin(tilt), start = -2.44, stretch = rings === 1 ? 1 : .82;
+  var spacing = c * .45 / rings, trail = glints.createLinearGradient(0, 0, size, size);
+  trail.addColorStop(0, dark ? '#a9eaff' : '#7096ed'); trail.addColorStop(.45, '#ffffff66');
+  trail.addColorStop(1, dark ? '#c2afff' : '#8685e6');
+  glints.strokeStyle = trail; glints.lineWidth = rings === 1 ? 1.35 : .85;
+  function project(angle, r) {
+    var u = Math.cos(angle) * r, v = Math.sin(angle) * r * stretch;
+    return { x: c + u * cos - v * sin, y: c + v * cos + u * sin };
+  }
+  for (var j = 0; j < rings; j++) {
+    var radius = c * .53 + spacing * (j + .5), end = Math.round(N * (j + 1) * (1 + .25 * j / rings) / (rings + .25 * (rings - 1)));
+    glints.beginPath(); glints.ellipse(c, c, radius, radius * stretch, tilt, 0, tau); glints.stroke();
+    var count = end - dots.length, step = tau / count;
+    var diameter = Math.min(c * .093, spacing * .76, step * radius * .76);
+    for (var i = 0; i < count; i++) {
+      while (dots.length >= bands[band].end) band++;
+      var a = start + step * (i + .5 + (rand() - .5) * .42);
+      var rad = radius + (rings > 1 ? (rand() - .5) * spacing * .54 : 0);
+      var point = project(a, rad);
+      var star = i % 7 === 0 || N <= 12, color = bands[band].peak ? 3 : band % 3;
+      var w = diameter * (star ? 1.9 : 1 + rand() * 1.17);
+      dots.push({ x: point.x, y: point.y, a: a, r: rad, w: w, sprite: beads[color][star ? 1 : 0], color: colors[color] });
+      if (star) {
+        glints.fillStyle = '#fff'; glints.beginPath(); glints.arc(point.x, point.y, Math.max(.8, w * .1), 0, tau); glints.fill();
       }
     }
-    if (per > 1) { shown(V.plus); anim(V.plus, [{ opacity: 0 }, { opacity: 1 }], { dur: 400 }); }
-    if (done) done();
   }
-  function drawHalo() {
-    if (peakI < 0 || months.length < 2) return;
-    var hg = fitCanvas(V.halo, S0, S0), b = bands[peakI], R = b[1] + dr * 1.6 + 5, warm = dark ? ['255,197,158', '255,158,199'] : ['255,170,120', '238,130,170'];
-    var ring = hg.createRadialGradient(c0, c0, Math.max(0, b[0] - dr * 2), c0, c0, b[1] + dr * 2);
-    ring.addColorStop(0, 'rgba(' + warm[0] + ',0)'); ring.addColorStop(.5, 'rgba(' + warm[0] + ',' + (dark ? .14 : .16) + ')'); ring.addColorStop(1, 'rgba(' + warm[0] + ',0)');
-    hg.fillStyle = ring; hg.beginPath(); hg.arc(c0, c0, b[1] + dr * 2, 0, 6.2832); hg.arc(c0, c0, Math.max(0, b[0] - dr * 2), 0, 6.2832, true); hg.fill();
-    var a0 = -Math.PI * .5 - .95, a1 = -Math.PI * .5 + .95, arc = hg.createLinearGradient(c0 + Math.cos(a0) * R, 0, c0 + Math.cos(a1) * R, 0);
-    arc.addColorStop(0, 'rgba(' + warm[0] + ',0)'); arc.addColorStop(.5, 'rgba(' + warm[0] + ',1)'); arc.addColorStop(1, 'rgba(' + warm[1] + ',0)');
-    hg.lineCap = 'round'; hg.strokeStyle = arc;
-    hg.globalAlpha = .28; hg.lineWidth = 9; hg.beginPath(); hg.arc(c0, c0, R, a0, a1); hg.stroke();
-    hg.globalAlpha = 1; hg.lineWidth = 2.4; hg.beginPath(); hg.arc(c0, c0, R, a0, a1); hg.stroke();
-    V.peak.textContent = (months[peakI].month ? mon(months[peakI].month) + ' · ' : '') + int(months[peakI].n);
-    V.peak.style.top = Math.max(0, c0 - R - 8) + 'px';
-    shown(V.halo); shown(V.peak);
-    anim(V.halo, [{ opacity: 0 }, { opacity: 1 }], { dur: 900, easing: 'ease-out' });
-    anim(V.peak, [{ opacity: 0, transform: 'translate(-50%, -80%)' }, { opacity: 1, transform: 'translate(-50%, -100%)' }], { feel: 'settle', delay: 200 });
+  function land(g, d) { g.drawImage(d.sprite, d.x - d.w / 2, d.y - d.w / 2, d.w, d.w); }
+  function finish() {
+    field.clearRect(0, 0, size, size);
+    dots.forEach(function (d) { land(field, d); });
+    counter.textContent = int(M.total);
+    V.spin.classList.add('settled');
+    done();
   }
   if (reduced) { finish(); return; }
-  T.every(function (now, dt, el) {
-    while (landed < dots.length && el >= STAGGER * landed / dots.length + FLIGHT) { var d0 = dots[landed++]; rg.drawImage(sprites[d0.m], c0 + d0.x - half, c0 + d0.y - half, sz, sz); }
-    fg.clearRect(0, 0, S0, S0);
-    fg.drawImage(rest, 0, 0, S0, S0);
-    var count = landed;
-    for (var i = landed; i < dots.length; i++) {
-      var d = dots[i], p = (el - STAGGER * i / dots.length) / FLIGHT;
-      if (p <= 0) break; // dots start in order, inside out
-      count++;
-      var e = Ease.outCubic(p), rad = d.rad * e, a = d.a - (1 - e) * .9;
-      fg.globalAlpha = Math.min(1, p * 2.2);
-      fg.drawImage(sprites[d.m], c0 + Math.cos(a) * rad - half, c0 + Math.sin(a) * rad - half, sz, sz);
-      fg.globalAlpha = 1;
+  counter.textContent = '0';
+  var rest = el('canvas'), rg = fitCanvas(rest, size, size), landed = 0, previous = 0;
+  var WAIT = 660, FLIGHT = 880, STAGGER = Math.min(2400, 1320 + N * 5);
+  function inFlight(d, p) {
+    return project(lerp(start, d.a, Ease.inOutSine(p)), lerp(c * .44, d.r, Ease.outCubic(p)));
+  }
+  T.every(function (now, dt, elapsed) {
+    var t = elapsed - WAIT;
+    if (t < 0) return;
+    if (t >= STAGGER + FLIGHT) { finish(); return false; }
+    var sent = Math.min(N, Math.ceil(N * t / STAGGER));
+    while (landed < sent && t >= STAGGER * landed / N + FLIGHT) land(rg, dots[landed++]);
+    field.clearRect(0, 0, size, size);
+    field.drawImage(rest, 0, 0, size, size);
+    for (var i = landed; i < sent; i++) {
+      var d = dots[i], p = (t - STAGGER * i / N) / FLIGHT, point = inFlight(d, p);
+      // Sample a fixed time behind the head so the tail stays short even on a slow frame.
+      if (i % 3 === 0 || N < 45) {
+        var tail = inFlight(d, Math.max(0, p - .05));
+        field.globalAlpha = .53 * Math.sin(p * Math.PI);
+        field.strokeStyle = d.color; field.lineWidth = 1.4;
+        field.beginPath(); field.moveTo(tail.x, tail.y); field.lineTo(point.x, point.y); field.stroke();
+      }
+      field.globalAlpha = Math.min(1, p * 7);
+      var w = d.w * (1 + .38 * Math.sin(p * Math.PI));
+      field.drawImage(d.sprite, point.x - w / 2, point.y - w / 2, w, w);
     }
-    if (count !== shown_) { shown_ = count; counter.textContent = int(count >= dots.length ? M.total : Math.min(M.total, Math.round(count * sum / dots.length))); }
-    if (el >= BLOOM) { finish(); return false; }
+    field.globalAlpha = 1;
+    if (sent !== previous) { counter.textContent = int(Math.round(sent * M.total / N)); previous = sent; }
   });
 }
 
@@ -426,11 +432,12 @@ function galaxy(T, V, M, counter, done) {
 if (D.last) slide('last', { scene: 'scene-night-snow', mood: 'night', dur: 8200 }, function (s) {
   var lead = lineNode(copy('last', 0), 'hl sm'), card = promptCard(D.last, 'last');
   card.classList.add('paper', 'night');
-  add(s, kicker('last words'), lead, card);
+  var mail = el('div', 'mail-spot');
+  add(s, kicker('last words'), lead, mail, card);
   [lead, card].forEach(pre);
   return {
     // waves goodbye, with a tiny tear
-    buddy: { pose: { eyes: 'crying', mouth: 'smile', fx: ['blush'], wave: true }, at: corner('br', sz(.26, 88, 124), -.06, -.1), delay: 1200 },
+    buddy: { pose: { eyes: 'crying', mouth: 'smile', fx: ['blush'], wave: true }, at: onEl(mail, .5, .82, function () { return mail.offsetHeight; }), delay: 200 },
     enter: function (T) {
       Specks.snow(1);
       stagger(T, [lead], 100, 0);

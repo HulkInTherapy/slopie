@@ -64,9 +64,15 @@ function go(n) {
   if (scope) scope.dispose();
   if (curRes && curRes.leave) curRes.leave();
   FX.clear();
+  var direction = cur < n ? 1 : -1;
   var s = S[n], old = curNode, node = el('section', 'slide s-' + s.id + (s.cfg.cls ? ' ' + s.cfg.cls : ''));
   node.setAttribute('aria-live', 'polite');
-  if (old) { old.classList.add('out'); setTimeout(function () { if (old.parentNode) old.parentNode.removeChild(old); }, 340); }
+  if (old) {
+    old.setAttribute('inert','');
+    old.style.setProperty('--depart', -direction * 4 + '%');
+    old.classList.add('out');
+    setTimeout(function () { old.remove(); }, 400);
+  }
   if (S[cur] && S[cur].cfg.share) closeShare();
   if (cur === 0 && n > 0) Music.begin(); // leaving hello is always a gesture (the Start button, a key, a tap)
   Music.mood(MOODS[s.id] || (s.cfg.mood === 'night' ? 'night' : 'calm'));
@@ -81,7 +87,15 @@ function go(n) {
   Array.prototype.forEach.call(bars.children, function (b, i) { b.className = i < n ? 'done' : ''; b.firstChild.style.transform = ''; });
   foot.className = s.cfg.share ? 'off' : s.cfg.noBar ? 'quiet' : '';
   var T = scope;
-  T.every(function () { node.classList.add('on'); if (curRes.enter) curRes.enter(T); return false; });
+  T.every(function () {
+    node.classList.add('on');
+    if (old && !reduced && !s.cfg.share) {
+      T.anim(node, [{opacity:0,transform:'translateX(' + direction * 5 + '%) scale(.984)'}, {opacity:1,transform:'none'}],
+        {dur:480,easing:'cubic-bezier(.18,.75,.22,1)',fill:'backwards'});
+    }
+    if (curRes.enter) curRes.enter(T);
+    return false;
+  });
   syncProgress();
   document.getElementById('chapter').textContent = n ? String(n + 1).padStart(2, '0') + ' / ' + S.length : 'wrapped';
   chime();

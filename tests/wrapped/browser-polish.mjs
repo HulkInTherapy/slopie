@@ -101,7 +101,7 @@ test('Wrapped polish on the synthetic demo', async t => {
     }
   });
 
-  await t.test('the share card stays centred and all buttons fit', async () => {
+  await t.test('the share card fills the space between the top bar and actions and all buttons fit', async () => {
     for (const [width, height, rows] of [[1440, 900, [4]], [1280, 720, [4]], [390, 844, [2, 2]]]) {
       await page.setViewportSize({width, height});
       await show(page, 'share');
@@ -109,12 +109,14 @@ test('Wrapped polish on the synthetic demo', async t => {
       await buttons.last().waitFor();
       await page.evaluate(() => document.fonts.ready);
       const card = await page.locator('.share-card').boundingBox();
-      assert.ok(Math.abs((card.y + card.height / 2) - height / 2) <= 1);
+      assert.ok(Math.abs((card.x + card.width / 2) - width / 2) <= 1);
+      assert.ok(card.y >= 64 && card.y <= height * .15);
+      assert.ok(card.height > height * .60);
       const positions = new Map();
       for (const button of await buttons.all()) {
         const box = await button.boundingBox();
         assert.ok(box.x >= card.x - 1 && box.x + box.width <= card.x + card.width + 1);
-        assert.ok(box.y >= card.y + card.height + 23 && height - box.y - box.height >= 32);
+        assert.ok(box.y >= card.y + card.height + 60 && height - box.y - box.height >= 32);
         positions.set(box.y, (positions.get(box.y) || 0) + 1);
         const contentFits = await button.evaluate(el => el.scrollWidth <= el.clientWidth);
         assert.ok(contentFits, `${await button.textContent()} overflows at ${width} × ${height}`);
@@ -224,6 +226,71 @@ test('Wrapped polish on the synthetic demo', async t => {
     } finally { await tab.close(); }
   });
 
+  await t.test('the pilot launches into orbit, responds to clicks and keys, and leaves the canvas idle', async () => {
+    const tab = await browser.newPage({reducedMotion: 'no-preference'});
+    try {
+      await tab.addInitScript(() => {
+        localStorage.setItem('slopie.muted', '1');
+        window.launchPaints = 0;
+        const draw = CanvasRenderingContext2D.prototype.drawImage;
+        CanvasRenderingContext2D.prototype.drawImage = function (...args) {
+          if (this.canvas.matches('.orbits .field')) window.launchPaints++;
+          return draw.apply(this, args);
+        };
+      });
+      await tab.goto(pathToFileURL(demo).href);
+      await show(tab, 'team');
+      await tab.locator('#pause').click();
+      const buddy = tab.locator('#card .buddy');
+      const pilot = buddy.locator('[data-suit="pilot"]');
+      await pilot.waitFor();
+      await pilot.locator('.b-coat').evaluate(img => img.decode());
+      await tab.waitForFunction(() => {
+        const n = Number(document.querySelector('.s-team .num').textContent);
+        return n > 0 && n < 266 && window.launchPaints > 0;
+      });
+      await tab.locator('.s-team .settled').waitFor({state:'attached'});
+      assert.equal(await tab.locator('.s-team .num').textContent(), '266');
+      assert.equal(await tab.locator('.s-team .launch-peak').textContent(), '88 in august alone.');
+      const painted = await tab.evaluate(() => window.launchPaints);
+      await buddy.click();
+      await buddy.press('Enter');
+      await buddy.press('Space');
+      assert.equal(await pilot.getAttribute('data-eyes'), 'dizzy');
+      assert.equal(await tab.locator('#card').getAttribute('data-slide'), 'team');
+      assert.equal(await tab.evaluate(() => window.launchPaints), painted);
+      await show(tab, 'last');
+      await buddy.locator('[data-suit="letter"]').waitFor();
+      assert.equal(await buddy.locator('.plush').getAttribute('data-eyes'), 'crying');
+    } finally { await tab.close(); }
+  });
+
+  await t.test('large teams keep the exact launch count while limiting the star field', async () => {
+    const largeDemo = join(dir, 'large-team.html');
+    writeFileSync(largeDemo, variant(html, data => {
+      data.managing = {total: 1001, months: [], firstMonth: null, peakMonth: null, peak: 0};
+    }));
+    const tab = await browser.newPage({reducedMotion: 'reduce', viewport: {width: 320, height: 568}});
+    try {
+      await tab.addInitScript(() => {
+        window.stars = 0;
+        const draw = CanvasRenderingContext2D.prototype.drawImage;
+        CanvasRenderingContext2D.prototype.drawImage = function (...args) {
+          if (this.canvas.matches('.orbits .field')) window.stars++;
+          return draw.apply(this, args);
+        };
+      });
+      await tab.goto(pathToFileURL(largeDemo).href);
+      await show(tab, 'team');
+      await tab.locator('.s-team .settled').waitFor({state: 'attached'});
+      assert.equal(await tab.evaluate(() => window.stars), 1000);
+      assert.equal(await tab.locator('.s-team .hl').getAttribute('aria-label'), 'you launched 1,001 subagents.');
+      assert.equal(await tab.locator('.s-team .launch-key').textContent(), '1,001 launches across 1,000 stars');
+      assert.equal(await tab.locator('.s-team .launch-peak').count(), 0);
+      assert.equal(await tab.locator('.orbits .spin').evaluate(el => el.getAnimations({subtree:true}).length), 0);
+    } finally { await tab.close(); }
+  });
+
   await t.test('a team of twelve without monthly data draws all twelve sprites on one orbit', async () => {
     const smallDemo = join(dir, 'small-team.html');
     writeFileSync(smallDemo, variant(html, data => {
@@ -252,21 +319,20 @@ test('Wrapped polish on the synthetic demo', async t => {
     } finally { await tab.close(); }
   });
 
-  await t.test('the settled censored chips scatter and the hearts retain their stacks', async () => {
+  await t.test('the manners dial covers both totals with proportional arcs and decoded plush figures', async () => {
     await show(page, 'manners');
-    const settled = page.locator('.s-manners.on:not(.out) .bubble');
-    await page.locator('.s-manners.on:not(.out) .bubble[style*="transform: translate"]:not([style*="opacity: 0"])').first().waitFor();
-    const bubbles = await settled.evaluateAll(els => els.map(el => {
-      const style = getComputedStyle(el), matrix = new DOMMatrix(style.transform);
-      return {swear: el.classList.contains('swear'), x: matrix.e, y: matrix.f, angle: matrix.b,
-        scale: Math.hypot(matrix.a, matrix.b), background: style.backgroundColor};
-    }));
-    const chips = bubbles.filter(b => b.swear), hearts = bubbles.filter(b => !b.swear);
-    assert.ok(chips.length > 10 && hearts.length > 1);
-    assert.ok(new Set(chips.map(b => Math.round(b.y))).size > 10);
-    assert.ok(chips.some(b => Math.abs(b.angle) > .1));
-    assert.ok(Math.max(...chips.map(b => b.scale)) - Math.min(...chips.map(b => b.scale)) > .25);
-    assert.ok(chips.every(b => b.background.startsWith('color(srgb') && Number(b.background.split('/')[1]?.slice(0, -1)) < 1));
-    assert.ok(hearts.every(b => b.angle === 0 && b.scale === 1 && b.background === 'rgb(255, 230, 238)'));
+    const dial = page.locator('.s-manners.on:not(.out) .temper');
+    await dial.waitFor();
+    const totals = await page.locator('.reading .num').allTextContents();
+    assert.deepEqual(totals, ['131', '22']);
+    const arcs = await dial.locator('.temper-arc').evaluateAll(nodes =>
+      nodes.map(n => parseFloat(n.getAttribute('stroke-dasharray')) + 1.4));
+    assert.equal(arcs.length, 2);
+    assert.ok(Math.abs(arcs[0] - 100 * 131 / 153) < .001);
+    assert.ok(Math.abs(arcs[0] + arcs[1] - 100) < .001);
+    assert.equal(await dial.locator('img').evaluateAll(async images => {
+      await Promise.all(images.map(img => img.decode()));
+      return images.filter(img => img.naturalWidth > 100).length;
+    }), 2);
   });
 });

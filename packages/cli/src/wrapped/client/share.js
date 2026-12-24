@@ -325,8 +325,8 @@ function openShare(T) {
     var x = el('button', 'pill' + (cls ? ' ' + cls : '')); x.appendChild(icon(ic)); x.appendChild(el('span', '', label));
     x.addEventListener('click', function (e) { e.stopPropagation(); fn(); }); parent.appendChild(x); return x;
   }
-  button(posts, B.x || 'post on x', 'send', function () { postTo('x'); });
-  button(posts, B.linkedin || 'post on linkedin', 'send', function () { postTo('linkedin'); });
+  button(posts, B.x || 'post on x', 'x', function () { postTo('x'); });
+  button(posts, B.linkedin || 'post on linkedin', 'linkedin', function () { postTo('linkedin'); });
   if (canShareFiles) button(posts, B.native || 'share…', 'share', nativeShare);
   button(btns, B.story || 'save story', 'down', function () { saveShare(false); }, 'ghost');
   button(btns, B.wide || 'save wide', 'wide', function () { saveShare(true); }, 'ghost');
@@ -349,7 +349,7 @@ function openShare(T) {
   document.body.classList.add('sharing');
   // selfie time: perched just above the card's top-right corner
   Buddy.show({ pose: { prop: 'selfie', eyes: 'happy', mouth: 'grin' }, delay: 500, at: function (r, host) {
-    var b = layoutBox(frame, host), z = clamp(b.w * .22, 70, 100); return { x: b.x + b.w - z * 1.02, y: b.y - z * .96, s: z };
+    var b = layoutBox(frame, host), z = clamp(b.w * .19, 49, 74); return { x: b.x + b.w - z * 1.02, y: b.y - z * .96, s: z };
   } }, shareView);
   Loop.refresh();
   drawPreview();

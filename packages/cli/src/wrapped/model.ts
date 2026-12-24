@@ -320,8 +320,10 @@ export function wrappedModel(snapshot: AuditSnapshot, o: WrappedOptions = {}): W
 
   // ── managing
   const orch = card('orchestrator');
-  const subMonths = (orch?.chart.series[0]?.points ?? []).filter(p => typeof p.x === 'string' && inYear(p.x) && p.y > 0).map(p => ({month: String(p.x), n: p.y}));
   const subsTotal = t?.subagents ?? 0;
+  const recorded = (orch?.chart.series[0]?.points ?? []).filter(p => typeof p.x === 'string' && inYear(p.x) && p.y > 0).map(p => ({month: String(p.x), n: p.y}));
+  // Older snapshots sometimes carry a wider chart than the selected window.
+  const subMonths = recorded.reduce((sum, m) => sum + m.n, 0) <= subsTotal ? recorded : [];
   const peakM = subMonths.reduce<{month: string; n: number} | null>((b, m) => (!b || m.n > b.n ? m : b), null);
   const managing = subsTotal >= 5 ? {total: subsTotal, months: subMonths, firstMonth: subMonths.find(m => m.n > 0)?.month ?? null,
     peakMonth: peakM && peakM.n > 0 ? peakM.month : null, peak: peakM?.n ?? 0} : null;
@@ -589,8 +591,11 @@ export function copyOf(d: WrappedData): Record<string, Line[]> {
 
   if (d.managing) {
     const M = d.managing;
-    out['team'] = [line(C.team.head, {n: int(M.total)}), line(C.team.raise)];
-    if (M.peakMonth && M.peak > 0) out['team'].push(line(C.team.peak, {n: int(M.peak), month: monthLong(M.peakMonth).toLowerCase()}));
+    out['team'] = [line(C.team.head, {n: int(M.total)}), line(C.team.quip)];
+    if (M.peakMonth && M.peak > 0) {
+      const month = monthLong(M.peakMonth).toLowerCase() + (d.year === null ? ' ' + M.peakMonth.slice(0, 4) : '');
+      out['team'].push(line(C.team.peak, {n: int(M.peak), month}));
+    }
   }
 
   if (d.last) out['last'] = [line(d.last.fallback ? C.last.fallback : d.last.soFar ? C.last.soFar : C.last.head)];

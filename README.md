@@ -25,7 +25,7 @@ A 15-second trailer in the terminal (tokens, your bill at API prices, your verdi
 - **Most-used tools.** Recorded calls, how many tools your agents used and the five most frequently called built-ins.
 - **Manners and talk.** F-bombs per thank-you, the model you swear at and the one you're sweetest to, your catchphrase, what you call your agent, how often you typed "continue".
 - **The priciest sentence.** One prompt, its cost and how many times your median it was. The sentence itself stays hidden unless you reveal it.
-- **Projects and your team.** Where your year went, the one that got away, and the subagents you launched as dots in a sunflower, grouped by month.
+- **Projects and your team.** Where your year went, the one that got away, and a star field of subagent launches by month. The count stays exact above the 1,000-star display limit.
 - **Your personality.** One of eight, dealt as a card: the boss, the night owl, the hothead, the sweetheart, the architect, the speedrunner, the collector or the machine, with a rarity (common to epic) from how far past a typical year you are. Three legendary ones (the overlord, the vampire, the volcano) take rare combinations. Each has its emblem, a one-liner that quotes one of your own numbers, four traits and a four-letter code (night or day, salty or polite, boss or hands-on, long or quick prompts).
 
 <img alt="Four Wrapped slides on a phone: tokens and the tier ladder, the year calendar, tool rankings, the personality card" src="https://raw.githubusercontent.com/HulkInTherapy/slopie/main/docs/images/wrapped-phone.jpg" width="100%">

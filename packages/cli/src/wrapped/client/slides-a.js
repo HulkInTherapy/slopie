@@ -19,6 +19,8 @@ var ICONS = {
   lock: ['M7 11V8a5 5 0 0 1 10 0v3', 'M5.5 11h13v9.5h-13z', 'M12 15v2'],
   down: ['M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5', 'M5 19.5h14'], wide: ['M3.5 6.5h17v11h-17z', 'M12 9.5v5m0 0l-2.2-2.2M12 14.5l2.2-2.2'],
   copy: ['M8.5 8.5h11v11h-11z', 'M15.5 8.5v-4h-11v11h4'], replay: ['M4.5 12a7.5 7.5 0 1 0 2.2-5.3', 'M4.5 4.5v4h4'],
+  x: ['M4 4h4.5L20 20h-4.5Z','M20 4l-6.6 7M4 20l6.6-7'],
+  linkedin: ['M4.5 9v10M4.5 4.8v.4M10 9v10M10 13a4.75 4.75 0 0 1 9.5.25V19'],
   send: ['M3.5 11.5l17-7.5-6.5 16.5-3-6.5z', 'M11 14l9.5-10'], share: ['M12 14.5V3.5m0 0L8 7.5m4-4 4 4', 'M5 11v7.5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V11'],
   clip: ['M9 3.5h6v3H9z', 'M15 5h3v15.5H6V5h3', 'M9.5 12.5l2 2 3.5-4']
 };
@@ -104,10 +106,14 @@ slide('hello', { scene: 'scene-dawn', hold: true, noBar: true }, function (s) {
     });
   }
   var text = add(el('div', 'hello-text'), greet, l1, l2, go_, note, sources, appDetails);
-  var summary = add(el('div', 'opening-stats'), el('span', '', int(D.totals.prompts) + ' prompts'), el('span', '', int(D.totals.sessions) + ' sessions'));
+  function openingStat(count, label) {
+    return add(el('div'), el('strong','',int(count)), el('span','',count === 1 ? label : label + 's'));
+  }
+  var summary = add(el('div','opening-stats'), openingStat(D.totals.prompts, 'prompt'), openingStat(D.totals.sessions, 'session'));
+  go_.appendChild(el('span', 'go-arrow', '→'));
   text.insertBefore(summary, go_);
   add(s, stageBox, text);
-  [hero.el, greet, l1, l2, go_, note].forEach(pre);
+  [hero.el, greet, l1, l2, summary, go_, note].forEach(pre);
   return {
     hero: hero,
     // waves from on top of the 0, in a party hat
@@ -116,7 +122,7 @@ slide('hello', { scene: 'scene-dawn', hold: true, noBar: true }, function (s) {
       Specks.snow(.55);
       shown(hero.el);
       T.anim(hero.el, [{ opacity: 0, transform: 'translateY(46px) scale(.9)' }, { opacity: 1, transform: 'none' }], { feel: 'bounce', delay: 150 });
-      stagger(T, [greet, l1, l2], 700, 160);
+      stagger(T, [greet, l1, l2, summary], 440, 145);
       T.at(1250, function () { shown(go_); T.anim(go_, [{ opacity: 0, transform: 'scale(.8)' }, { opacity: 1, transform: 'none' }], { feel: 'pop' }); go_.classList.add('breathe'); });
       if (note) stagger(T, [note], 1450, 0);
       // parallax on three layers: scene, numerals, mascot (cursor or device tilt), spring-smoothed
@@ -145,10 +151,11 @@ if (D.first) slide('first', { scene: 'scene-dawn', dur: 8200 }, function (s) {
   var card = promptCard(D.first, 'first'), stamp = el('div', 'stamp date', day(D.first.day) + ' · ' + YEAR);
   card.classList.add('paper');
   add(card, stamp);
-  add(s, kicker('first words'), lead, label, card);
+  var mail = el('div','mail-spot');
+  add(s, kicker('first words'), lead, mail, label, card);
   [lead, label, card, stamp].forEach(pre);
   return {
-    buddy: { pose: { prop: 'quill', brows: 'raised', mouth: 'smile' }, at: corner('br', sz(.24, 84, 116), -.05, -.12) },
+    buddy: { pose: { prop: 'quill', brows: 'raised', mouth: 'smile' }, at: onEl(mail, .5, .82, function () { return mail.offsetHeight; }) },
     enter: function (T) {
       stagger(T, [lead], 100, 0);
       stagger(T, [label], 500, 0);
@@ -263,9 +270,15 @@ if (D.bill) slide('bill', { scene: 'scene-noon', dur: 8600 }, function (s) {
   var receipt = el('div', 'receipt'), slot = el('div', 'slot'), roll = el('div', 'roll'), paper = el('div', 'paper');
   add(paper, el('div', 'r-head', 'slopie & co. · api prices'), el('div', 'r-rule'));
   var items = B.monthly.filter(function (m) { return m.usd > 0; }), lines = [];
+  // Bound the receipt for multi-year histories while retaining the complete total.
+  if (items.length > 12) {
+    var old = items.slice(0, -11);
+    items = [{month: '', usd: old.reduce(function (sum, item) { return sum + item.usd; }, 0)}].concat(items.slice(-11));
+  }
+  receipt.style.setProperty('--months', Math.max(1, items.length));
   var maxUsd = Math.max.apply(null, items.map(function (m) { return m.usd; }).concat([1]));
   items.forEach(function (m) {
-    var li = el('div', 'r-line'); add(li, el('span', 'r-m', mon(m.month)), el('span', 'r-dots'), el('span', 'r-v', usd(m.usd)));
+    var li = el('div', 'r-line'); add(li, el('span', 'r-m', m.month ? mon(m.month) + (D.year === null ? ' ’' + m.month.slice(2, 4) : '') : 'earlier'), el('span', 'r-dots'), el('span', 'r-v', usd(m.usd)));
     li.style.setProperty('--w', (m.usd / maxUsd * 100).toFixed(1) + '%');
     paper.appendChild(li); lines.push(li);
   });
@@ -322,7 +335,7 @@ slide('days', { scene: 'scene-snowfield', dur: 8200 }, function (s) {
     }
   };
 });
-/** The year as 12 rows of day dots that fall like snowflakes and settle, month by month; the streak glows. */
+/** Day pixels settle into their weekday columns month by month. The longest streak glows briefly. */
 function snowCalendar(T, cv, box, done) {
   var counts = D.calendar.counts, start = Date.parse(D.calendar.start + 'T00:00:00Z');
   var nz = counts.filter(function (c) { return c > 0; }).sort(function (a, b) { return a - b; });
@@ -338,21 +351,31 @@ function snowCalendar(T, cv, box, done) {
     if (!rows.length || rows[rows.length - 1] !== ym) rows.push(ym);
     cells.push({ row: rows.length - 1, col: d.getUTCDate() - 1, l: level(c), streak: i >= bs && i <= be && be - bs >= 2 });
   });
-  var W = box.clientWidth, labW = 30, n = rows.length, pitch = Math.min((W - labW) / 31, 13), H = n * pitch + 6;
+  // Monthly blocks use real weekday columns, even across the December boundary.
+  var W = box.clientWidth, H = box.clientHeight, n = rows.length;
+  var cols = n > 12 || W > H * 1.25 ? 4 : Math.max(1, Math.min(n, 3));
+  var band = H / Math.max(1, Math.ceil(n / cols)), section = W / Math.max(1, cols);
+  var lab = Math.min(band * .26, 20), pitch = Math.min((section - 7) / 7, (band - lab - 2) / 6);
+  var months = rows.map(function (ym, i) {
+    return { x: section * (i % cols + .5), y: Math.floor(i / cols) * band,
+      start: new Date(ym + '-01T00:00:00Z').getUTCDay(), label: mon(ym).toUpperCase() };
+  });
   var g = fitCanvas(cv, W, H), r = rng(253), ink = tok('--muted'), acc = tok('--accent'), dark = isDark();
   var lv = dark ? ['rgba(238,240,255,.16)', '#5b6bff', '#7f8cff', '#a59dff', '#d2b8ff', '#ffc2e0'] : ['rgba(26,29,43,.09)', '#c9d4ff', '#a9b6ff', '#8592ff', '#6372f5', '#4c5bf0'];
   Array.prototype.forEach.call(box.parentNode.querySelectorAll('.scale-key i'), function (dot, i) { dot.style.background = lv[i+1]; });
   cells.forEach(function (c, i) {
-    c.tx = labW + c.col * pitch + pitch / 2; c.ty = c.row * pitch + pitch / 2 + 3;
+    var month = months[c.row], pos = c.col + month.start;
+    c.tx = month.x + (pos % 7 - 3) * pitch;
+    c.ty = month.y + lab + (Math.floor(pos / 7) + .5) * pitch;
     c.x = c.tx + (r() - .5) * 40; c.y = -10 - r() * 80; c.vy = 0; c.t0 = c.row * 150 + r() * 500; c.ph = r() * 6.28; c.land = 0;
   });
-  var labels = rows.map(function (ym) { return mon(ym + '-01'); });
   var finished = false, glowAt = 0, total = (n - 1) * 150 + 500 + 900;
   if (reduced) cells.forEach(function (c) { c.x = c.tx; c.y = c.ty; c.land = 1; });
   T.every(function (now, dt, el) {
     g.clearRect(0, 0, W, H);
-    g.font = '400 10px "Departure Mono", ui-monospace, monospace'; g.fillStyle = ink; g.textBaseline = 'middle';
-    labels.forEach(function (l, i) { g.fillText(l, 0, i * pitch + pitch / 2 + 3); });
+    g.font = '400 ' + Math.min(13, Math.max(10, lab - 5)) + 'px "Departure Mono", monospace';
+    g.fillStyle = ink; g.textBaseline = 'middle'; g.textAlign = 'center';
+    months.forEach(function (m) { g.fillText(m.label, m.x, m.y + lab * .46); });
     var rad = pitch * .395, all = true;
     for (var i = 0; i < cells.length; i++) {
       var c = cells[i];
@@ -371,12 +394,12 @@ function snowCalendar(T, cv, box, done) {
     }
     if (all && !finished) { finished = true; glowAt = el; if (done) done(); }
     if (finished && be - bs >= 2) {
-      var k = (el - glowAt) / 1000, pulse = .55 + .45 * Math.sin(k * 2.4);
+      var k = reduced ? 1.6 : (el - glowAt) / 1000, pulse = .55 + .45 * Math.sin(k * 2.4);
       g.save(); g.shadowColor = acc; g.shadowBlur = 10 * pulse; g.fillStyle = acc; g.globalAlpha = Math.min(1, k * 2) * (.6 + .4 * pulse);
       cells.forEach(function (c) { if (c.streak) { g.beginPath(); g.arc(c.tx, c.ty, rad * 1.05, 0, 6.2832); g.fill(); } });
       g.restore();
     }
-    return !(finished && reduced);
+    return !finished || (!reduced && be - bs >= 2 && el - glowAt < 1600);
   });
   void total;
 }
