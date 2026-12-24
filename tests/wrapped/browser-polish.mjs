@@ -64,7 +64,8 @@ test('Wrapped polish on the synthetic demo', async t => {
         return {text: q.textContent, font: style.fontFamily, size: style.fontSize, casing: style.textTransform};
       });
       assert.match(quote.font, /^Geist\b/);
-      assert.deepEqual({text: quote.text, size: quote.size, casing: quote.casing}, {text: excerpt, size: '17px', casing: 'none'});
+      assert.deepEqual({text: quote.text, casing: quote.casing}, {text: excerpt, casing: 'none'});
+      assert.ok(parseFloat(quote.size) >= 17, quote.size);
     }
   });
 
@@ -111,7 +112,7 @@ test('Wrapped polish on the synthetic demo', async t => {
     } finally { await tab.close(); }
   });
 
-  await t.test('inline Doto headline numbers meet 4.5:1 on the paper in both themes', async () => {
+  await t.test('inline headline numbers meet 4.5:1 on the paper in both themes', async () => {
     for (const colorScheme of ['light', 'dark']) {
       await page.emulateMedia({colorScheme});
       await page.goto(pathToFileURL(demo).href);
@@ -126,38 +127,61 @@ test('Wrapped polish on the synthetic demo', async t => {
         const values = [luminance(number.color), luminance(number.paper)];
         const ratio = (Math.max(...values) + .05) / (Math.min(...values) + .05);
         assert.ok(ratio >= 4.5, `${id} in ${colorScheme}: ${ratio}`);
-        assert.match(number.font, /^Doto\b/);
+        assert.match(number.font, /^"?Bricolage Grotesque/);
         assert.equal(number.weight, '600');
         assert.equal(number.opacity, '1');
       }
     }
   });
 
-  await t.test('the share card fills the space between the top bar and actions and all buttons fit', async () => {
-    for (const [width, height, rows] of [[1440, 900, [4]], [1280, 720, [4]], [390, 844, [2, 2]]]) {
+  await t.test('the share page fits: beside the card on a wide window, under it on a phone', async () => {
+    for (const [width, height] of [[1440, 900], [1280, 720], [390, 844], [320, 568]]) {
+      const at = `at ${width} × ${height}`, wide = width >= 900;
       await page.setViewportSize({width, height});
       await show(page, 'share');
       const buttons = page.locator('.share-btns button');
       await buttons.last().waitFor();
       await page.evaluate(() => document.fonts.ready);
       const card = await page.locator('.share-card').boundingBox();
-      assert.ok(Math.abs((card.x + card.width / 2) - width / 2) <= 1);
-      assert.ok(card.y >= 64 && card.y <= height * .15);
-      assert.ok(card.height > height * .60);
-      const positions = new Map();
+      const boxes = [];
       for (const button of await buttons.all()) {
         const box = await button.boundingBox();
-        assert.ok(box.x >= card.x - 1 && box.x + box.width <= card.x + card.width + 1);
-        assert.ok(box.y >= card.y + card.height + 60 && height - box.y - box.height >= 32);
-        positions.set(box.y, (positions.get(box.y) || 0) + 1);
-        const contentFits = await button.evaluate(el => el.scrollWidth <= el.clientWidth);
-        assert.ok(contentFits, `${await button.textContent()} overflows at ${width} × ${height}`);
+        assert.ok(box.x >= 0 && box.x + box.width <= width && box.y >= 0 && box.y + box.height <= height, `a button leaves the window ${at}`);
+        assert.ok(wide ? box.x >= card.x + card.width + 16 : box.y >= card.y + card.height + 8, `a button touches the card ${at}`);
+        assert.ok(Math.min(box.width, box.height) >= 40, `a button is too small to tap ${at}: ${box.width} × ${box.height}`);
+        assert.ok(await button.evaluate(el => el.scrollWidth <= el.clientWidth), `${await button.textContent()} overflows ${at}`);
+        for (const other of boxes) assert.ok(box.x >= other.x + other.width || other.x >= box.x + box.width || box.y >= other.y + other.height || other.y >= box.y + box.height, `buttons overlap ${at}`);
+        boxes.push(box);
       }
-      assert.deepEqual([...positions.values()], rows);
+      assert.ok(card.y >= 0 && card.height > height * (wide ? .6 : .4), `the card is ${card.height} tall ${at}`);
+      const left = Math.min(card.x, ...boxes.map(b => b.x)), right = Math.max(card.x + card.width, ...boxes.map(b => b.x + b.width));
+      assert.ok(Math.abs((left + right) / 2 - width / 2) <= 24, `off centre ${at}: ${left}–${right}`);
       const field = await page.getByRole('textbox', {name: 'name on card'}).boundingBox();
-      assert.ok(field.y + field.height <= height - 4);
+      assert.ok(field.y >= 0 && field.y + field.height <= height - 4);
       await show(page, 'hello');
     }
+    await page.setViewportSize({width: 1280, height: 720});
+  });
+
+  await t.test('no chapter overflows its card, on the smallest phone and on a desktop', async () => {
+    for (const [width, height] of [[320, 568], [390, 844], [1440, 900]]) {
+      await page.setViewportSize({width, height});
+      await page.goto(pathToFileURL(demo).href);
+      await show(page, 'hello');
+      for (let i = 0; i < 24; i++) {
+        const id = await page.locator('#card').getAttribute('data-slide');
+        if (id === 'share') break;
+        await page.locator(`.s-${id}.on:not(.out)`).waitFor({state: 'attached'});
+        const over = await page.locator(`.s-${id}.on:not(.out)`).evaluate(slide => {
+          const card = slide.closest('#card').getBoundingClientRect();
+          return [...slide.querySelectorAll('.hl, .sub, .num, button')].map(el => ({text: el.textContent.slice(0, 40), box: el.getBoundingClientRect()}))
+            .filter(({box}) => box.width && (box.left < card.left - 1 || box.right > card.right + 1 || box.bottom > card.bottom + 1)).map(o => o.text);
+        });
+        assert.deepEqual(over, [], `${id} at ${width} × ${height}`);
+        await page.keyboard.press('ArrowRight');
+      }
+    }
+    await page.setViewportSize({width: 1280, height: 720});
   });
 
   await t.test('the share name starts prefilled and clearing it persists only in localStorage', async () => {

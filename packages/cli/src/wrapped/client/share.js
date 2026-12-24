@@ -34,10 +34,8 @@ function renderShare(wide, scaleTo, keys, options) {
   }[pr.rarity];
   var accent = tones[t.dark ? 0 : 1];
   function sp(px) { if ('letterSpacing' in g) g.letterSpacing = px + 'px'; }
-  function mono(sz, col, align) { g.font = '400 ' + sz + 'px "Departure Mono", ui-monospace, monospace'; g.fillStyle = col; g.textAlign = align || 'left'; sp(sz * .08); }
-  function display(sz, col, align) { g.font = '560 ' + sz + 'px "Bricolage Grotesque", ui-sans-serif, sans-serif'; g.fillStyle = col; g.textAlign = align || 'left'; sp(-sz * .02); }
-  function dots(sz, col, align) { g.font = '600 ' + sz + 'px "Doto", ui-monospace, monospace'; g.fillStyle = col; g.textAlign = align || 'left'; sp(0); }
-  function body(sz, col, align) { g.font = '400 ' + sz + 'px "Geist", ui-sans-serif, sans-serif'; g.fillStyle = col; g.textAlign = align || 'left'; sp(0); }
+  function small(sz, col, align) { g.font = '500 ' + sz + 'px "Geist", ui-sans-serif, sans-serif'; g.fillStyle = col; g.textAlign = align || 'left'; sp(0); }
+  function display(sz, col, align) { g.font = '600 ' + sz + 'px "Bricolage Grotesque", ui-sans-serif, sans-serif'; g.fillStyle = col; g.textAlign = align || 'left'; sp(-sz * .02); }
   /** The largest size (≤ size) at which `text` fits maxW in the font setFont(size) picks. */
   function fitSize(text, setFont, maxW, size, min) { min = min || 14; setFont(size); var w = g.measureText(text).width; if (w > maxW) size = Math.max(min, Math.floor(size * maxW / w)); setFont(size); while (g.measureText(text).width > maxW && size > min) setFont(--size); return size; }
   function box(x, y, w, h, r, fill) {
@@ -71,7 +69,7 @@ function renderShare(wide, scaleTo, keys, options) {
     display(h * .46, accent, 'right');
     var end = x + w - h * .38, gem = end - g.measureText(word).width - h * .34;
     g.fillText(word, end, y + h * .58);
-    mono(h * .19, label, 'right'); g.fillText(pr.code, end, y + h * .83);
+    small(h * .215, label, 'right'); g.fillText(pr.code, end, y + h * .83);
     g.save(); g.translate(gem, y + h * .42); g.scale(h / 100, h / 100);
     g.fillStyle = accent;
     var marks = {common:'M0 -18 Q3 -3 18 0 Q3 3 0 18 Q-3 3 -18 0 Q-3 -3 0 -18',
@@ -93,11 +91,11 @@ function renderShare(wide, scaleTo, keys, options) {
     var cw = (w - gap * (stats.length - 1)) / stats.length, sz = big;
     stats.forEach(function (st) { sz = Math.min(sz, fitSize(st[0], function (z) { display(z, t.ink, 'center'); }, cw * .86, big, 24)); });
     var ls = lab;
-    stats.forEach(function (st) { ls = Math.min(ls, fitSize(st[1].toUpperCase(), function (z) { mono(z, t.label, 'center'); }, cw, lab, 12)); });
+    stats.forEach(function (st) { ls = Math.min(ls, fitSize(st[1], function (z) { small(z, t.label, 'center'); }, cw, lab, 12)); });
     stats.forEach(function (st, i) {
       var cx = x + i * (cw + gap) + cw / 2;
       display(sz, t.ink, 'center'); g.fillText(st[0], cx, y + sz * .78);
-      mono(ls, t.label, 'center'); g.fillText(st[1].toUpperCase(), cx, y + sz * .78 + ls * 2.3);
+      small(ls, t.label, 'center'); g.fillText(st[1], cx, y + sz * .78 + ls * 2.3);
       if (i) { g.fillStyle = t.line; g.fillRect(x + i * (cw + gap) - gap / 2 - 1, y + sz * .05, 2, sz * .78 + ls * 2); }
     });
     return sz * .78 + ls * 2.3;
@@ -106,20 +104,20 @@ function renderShare(wide, scaleTo, keys, options) {
     if (!chips.length) return 0;
     var n = chips.length, cw = (w - gap * (n - 1)) / n, pad = big * .34, vs = big, ls = lab;
     chips.forEach(function (c) {
-      vs = Math.min(vs, fitSize(c.v, function (z) { dots(z, t.ink, 'center'); }, cw - pad * 2, big, 20));
-      ls = Math.min(ls, fitSize(c.l.toUpperCase(), function (z) { mono(z, t.label, 'center'); }, cw - pad * 2.4, lab, 11));
+      vs = Math.min(vs, fitSize(c.v, function (z) { display(z, t.ink, 'center'); }, cw - pad * 2, big, 20));
+      ls = Math.min(ls, fitSize(c.l, function (z) { small(z, t.label, 'center'); }, cw - pad * 2.4, lab, 11));
     });
     var h = pad + vs * .8 + ls * .9 + ls * 1.6 + pad * .9;
     chips.forEach(function (c, i) {
       var cx = x + i * (cw + gap);
-      dots(vs, t.ink, 'center'); g.fillText(c.v, cx + cw / 2, y + pad + vs * .8);
-      mono(ls, t.label, 'center'); g.fillText(c.l.toUpperCase(), cx + cw / 2, y + pad + vs * .8 + ls * 1.6 + ls * .4);
+      display(vs, t.ink, 'center'); g.fillText(c.v, cx + cw / 2, y + pad + vs * .8);
+      small(ls, t.label, 'center'); g.fillText(c.l, cx + cw / 2, y + pad + vs * .8 + ls * 1.6 + ls * .4);
     });
     return h;
   }
   function details(x, y, w, h) {
     box(x, y, w, h, 40, fade(x, y, w, t.dark ? ['#172950','#101637','#1e1a3d'] : ['#f9fbff','#e9efff','#f6faff']));
-    chipRow(x + 10, y + 9, w - 20, wide ? 46 : 54, wide ? 19 : 22, 6);
+    chipRow(x + 10, y + (wide ? 5 : 2), w - 20, wide ? 48 : 60, wide ? 23 : 29, 6);
     var grid = D.calendar, start = Date.parse(grid.start + 'T00:00:00Z'), counts = grid.counts;
     var margin = 34, left = x + margin, right = x + w - margin, top = y + h * .455;
     g.fillStyle = t.line; g.fillRect(left, top - 23, right - left, 2);
@@ -136,13 +134,13 @@ function renderShare(wide, scaleTo, keys, options) {
       if (g.roundRect) g.roundRect(px, py, dx - 3, dy - 3, 2.5); else g.rect(px, py, dx - 3, dy - 3);
       g.fill(); g.globalAlpha = 1;
     });
-    mono(wide ? 17 : 20, label);
-    var caption = grid.span === 'year' ? 'DAILY PROMPTS' : 'PROMPTS · LAST 53 WEEKS';
+    small(wide ? 21 : 26, label);
+    var caption = grid.span === 'year' ? 'daily prompts' : 'prompts, last 53 weeks';
     g.fillText(caption, left, y + h - 24);
     if (sorted.length) {
       g.textAlign = 'right';
       var at = new Date(start + counts.indexOf(peak) * 86400000).toISOString().slice(0,10);
-      g.fillText('PEAK  ' + day(at).toUpperCase() + ' · ' + int(peak), right, y + h - 24, w * .46);
+      g.fillText('most on ' + day(at) + ': ' + int(peak), right, y + h - 24, w * .46);
     }
   }
   g.fillStyle = t.paper; g.fillRect(0, 0, W, H);
@@ -159,23 +157,23 @@ function renderShare(wide, scaleTo, keys, options) {
   if (hero && D.year === 2026) g.drawImage(hero, hx, hy, hw, hw * hero.height / hero.width);
   else title(D.label, hx + hw / 2, hy + hw * .29, hw, hw * .37);
   display(wide ? 32 : 46, ink, wide ? 'left' : 'right'); g.fillText('slopie', wide ? 62 : W - 74, wide ? 69 : 105);
-  mono(wide ? 22 : 25, label, 'right'); g.fillText('WRAPPED', W - 74, wide ? 69 : 147);
+  small(wide ? 26 : 30, label, 'right'); g.fillText('wrapped', W - 74, wide ? 69 : 146);
   var cx = wide ? 350 : 540;
   portrait(cx, wide ? 495 : 710, wide ? 436 : 494);
   title(pr.name, cx, wide ? 778 : 1010, wide ? 595 : 930, wide ? 53 : 66);
   if (wide) {
     title(name, 1110, 174, 805, 98);
     rarity(696, 229, 830, 108);
-    statRow(688, 380, 848, 58, 20, 12);
+    statRow(688, 376, 848, 62, 24, 12);
     details(677, 504, 864, 319);
   } else {
     title(name, 540, 365, 944, 118);
     rarity(58, 1060, 964, 132);
-    statRow(50, 1244, 980, 72, 24, 18);
+    statRow(50, 1236, 980, 82, 31, 18);
     details(44, 1414, 992, 400);
   }
-  mono(wide ? 18 : 23, label); g.fillText('npx slopie wrapped', 66, H - 45);
-  mono(wide ? 16 : 20, label, 'right'); g.fillText('100% LOCAL', W - 66, H - 45);
+  small(wide ? 23 : 28, label); g.fillText('npx slopie wrapped', 66, H - 45);
+  small(wide ? 23 : 28, label, 'right'); g.fillText('100% local', W - 66, H - 45);
   // the frost grain, last
   if (!scaleTo && grainTile) { g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = t.grain; g.globalCompositeOperation = t.blend; g.fillStyle = g.createPattern(grainTile, 'repeat'); g.fillRect(0, 0, cv.width, cv.height); g.restore(); }
   return cv;
@@ -318,17 +316,18 @@ function openShare(T) {
   previewCv = el('canvas', 'share-card'); previewCv.setAttribute('role', 'img'); previewCv.setAttribute('aria-label', 'your share card');
   frame.appendChild(previewCv);
   var B = D.eggs && D.eggs.share || {};
+  if (canShareFiles) posts.classList.add('three');
   function button(parent, label, ic, fn, cls) {
-    var x = el('button', 'pill' + (cls ? ' ' + cls : '')); x.appendChild(icon(ic)); x.appendChild(el('span', '', label));
+    var x = el('button', cls === 'tile' ? 'tile' : 'pill' + (cls ? ' ' + cls : '')); x.appendChild(icon(ic)); x.appendChild(el('span', '', label));
     x.addEventListener('click', function (e) { e.stopPropagation(); fn(); }); parent.appendChild(x); return x;
   }
   button(posts, B.x || 'post on x', 'x', function () { postTo('x'); });
-  button(posts, B.linkedin || 'post on linkedin', 'linkedin', function () { postTo('linkedin'); });
-  if (canShareFiles) button(posts, B.native || 'share…', 'share', nativeShare);
-  button(btns, B.story || 'save story', 'down', function () { saveShare(false); }, 'ghost');
-  button(btns, B.wide || 'save wide', 'wide', function () { saveShare(true); }, 'ghost');
-  button(btns, B.post || 'copy post', 'copy', copyPost, 'ghost');
-  button(btns, B.replay || 'replay', 'replay', function () { go(0); }, 'ghost');
+  button(posts, B.linkedin || 'linkedin', 'linkedin', function () { postTo('linkedin'); }, 'ghost');
+  if (canShareFiles) button(posts, B.native || 'share', 'share', nativeShare, 'ghost');
+  button(btns, B.story || 'save story', 'down', function () { saveShare(false); }, 'tile').setAttribute('aria-label', 'save story image');
+  button(btns, B.wide || 'save wide', 'wide', function () { saveShare(true); }, 'tile').setAttribute('aria-label', 'save wide image');
+  button(btns, B.post || 'copy post', 'copy', copyPost, 'tile');
+  button(btns, B.replay || 'replay', 'replay', function () { go(0); }, 'tile');
   var nameLabel = el('label', 'share-name', 'name on card'), nameInput = el('input');
   nameInput.type = 'text'; nameInput.maxLength = 24; nameInput.autocomplete = 'off'; nameInput.spellcheck = false;
   nameInput.value = shareName;
@@ -339,7 +338,7 @@ function openShare(T) {
   });
   nameInput.addEventListener('keydown', function (e) { e.stopPropagation(); });
   nameLabel.appendChild(nameInput);
-  add(shareView, frame, add(el('div', 'share-controls'), posts, btns, nameLabel));
+  add(shareView, frame, add(el('div', 'share-controls'), el('h2', 'share-title', B.title), el('p', 'share-sub', B.sub), nameLabel, posts, btns));
   document.body.classList.add('sharing');
   Buddy.show(null, card);
   Loop.refresh();
@@ -356,7 +355,7 @@ function closeShare() { closeMagic(); document.body.classList.remove('sharing');
 
 function fontsReady(cb) {
   var f = document.fonts; if (!f || !f.load) { cb(); return; }
-  Promise.all(['440 100px "Bricolage Grotesque"', '560 100px "Doto"', '400 20px "Departure Mono"', '400 20px "Geist"'].map(function (x) { return f.load(x); })).then(cb, cb);
+  Promise.all(['600 100px "Bricolage Grotesque"', '400 20px "Departure Mono"', '500 20px "Geist"'].map(function (x) { return f.load(x); })).then(cb, cb);
 }
 function post() {
   var b = D.bill;

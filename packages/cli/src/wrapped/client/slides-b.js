@@ -2,34 +2,31 @@
 // words, the personality reveal, and the share page.
 
 /* ── 6. top model: a podium of glass cards ───────────────────────────── */
-if (D.models) slide('models', { scene: null, cls: 'glass-room' }, function (s) {
+if (D.models) slide('models', { scene: null }, function (s) {
   var M = D.models, head = lineNode(copy('models', 0), 'hl'), quip = lineNode(copy('models', 1), 'line quip');
-  var podium = el('div', 'podium'), first = M.bars[0], top = el('div', 'glass first');
-  add(top, el('span', 'rank', '#1'), el('div', 'mname', first.label.toLowerCase()), add(el('div', 'mrow'), el('span', 'maker', first.maker.toLowerCase()), bigNum(first.pct + '%', 'pct')));
+  var podium = el('div', 'podium'), first = M.bars[0], top = el('div', 'panel first-model'), spot = perch();
+  add(top, add(el('div'), el('div', 'mname', first.label.toLowerCase()), el('div', 'maker', first.maker.toLowerCase())), bigNum(first.pct + '%', 'pct'));
   var rest = el('ol', 'runners');
-  M.bars.slice(1).forEach(function (b, i) {
-    var li = el('li', 'glass'), bar = el('i', 'bar');
+  M.bars.slice(1).forEach(function (b) {
+    var li = el('li'), bar = el('i', 'bar');
     bar.style.setProperty('--w', Math.max(3, b.pct / Math.max(1, first.pct) * 100) + '%');
-    add(li, el('span', 'rank', '#' + (i + 2)), el('span', 'mn', b.label.toLowerCase()), add(el('span', 'track'), bar), el('span', 'pc', b.pct + '%'));
+    add(li, el('span', 'mn', b.label.toLowerCase()), add(el('span', 'track'), bar), el('span', 'pc', b.pct + '%'));
     rest.appendChild(li);
   });
   add(podium, top, rest);
-  add(s, kicker('prompt share'), head, podium, quip);
+  add(s, kicker('top model'), head, spot, podium, quip);
   var rows = Array.prototype.slice.call(rest.children);
   [head, quip, top].concat(rows).forEach(pre);
   return {
-    buddy: { pose: { prop: 'headphones', eyes: 'happy', mouth: 'smile' }, at: corner('br', sz(.24, 84, 116), -.04, -.03), delay: 700 },
+    buddy: { pose: { prop: 'headphones', eyes: 'happy', mouth: 'smile' }, at: standOn(spot) },
     enter: function (T) {
       stagger(T, [head], 80, 0);
-      T.at(380, function () {
-        shown(top);
-        T.anim(top, [{ opacity: 0, transform: 'translateY(-90px) scale(1.06)' }, { opacity: 1, transform: 'none' }], { feel: 'bounce' });
-        T.at(260, function () { top.classList.add('glow'); });
-      });
+      T.at(260, function () { shown(top); T.anim(top, [{ opacity: 0, transform: 'translateY(26px) scale(.97)' }, { opacity: 1, transform: 'none' }], { feel: 'pop' }); });
+      countUp(T, top.lastChild, first.pct, function (v) { return Math.round(v) + '%'; }, 1200, 320);
       rows.forEach(function (r, i) {
-        T.at(1000 + i * 130, function () { shown(r); T.anim(r, [{ opacity: 0, transform: 'translateX(-40px)' }, { opacity: 1, transform: 'none' }], { feel: 'settle' }); r.classList.add('fill'); });
+        T.at(480 + i * 70, function () { shown(r); T.anim(r, [{ opacity: 0, transform: 'translateY(18px)' }, { opacity: 1, transform: 'none' }], { feel: 'settle' }); r.classList.add('fill'); });
       });
-      stagger(T, [quip], 1000 + rows.length * 130 + 200, 0);
+      stagger(T, [quip], 700 + rows.length * 70, 0);
     }
   };
 });
@@ -38,30 +35,29 @@ if (D.models) slide('models', { scene: null, cls: 'glass-room' }, function (s) {
 if (D.tools && D.tools.total) slide('tools', { scene: 'scene-sky', dur: 9800 }, function (s) {
   var data = D.tools, title = el('h2', 'hl');
   add(title, el('span', 'dn', int(data.total)), document.createTextNode(data.total === 1 ? ' tool call' : ' tool calls'));
-  var bench = el('div','bench'), list = el('ol','tool-list'), grouped = 0;
+  var bench = perch(), list = el('ol','tool-list'), grouped = 0;
   var labels = data.distinct ? int(data.distinct) + (data.distinct === 1 ? ' tool identified' : ' tools identified') : 'recorded calls';
   data.rows.forEach(function (row) {
     if (row.name === 'Other tools' || row.name === 'MCP tools') { grouped += row.calls; return; }
     if (list.children.length >= 5) return;
     var slot = list.children.length + 1;
-    var item = add(el('li'), el('span','tool-rank','0' + slot), el('span','tool-name',row.name), el('span','tool-n',int(row.calls)));
+    var item = add(el('li'), el('span','tool-rank',String(slot)), el('span','tool-name',row.name), el('span','tool-n',int(row.calls)));
     list.appendChild(item);
   });
   if (!list.children.length) list.appendChild(el('li','minor','No public tool names in these logs.'));
-  var caption = el('p','tool-caption',labels);
-  var detail = el('p','minor',grouped ? 'Total includes ' + int(grouped) + ' private or unnamed calls.' : 'From recorded tool calls.');
-  add(s, kicker('most used tools'), title, caption, bench, list, detail);
+  var caption = el('p','minor', labels + (grouped ? ', plus ' + int(grouped) + ' private or unnamed calls.' : '.'));
+  add(s, kicker('most used tools'), title, bench, list, caption);
   return {
     buddy: { pose: { prop: 'hard-hat', mouth: 'smile' },
-      at: onEl(bench, .5, .82, function () { return bench.offsetHeight; }) },
+      at: standOn(bench) },
     enter: function (T) {
-      stagger(T, [title,caption], 20, 80);
-      stagger(T, Array.prototype.slice.call(list.children).concat(detail), 230, 72);
+      stagger(T, [title], 40, 0);
+      stagger(T, Array.prototype.slice.call(list.children).concat(caption), 230, 60);
     }
   };
 });
 
-if (D.manners) slide('manners', { scene: 'scene-noon', cls: 'mirror' }, function (s) {
+if (D.manners) slide('manners', { scene: 'scene-noon' }, function (s) {
   var M = D.manners, f = M.fbombs, t = M.thanks, sweet = t > f;
   var head = lineNode(copy('manners', 0), 'hl'), quip = lineNode(copy('manners', 1), 'line quip');
   // Two sides of one dial. The arcs encode the exact shares, while the
@@ -101,7 +97,7 @@ if (D.manners) slide('manners', { scene: 'scene-noon', cls: 'mirror' }, function
   add(s, kicker('manners'), head, arena, quip);
   [head, quip].forEach(pre);
   return {
-    buddy: { pose: sweet ? {eyes:'heart', fx:['blush']} : {eyes:'angry', fx: ['steam-puffs']}, at: corner('br', sz(.16, 60, 80)) },
+    buddy: { pose: sweet ? {eyes:'heart', fx:['blush']} : {eyes:'angry', fx: ['steam-puffs']}, at: onEl(dial, .5, .82, function (r) { return r.width * .16; }) },
     enter: function (T) {
       stagger(T, [head], 80, 0);
       countUp(T, left, f, int, 1750, 440);
@@ -127,47 +123,54 @@ if (D.manners) slide('manners', { scene: 'scene-noon', cls: 'mirror' }, function
 });
 
 /* ── 8. catchphrase: typed, then echoes ───────────────────────────────── */
-if (D.talk && (D.talk.phrase || D.talk.nudge)) slide('talk', { scene: null, cls: 'bare' }, function (s) {
+if (D.talk && (D.talk.phrase || D.talk.nudge)) slide('talk', { scene: null }, function (s) {
   var T0 = D.talk, phrase = T0.phrase || T0.nudge, count = T0.phrase ? T0.phraseCount : T0.nudgeCount;
-  var said = el('p', 'line lead', T0.phrase ? 'you said' : 'you typed'), big = el('div', 'phrase'), echoes = el('div', 'echoes');
+  var said = el('p', 'line lead', T0.phrase ? 'you said' : 'you typed'), big = el('div', 'phrase num'), spot = perch(), wall = el('div', 'wall');
   big.setAttribute('aria-label', '“' + phrase + '”');
-  var nEcho = Math.min(6, Math.max(2, Math.round(Math.log2(count + 1)))), echoEls = [];
-  for (var i = 0; i < nEcho; i++) { var e = el('div', 'echo', phrase); e.style.setProperty('--i', String(i)); echoEls.push(e); echoes.appendChild(e); }
-  var counter = add(el('div', 'times'), bigNum('0', 'sm'), el('span', 'kick', 'times'));
+  big.style.setProperty('--len', String(Array.from(phrase).length + 2));
+  // the phrase, over and over: rows drifting past behind everything, two identical halves so they loop unseen
+  wall.setAttribute('aria-hidden', 'true');
+  for (var i = 0, half = new Array(Math.ceil(34 / (phrase.length + 3)) + 1).join(phrase + '   '); i < 8; i++) {
+    var row = el('div', '', half + half);
+    row.style.animationDelay = -i * 7 + 's';
+    wall.appendChild(row);
+  }
+  var counter = add(el('div', 'times'), bigNum(int(count)), el('span', '', 'times'));
   var punch = lineNode(copy('talk', 1), 'line quip');
-  add(s, kicker('catchphrase'), said, big, echoes, counter, punch);
-  [said, counter, punch].concat(echoEls).forEach(pre);
+  add(s, wall, kicker('catchphrase'), said, big, spot, counter, punch);
+  [said, counter, punch, wall].forEach(pre);
   return {
-    // a speech-bubble mouth: it says it too
-    buddy: { pose: { mouth: 'open', brows: 'raised' }, at: corner('br', sz(.24, 84, 116), -.04, -.03), delay: 500, enter: function () { Buddy.say('…', 2600, 1400); } },
+    buddy: { pose: { prop: 'megaphone', mouth: 'open', brows: 'raised' }, at: standOn(spot, .82) },
     enter: function (T) {
       stagger(T, [said], 60, 0);
-      typewrite(T, big, '“' + phrase + '”', 55, 400, function () {
-        echoEls.forEach(function (e, i) { T.at(150 + i * 170, function () { shown(e); T.anim(e, [{ opacity: 0, transform: 'translateY(-14px)' }, { opacity: 1 - (i + 1) / (nEcho + 1.5), transform: 'none' }], { feel: 'settle' }); }); });
-        T.at(200, function () { shown(counter); T.anim(counter, [{ opacity: 0 }, { opacity: 1 }], { dur: 300 }); countUp(T, counter.firstChild, count, int, 1100 + nEcho * 120, 0); });
-        stagger(T, [punch], 1500 + nEcho * 120, 0);
+      typewrite(T, big, '“' + phrase + '”', 55, 320, function () {
+        shown(wall); T.anim(wall, [{ opacity: 0 }, { opacity: 1 }], { dur: 1400 });
+        Buddy.react({ prop: 'megaphone', eyes: 'happy', mouth: 'open' }, 1500, 'boing');
+        stagger(T, [counter], 160, 0);
+        countUp(T, counter.firstChild, count, int, 1400, 160);
+        stagger(T, [punch], 1300, 0);
       });
     }
   };
 });
 
 /* ── 8b. what you call your agent: a name tag slapped on ─────────────── */
-if (D.talk && D.talk.petName && D.talk.petCount > 0 && copy('nickname', 0)) slide('nickname', { scene: 'scene-dawn', cls: 'mirror' }, function (s) {
+if (D.talk && D.talk.petName && D.talk.petCount > 0 && copy('nickname', 0)) slide('nickname', { scene: 'scene-dawn' }, function (s) {
   var T0 = D.talk, kind = T0.petKind || 'pet', head = lineNode(copy('nickname', 0), 'hl'), quip = lineNode(copy('nickname', 1), 'line quip');
-  var tag = el('div', 'nametag ' + kind), nm = el('div', 'nt-name', T0.petName);
+  var spot = perch(), tag = el('div', 'nametag panel ' + kind), nm = el('div', 'nt-name', T0.petName);
   add(tag, el('div', 'nt-top', 'hello, my name is'), nm);
   nm.style.setProperty('--len', String(Math.max(3, Array.from(T0.petName).length)));
   var others = (T0.petOthers || []).slice(0, 3), also = others.length ? el('p', 'minor also', 'also: ' + others.map(function (o) { return '“' + o.term + '” ×' + int(o.count); }).join(' · ')) : null;
-  add(s, kicker('what you call it'), head, tag, quip, also);
+  add(s, kicker('what you call it'), head, spot, tag, quip, also);
   [head, tag, quip, also].forEach(pre);
   // a pet name makes it blush; an insult stings; its own name makes it proud
   var pose = kind === 'name' ? { eyes: 'happy', mouth: 'grin', brows: 'raised' } : kind === 'insult' ? { eyes: 'crying', brows: 'worried', mouth: 'worried', fx: [] } : { eyes: 'happy', mouth: 'smile', fx: ['blush'] };
   return {
-    buddy: { pose: pose, at: corner('br', sz(.25, 86, 120), -.05, -.04), delay: 900 },
+    buddy: { pose: pose, at: standOn(spot, .9) },
     enter: function (T) {
       stagger(T, [head], 80, 0);
-      T.at(520, function () { shown(tag); T.anim(tag, [{ opacity: 0, transform: 'scale(1.5) rotate(-12deg)' }, { opacity: 1, transform: 'rotate(-3deg)' }], { feel: 'pop' }); });
-      T.at(760, function () { shake(T, document.getElementById('card'), 3, 260); });
+      T.at(520, function () { shown(tag); T.anim(tag, [{ opacity: 0, transform: 'scale(1.25) rotate(-9deg)' }, { opacity: 1, transform: 'rotate(-2.5deg)' }], { feel: 'pop' }); });
+      T.at(700, function () { shake(T, document.getElementById('card'), 3, 260); });
       stagger(T, [quip, also], 1500, 160);
       T.at(1900, function () {
         if (kind === 'name') Buddy.react(pose, 1400, { f: [{ transform: 'none' }, { transform: 'rotate(-5deg) translateY(4%)', offset: .25 }, { transform: 'none', offset: .5 }, { transform: 'rotate(-5deg) translateY(4%)', offset: .75 }, { transform: 'none' }], o: { dur: 900, easing: 'ease-in-out', fill: 'none' } });
@@ -179,32 +182,31 @@ if (D.talk && D.talk.petName && D.talk.petCount > 0 && copy('nickname', 0)) slid
 });
 
 /* ── 9. longer prompts: the scroll unrolls as the line draws ──────────── */
-if (D.lengths) slide('length', { scene: 'scene-sky', cls: 'mirror' }, function (s) {
+if (D.lengths) slide('length', { scene: 'scene-sky' }, function (s) {
   var L = D.lengths, head = lineNode(copy('length', 0), 'hl'), quip = lineNode(copy('length', 1), 'line quip');
-  var scroll = el('div', 'scroll'), sheet = el('div', 'sheet'), W = 300, H = 150, pad = 20, pts = L.months;
+  var spot = perch(), sheet = el('div', 'sheet panel'), W = 340, H = 190, pad = 16, pts = L.months;
   var mx = Math.max.apply(null, pts.map(function (p) { return p.words; })), mn = Math.min.apply(null, pts.map(function (p) { return p.words; }));
-  var svg = sv('svg', { viewBox: '0 0 ' + W + ' ' + (H + 30), role: 'img', 'aria-label': 'median prompt length by month' }, sheet);
-  var xy = pts.map(function (p, i) { return [pad + i * (W - pad * 2) / (pts.length - 1), pad + 16 + (1 - (p.words - mn) / Math.max(1, mx - mn)) * (H - pad * 2 - 10)]; });
+  var svg = sv('svg', { viewBox: '0 0 ' + W + ' ' + (H + 24), role: 'img', 'aria-label': 'median prompt length by month' }, sheet);
+  var xy = pts.map(function (p, i) { return [pad + i * (W - pad * 2) / (pts.length - 1), pad + 22 + (1 - (p.words - mn) / Math.max(1, mx - mn)) * (H - pad * 2 - 30)]; });
   var d = xy.map(function (p, i) { return (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1); }).join(' ');
+  var area = sv('path', { d: d + ' L' + xy[xy.length - 1][0].toFixed(1) + ' ' + H + ' L' + pad + ' ' + H + 'Z', class: 'area' }, svg);
   var ln = sv('path', { d: d, class: 'ln', pathLength: 1 }, svg), dots = [];
   [[xy[0], L.first, 'start'], [xy[xy.length - 1], L.last, 'end']].forEach(function (e) {
     var gdot = sv('g', { class: 'pt' }, svg);
-    sv('circle', { cx: e[0][0], cy: e[0][1], r: 5.5 }, gdot);
-    var t = sv('text', { x: e[0][0] + (e[2] === 'start' ? -2 : 2), y: e[0][1] - 12, 'text-anchor': e[2] }, gdot); t.textContent = int(e[1]) + ' words';
+    sv('circle', { cx: e[0][0], cy: e[0][1], r: 8 }, gdot);
+    var t = sv('text', { x: e[0][0] + (e[2] === 'start' ? -2 : 2), y: e[0][1] - 18, 'text-anchor': e[2] }, gdot); t.textContent = int(e[1]) + ' words';
     gdot.style.transformOrigin = e[0][0] + 'px ' + e[0][1] + 'px';
     dots.push(gdot);
   });
   [[xy[0][0], mon(pts[0].month), 'start'], [xy[xy.length - 1][0], mon(pts[pts.length - 1].month), 'end']].forEach(function (e) {
     var t = sv('text', { x: e[0], y: H + 20, 'text-anchor': e[2], class: 'mn' }, svg); t.textContent = e[1];
   });
-  add(scroll, el('i', 'rod'), sheet, el('i', 'rod b'));
-  add(s, kicker('prompt length'), head, scroll, quip);
+  add(s, kicker('prompt length'), head, spot, sheet, quip);
   [head, quip].forEach(pre);
   ln.style.strokeDashoffset = reduced ? '0' : '1';
   dots.forEach(function (g) { g.style.opacity = reduced ? '' : '0'; });
   return {
-    // the long receipt, read like a scroll
-    buddy: { pose: { prop: 'receipt', eyes: 'wide', brows: 'raised', mouth: 'open' }, at: corner('bl', sz(.24, 84, 116), .04, -.06), delay: 250 },
+    buddy: { pose: { prop: 'pencil', brows: 'raised', mouth: 'smile' }, at: standOn(spot) },
     enter: function (T) {
       stagger(T, [head], 80, 0);
       // Reserve the final size up front. Only the graph stroke is drawn over time.
@@ -212,24 +214,26 @@ if (D.lengths) slide('length', { scene: 'scene-sky', cls: 'mirror' }, function (
         T.anim(sheet, [{opacity:0,transform:'translateY(12px)'},{opacity:1,transform:'none'}],
           {dur:410,delay:160,fill:'backwards'});
         T.tween(1350, function (k) { ln.style.strokeDashoffset = String(1 - k); }, {delay:400, ease:Ease.inOutSine});
+        T.anim(area, [{opacity:0},{opacity:1}], {dur:700, delay:1500, fill:'backwards'});
       }
-      dots.forEach(function (g, i) { T.at(600 + i * 1550, function () { g.style.opacity = ''; T.anim(g, [{ transform: 'scale(0)' }, { transform: 'scale(1)' }], { feel: 'pop' }); }); });
-      stagger(T, [quip], 2400, 0);
+      dots.forEach(function (g, i) { T.at(380 + i * 1300, function () { g.style.opacity = ''; T.anim(g, [{ opacity: 0, transform: 'scale(.6)' }, { opacity: 1, transform: 'none' }], { feel: 'pop' }); }); });
+      stagger(T, [quip], 1900, 0);
     }
   };
 });
 
 /* A frosted purse and a little flurry that lands on the estimate. */
 if (D.priciest) slide('priciest', { scene: 'scene-spotlight', dur: 8500 }, function (s) {
-  var P = D.priciest, lead = lineNode(copy('priciest', 0), 'hl sm'), quip = lineNode(copy('priciest', 1), 'line quip');
-  var pocket = el('div', 'pocket'), num = bigNum('$' + int(P.usd));
+  var P = D.priciest, lead = lineNode(copy('priciest', 0), 'hl'), quip = lineNode(copy('priciest', 1), 'line quip');
+  var spot = perch(), pocket = el('div', 'pocket'), num = bigNum('$' + int(P.usd));
   var card = P.quote ? noteCard(P.quote, day(P.day) + (P.model ? ' · ' + P.model.toLowerCase() : ''), 'pri') : null;
   pocket.setAttribute('aria-hidden', 'true');
-  add(s, kicker('priciest prompt'), lead, pocket, num, quip, card);
+  spot.appendChild(pocket);
+  add(s, kicker('priciest prompt'), lead, spot, num, quip, card);
   [lead, quip, card, num].forEach(pre);
   return {
     buddy: { pose: { prop: 'monocle', brows: 'raised', mouth: 'worried', fx: ['sweat-drop'] },
-      at: onEl(pocket, .5, .82, function () { return pocket.offsetHeight; }), delay: 260 },
+      at: standOn(spot, .82) },
     enter: function (T) {
       stagger(T, [lead], 60, 0);
       var rand = rng(492);
@@ -253,26 +257,22 @@ if (D.priciest) slide('priciest', { scene: 'scene-spotlight', dur: 8500 }, funct
 });
 
 /* ── 11. projects: a hand of index cards, dealt ───────────────────────── */
-if (D.projects) slide('projects', { scene: null, cls: 'desk' }, function (s) {
+if (D.projects) slide('projects', { scene: null }, function (s) {
   var P = D.projects, head = lineNode(copy('projects', 0), 'hl'), quip = lineNode(copy('projects', 1), 'line quip');
-  var deck = el('div', 'deck'), cards = [], edge = el('div', 'deck-edge'), extra = Math.max(0, P.total - P.top.length);
-  for (var i = 0; i < Math.min(14, Math.ceil(extra / 6)); i++) edge.appendChild(el('i'));
-  if (extra) edge.appendChild(el('span', 'more', '+ ' + int(extra) + ' more'));
-  deck.style.setProperty('--count', P.top.length);
-  deck.appendChild(edge);
+  var spot = perch(), deck = el('div', 'deck panel'), cards = [];
   P.top.forEach(function (p, i) {
-    var c = el('div', 'icard'); c.style.setProperty('--i', String(i));
-    add(c, el('span', 'rank', String(i + 1).padStart(2, '0')), el('span', 'pname', p.name), el('span', 'pc', int(p.prompts) + ' prompts'));
+    var c = el('div', 'icard');
+    add(c, el('span', 'rank', String(i + 1)), el('span', 'pname', p.name), el('span', 'pc', int(p.prompts) + (i ? '' : ' prompts')));
     deck.appendChild(c); cards.push(c);
   });
-  var away = P.gotAway ? el('p', 'minor', 'the one that got away: ' + P.gotAway.name + ', quiet for ' + P.gotAway.idleDays + ' days.') : null;
-  add(s, kicker('projects'), head, deck, quip, away);
-  [head, quip, away, edge].concat(cards).forEach(pre);
+  var away = P.gotAway ? lineNode([['the one that got away: ' + P.gotAway.name + ', quiet for ' + P.gotAway.idleDays + ' days.', '']], 'minor') : null;
+  add(s, kicker('projects'), head, spot, deck, quip, away);
+  [head, quip, away].concat(cards).forEach(pre);
   return {
-    buddy: { pose: { prop: 'hard-hat', mouth: 'grin' }, at: corner('br', sz(.24, 84, 116), -.04, -.02), delay: 900 },
+    buddy: { pose: { prop: 'folders', eyes: 'wide', brows: 'worried', mouth: 'worried', fx: ['sweat-drop'] }, at: standOn(spot) },
     enter: function (T) {
       stagger(T, [head], 80, 0);
-      T.at(300, function () { shown(edge); T.anim(edge, [{ opacity: 0, transform: 'translateY(20px)' }, { opacity: 1, transform: 'none' }], { feel: 'settle' }); });
+      T.anim(deck, [{ opacity: 0, transform: 'translateY(20px)' }, { opacity: 1, transform: 'none' }], { feel: 'settle', delay: 140, fill: 'backwards' });
       cards.forEach(function (c, k) {
         T.at(240 + k * 85, function () {
           shown(c);
@@ -285,7 +285,7 @@ if (D.projects) slide('projects', { scene: null, cls: 'desk' }, function (s) {
 });
 
 /* ── 12. mission control ─────────────────────────────────────────────── */
-if (D.managing) slide('team', { scene: 'scene-snowfield', cls: 'mirror', dur: 9400 }, function (s) {
+if (D.managing) slide('team', { scene: 'scene-snowfield', dur: 9400 }, function (s) {
   var M = D.managing, head = lineNode(copy('team', 0), 'hl', 'h1'), n = head.querySelector('.em');
   n.classList.add('num', 'inline');
   n.style.setProperty('--len', int(M.total).length);
@@ -422,18 +422,16 @@ function galaxy(T, V, M, counter, done) {
 
 /* ── 13. last words ───────────────────────────────────────────────────── */
 if (D.last) slide('last', { scene: 'scene-night-snow', mood: 'night', dur: 8200 }, function (s) {
-  var lead = lineNode(copy('last', 0), 'hl sm'), card = promptCard(D.last, 'last');
-  card.classList.add('paper', 'night');
-  var mail = el('div', 'mail-spot');
-  add(s, kicker('last words'), lead, mail, card);
+  var lead = lineNode(copy('last', 0), 'hl'), card = promptCard(D.last, 'last'), spot = perch();
+  add(s, kicker('last words'), lead, spot, card);
   [lead, card].forEach(pre);
   return {
     // waves goodbye, with a tiny tear
-    buddy: { pose: { eyes: 'crying', mouth: 'smile', fx: ['blush'], wave: true }, at: onEl(mail, .5, .82, function () { return mail.offsetHeight; }), delay: 200 },
+    buddy: { pose: { eyes: 'crying', mouth: 'smile', fx: ['blush'], wave: true }, at: standOn(spot) },
     enter: function (T) {
       Specks.snow(1);
       stagger(T, [lead], 100, 0);
-      T.at(500, function () { shown(card); T.anim(card, [{ opacity: 0, transform: 'translateY(50px)' }, { opacity: 1, transform: 'rotate(.8deg)' }], { feel: 'settle', dur: 900 }); });
+      T.at(500, function () { shown(card); T.anim(card, [{ opacity: 0, transform: 'translateY(50px)' }, { opacity: 1, transform: 'none' }], { feel: 'settle' }); });
       var q = card.querySelector('q');
       if (q && !hideState.last) typewrite(T, q, D.last.text, 18, 950);
     },

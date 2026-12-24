@@ -109,7 +109,7 @@ async function checkRegistry(version: string, channel: Channel): Promise<Cache |
     const response = await fetch(new URL(`/slopie/${channel}`, origin).href, {
       headers: {'User-Agent': `slopie/${version}`},
       redirect: 'error',
-      signal: AbortSignal.timeout(1500),
+      signal: AbortSignal.timeout(900),
     });
     if (response.status !== 200) {
       await response.body?.cancel();

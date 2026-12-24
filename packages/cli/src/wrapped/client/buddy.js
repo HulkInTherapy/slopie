@@ -2,7 +2,8 @@
 // CSS animates the wrapper while the runtime handles blinking, pointer tracking and pokes.
 var PROPS = { 'party-hat': ['prop-party-hat'], crown: ['prop-crown'], nightcap: ['prop-nightcap-cap', 'prop-nightcap-moon'], mug: ['prop-coffee-mug'],
   receipt: ['prop-long-receipt'], quill: ['prop-quill'], headphones: ['prop-headphones'], 'hard-hat': ['prop-hard-hat'], pilot: ['prop-manager-clipboard', 'prop-manager-whistle'],
-  monocle: ['prop-monocle'], trophy: ['prop-trophy'], selfie: ['prop-selfie'], winter: ['prop-winter-hat', 'prop-winter-scarf'], laptop: ['prop-laptop'], balloon: ['prop-heart-balloon'] };
+  monocle: ['prop-monocle'], trophy: ['prop-trophy'], selfie: ['prop-selfie'], winter: ['prop-winter-hat', 'prop-winter-scarf'], laptop: ['prop-laptop'], balloon: ['prop-heart-balloon'],
+  megaphone: [], folders: [], pencil: [] };
 var FXP = ['blush', 'sweat-drop', 'steam-puffs', 'zzz', 'sparkles'];
 var POSE0 = { eyes: 'open', brows: 'neutral', mouth: 'smug', fx: ['blush'], prop: null };
 
@@ -42,11 +43,14 @@ var SUITS = {
   pilot:      { key: 'plush-pilot', x: 145, y: 103, tilt: -.16, gap: 55, joint: true },
   letter:     { key: 'plush-letter', x: 163, y: 109, tilt: -.23, gap: 72 },
   purse:      { key: 'plush-purse', x: 160, y: 123, tilt: -.21, gap: 63 },
+  megaphone:  { key: 'plush-megaphone', x: 134, y: 111 },
+  folders:    { key: 'plush-folders', x: 156, y: 112 },
+  pencil:     { key: 'plush-pencil', x: 148, y: 118 },
   sleep:      { key: 'guide', x: 175, y: 138, tilt: -.33, gap: 81 }
 };
 function plushSuit(id, prop) {
   if (id === 'clock' && prop === 'nightcap') return 'sleep';
-  return ({ hello: 'party', first: 'letter', last: 'letter', priciest: 'purse', team: 'pilot', share: 'party' })[id] ||
+  return ({ hello: 'party', last: 'letter', priciest: 'purse', team: 'pilot', share: 'party' })[id] ||
     (SUITS[prop] ? prop : 'wave');
 }
 
@@ -185,9 +189,9 @@ var Buddy = (function () {
   var btn = el('button', 'buddy'), sh = el('i', 'b-sh'), fig = el('span', 'b-fig'), act = el('span', 'b-act'), F = Figure();
   btn.type = 'button'; btn.setAttribute('aria-label', 'slopie. poke it');
   add(act, F.svg); add(fig, act); add(btn, sh, fig);
-  var base = POSE0, over = null, overT = 0, asleep = false, lastIn = performance.now(), blinkT = 0, last = '', taps = 0, tapT = 0, home = null, hopT = 0, hop = null;
+  var base = POSE0, over = null, overT = 0, asleep = false, lastIn = performance.now(), blinkT = 0, last = '', taps = 0, tapT = 0, home = null;
   var plush = Plush(act, F), ex = 0, ey = 0, tx = 0, ty = 0, follow = null;
-  var lidT, sayT, hideT;
+  var lidT, sayT, hideT, pos = null;
   function paint() { var p = over || base; plush.set(asleep && !over ? { eyes: 'sleepy', mouth: 'none', fx: ['zzz'], prop: p.prop } : p, !asleep && !over); }
   function play(frames, o) { return anim(act, frames, o); }
   function wob(degs, dur, delay) { play(degs.map(function (d) { return { rotate: d + 'deg' }; }), { dur: dur, delay: delay || 0, easing: 'ease-in-out', fill: 'none' }); }
@@ -274,70 +278,47 @@ var Buddy = (function () {
   btn.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
   btn.addEventListener('pointerup', function () { btn.blur(); });
 
-  /* ── per slide: spec {pose, at(hostRect, host) → {x, y, s}, delay, enter}, or null to leave ── */
+  /* ── per slide: spec {pose, at(hostRect, host) → {x, y, s}, enter}, or null to leave ── */
   function show(spec, parent) {
-    [overT, hopT, blinkT, lidT, sayT, hideT].forEach(clearTimeout);
+    [overT, blinkT, lidT, sayT, hideT].forEach(clearTimeout);
     if (follow) { Loop.remove(follow); follow = null; }
-    if (hop) { hop.cancel(); hop = null; }
-    if (act.getAnimations) act.getAnimations().forEach(function (a) { a.cancel(); });
+    var from = btn.isConnected && !btn.hidden && home && parent === btn.parentNode ? pos : null;
+    if (act.getAnimations) act.getAnimations().concat(sh.getAnimations()).forEach(function (a) { a.cancel(); });
     btn.querySelectorAll('.say, .b-pop').forEach(function (b) { b.remove(); });
     over = null; asleep = false; taps = 0; btn.classList.remove('zz');
-    var was = btn.isConnected && !btn.hidden && home;
-    function land() {
-      if (!spec) { btn.hidden = true; home = null; return; }
-      btn.hidden = false;
-      if (parent && btn.parentNode !== parent) parent.appendChild(btn);
-      home = spec; place(); lastIn = performance.now();
-      base = Object.assign({}, POSE0, spec.pose);
-      plush.dress(card.dataset.slide, base);
-      ex = ey = tx = ty = 0; plush.look(0, 0);
-      if (spec.enter) spec.enter();
-      var flight = base.prop === 'pilot';
-      var delay = flight ? 80 : Math.min(95, spec.delay || 0);
-      play([{ opacity: 0, transform: flight ? 'translate(40%,48%) rotate(10deg)' : 'translateY(12px)' },
-        { opacity: 1, transform:'none' }], { dur: flight ? 680 : 390, easing:'cubic-bezier(.2,.68,.28,1)', fill:'backwards', delay:delay });
-      anim(sh, [{ opacity: 0, transform: 'scaleX(.4)' }, { opacity: 1, transform: 'none' }], { dur: 350, delay: delay, fill: 'backwards' });
-      blink();
+    if (!spec) { btn.hidden = true; home = null; return; }
+    btn.hidden = false;
+    if (parent && btn.parentNode !== parent) parent.appendChild(btn);
+    home = spec; place(); lastIn = performance.now();
+    base = Object.assign({}, POSE0, spec.pose);
+    plush.dress(card.dataset.slide, base);
+    ex = ey = tx = ty = 0; plush.look(0, 0);
+    if (spec.enter) spec.enter();
+    if (from) travel(from, pos, base.prop === 'pilot');
+    else {
+      play([{ opacity: 0, transform: 'translateY(14px) scale(.96)' }, { opacity: 1, transform: 'none' }], { feel: 'pop', fill: 'backwards', delay: 60 });
+      anim(sh, [{ opacity: 0 }, { opacity: 1 }], { dur: 350, delay: 60, fill: 'backwards' });
     }
-    if (was && !reduced && spec && parent === btn.parentNode) {
-      hop = play([{ transform: 'none' }, { opacity: 0, transform: 'translateY(16%) rotate(6deg)' }], { dur: 160, easing: 'ease-in', fill: 'forwards' });
-      hopT = setTimeout(function () { if (hop) { hop.cancel(); hop = null; } land(); }, 160);
-    } else land();
+    blink();
+  }
+  /** One continuous slopie: it leaves the last chapter's spot in a hop and lands on this one's (the pilot flies). */
+  function travel(a, b, flies) {
+    var k = a.s / b.s, dx = a.x + a.s * .484 - b.x - b.s * .484, dy = a.y + a.s * .82 - b.y - b.s * .82;
+    var lean = clamp(-dx / 14, -9, 9) || (flies ? -9 : 3), up = Math.max(16, b.s * .11);
+    function at(x, y, s, r, sy) { return 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) rotate(' + r + 'deg) scale(' + s.toFixed(3) + ',' + (s * (sy || 1)).toFixed(3) + ')'; }
+    play([
+      { transform: at(dx, dy, k, 0), easing: 'cubic-bezier(.2,.6,.4,1)' },
+      { transform: at(dx * .46, Math.min(dy, 0) * .5 + Math.max(dy, 0) * .35 - up, (k + 1) / 2, lean), offset: .46, easing: 'cubic-bezier(.5,0,.75,.6)' },
+      { transform: at(0, 0, 1.03, 0, flies ? 1 : .93), offset: .8, easing: 'cubic-bezier(.3,0,.4,1)' },
+      { transform: 'none' }
+    ], { dur: flies ? 760 : 620, fill: 'none', easing: 'linear' });
+    anim(sh, [{ opacity: 0, transform: 'scaleX(.5)' }, { opacity: 0, transform: 'scaleX(.5)', offset: .55 }, { opacity: 1, transform: 'none', offset: .82 }, { opacity: 1, transform: 'none' }], { dur: 620, fill: 'none', easing: 'linear' });
   }
   function place() {
     if (!home || btn.hidden) return;
     var host = btn.parentNode, r = host.getBoundingClientRect(), p = home.at(r, host);
-    var slide = host === card && stage.lastElementChild, id = card.dataset.slide, anchor, z;
-    if (id === 'hello' && p.y < 60) {
-      // Keep the pompom below the wordmark even with the hero scaled down.
-      var delta = Math.min(60 - p.y, p.s * .3);
-      p = { x: p.x + delta / 2, y: p.y + delta, s: p.s - delta };
-    } else if (id === 'days' && (anchor = slide.querySelector('.calendar-panel'))) {
-      z = Math.min(p.s, Math.max(44, anchor.offsetTop - 74));
-      p = { x: r.width * .94 - z, y: anchor.offsetTop - z - 7, s: z };
-    } else if (id === 'tokens' && (anchor = slide.querySelector('.tier'))) {
-      z = Math.min(p.s, Math.max(44, anchor.offsetLeft - 28));
-      p = { x: r.width * .08, y: anchor.offsetTop + anchor.offsetHeight + 5 - z, s: z };
-    } else if (id === 'personality' && (anchor = slide.querySelector('.lead'))) {
-      z = Math.min(p.s, Math.max(44, anchor.offsetLeft - 7));
-      p = { x: 3, y: p.y, s: z };
-    } else if (slide && ['projects', 'models', 'length'].indexOf(id) >= 0) {
-      // Keep the guide underneath the final line on short screens.
-      var last = slide.lastElementChild, bottom = last.offsetTop + last.offsetHeight;
-      var sheet = slide.querySelector('.sheet');
-      if (sheet) bottom += Math.max(0, sheet.scrollHeight - sheet.offsetHeight);
-      z = Math.min(p.s, Math.max(44, r.height - bottom - 22), (r.width - 150) / 2 - 12);
-      p = { x: id === 'length' ? 14 : r.width - z - 14, y: Math.min(r.height - z - 12, Math.max(p.y, bottom + 10)), s: z };
-    }
-    if (slide && (anchor = slide.querySelector('.dial'))) {
-      p = onEl(anchor, .5, .627, function () { return .395 * Math.min(anchor.offsetHeight, anchor.offsetWidth); })(r, host);
-    } else if (slide && (anchor = slide.querySelector('.nametag'))) {
-      p = onEl(anchor, .8, -.145, function () { return Math.min(r.height * .132, r.width * .275); })(r, host);
-    } else if (slide && slide.classList.contains('s-talk')) {
-      z = Math.min(r.width * .28, r.height * .15);
-      p = { x: r.width * .92 - z, y: Math.max(60, r.height * .115), s: z };
-    }
     css(btn, { left: Math.round(p.x) + 'px', top: Math.round(p.y) + 'px', width: Math.round(p.s) + 'px', height: Math.round(p.s) + 'px' });
+    pos = p;
   }
   window.addEventListener('resize', place);
   return {
@@ -353,27 +334,15 @@ var Buddy = (function () {
 })();
 
 /* ── spots, in host pixels ── */
-/** A corner inside the safe area, nudged by (dx, dy) of the host. */
-function corner(where, size, dx, dy) {
-  return function (r) {
-    var s = size(r), x = where[1] === 'l' ? 14 : r.width - s - 14, y = where[0] === 't' ? 64 : r.height - s - 72;
-    return { x: x + (dx || 0) * r.width, y: y + (dy || 0) * r.height, s: s };
-  };
-}
-function sz(f, lo, hi) { return function (r) { return clamp(r.width * f, lo, hi); }; }
 /** On an element: the figure's feet at (fx, fy) of its box. */
 function onEl(e, fx, fy, size) {
   return function (r, host) { var b = layoutBox(e, host), s = size(r); return { x: b.x + b.w * fx - s / 2, y: b.y + b.h * fy - s * .82, s: s }; };
 }
+/** Standing in a slide's perch, feet just over the edge of whatever comes next. `k` shrinks it. */
+function standOn(e, k) { return onEl(e, .5, k ? .87 : .88, function () { return e.offsetHeight * (k ? .5 + k / 2 : 1); }); }
 /** An element's layout box inside `host`, ignoring transforms (entrances are still running when it lands). */
 function layoutBox(e, host) {
   var x = 0, y = 0, n = e;
   while (n && n !== host) { x += n.offsetLeft; y += n.offsetTop; n = n.offsetParent; }
   return { x: x, y: y, w: e.offsetWidth, h: e.offsetHeight };
-}
-/** A tiny static slopie (the muted sound toggle, the personality card's fallback). */
-function miniFigure(pose, cls) {
-  var f = Figure(pose), box = add(el('span', 'fig' + (cls ? ' ' + cls : '')), f.svg);
-  Plush(box, f).dress('', pose);
-  return box;
 }

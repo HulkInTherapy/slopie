@@ -106,3 +106,30 @@ export function auditSplash(argv = process.argv.slice(2)) {
     },
   };
 }
+
+/**
+ * One line at once for a bare `slopie` or `slopie wrapped` on a terminal, while the update check and the bundle
+ * load. The Wrapped trailer takes it away when it opens; so does anything else that writes first.
+ */
+export function wakeLine(argv = process.argv.slice(2)) {
+  const { stdin, stdout, stderr } = process;
+  const first = argv.find(arg => !arg.startsWith('-'));
+  if ((argv.length && argv[0] !== 'wrapped' && first) || argv.some(arg => PLAIN_FLAGS.has(arg.split('=')[0]))) return;
+  if (!stdin.isTTY || !stdout.isTTY || process.env.SLOPIE_NO_SPLASH === '1' || process.env.TERM === 'dumb') return;
+  const plain = 'NO_COLOR' in process.env || argv.includes('--no-color');
+  stdout.write(`${plain ? '' : '\x1b[2m'}  slopie is waking up${argv.includes('--ascii') ? '...' : '…'}${plain ? '' : '\x1b[0m'}`);
+  const originalOut = stdout.write, originalErr = stderr.write;
+  let active = true;
+  const clear = () => {
+    if (!active) return;
+    active = false;
+    stdout.write = originalOut;
+    stderr.write = originalErr;
+    process.off('exit', clear);
+    stdout.write('\r\x1b[2K');
+  };
+  stdout.write = (...args) => { clear(); return stdout.write(...args); };
+  stderr.write = (...args) => { clear(); return stderr.write(...args); };
+  process.once('exit', clear);
+  globalThis.__slopieSplash = { handOff: clear };
+}

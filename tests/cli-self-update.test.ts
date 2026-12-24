@@ -100,13 +100,13 @@ describe('startup updates', () => {
     expect(stderr).toEqual([]);
   });
 
-  it('aborts a stalled fetch after about 1.5 seconds', async () => {
+  it('aborts a stalled fetch after about 0.9 seconds', async () => {
     fetchMock.mockImplementation((_url, {signal}: {signal: AbortSignal}) => new Promise((_, reject) => {
       signal.addEventListener('abort', () => reject(signal.reason), {once: true});
     }));
     const start = Date.now();
     expect(await handOffUpdate(current, entry, [], false)).toBe(false);
-    expect(Date.now() - start).toBeGreaterThanOrEqual(1450);
+    expect(Date.now() - start).toBeGreaterThanOrEqual(850);
     expect(Date.now() - start).toBeLessThan(3000);
     expect(spawn).not.toHaveBeenCalled();
     expect(stderr).toEqual([]);
