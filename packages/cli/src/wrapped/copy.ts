@@ -105,6 +105,7 @@ export const COPY = {
     kicker: 'catchphrase',
     head: "you said *'{phrase}'* {n} times.",
     nudgeHead: "you typed *'{phrase}'* {n} times.",
+    punch: 'i hear it in my sleep.',
     nudge: 'why use many word when few do trick.',
   },
   nickname: {
@@ -157,14 +158,13 @@ export const COPY = {
     drumroll: 'i have a theory about you.',
   },
   share: {
-    kicker: 'that was your year',
-    story: 'save story',
-    wide: 'save wide',
-    post: 'copy post',
+    title: 'that was your year.',
+    sub: 'post it and your card is copied for you. then just paste.',
+    story: 'story',
+    wide: 'wide',
+    post: 'copy text',
     replay: 'replay',
-    x: 'post on x',
-    linkedin: 'post on linkedin',
-    native: 'share…',
+    on: 'post on',
   },
   eggs: {
     dizzy: 'stop it',

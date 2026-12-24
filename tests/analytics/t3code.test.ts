@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import {deserialize} from 'node:v8';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {createAuditSession, publicAuditSnapshot} from '../../packages/core/src/analytics/index.js';
 import {openDatabase, type Db} from '../../packages/core/src/sqlite-driver.js';
@@ -7,6 +8,7 @@ import {Engine} from '../../packages/core/src/records/engine.js';
 import {syncRecords} from '../../packages/core/src/records/sync.js';
 import {sourceId} from '../../packages/core/src/sources/identity.js';
 import {writeForgetList} from '../../packages/core/src/sources/policy.js';
+import {inlineT3Reader, workerT3Reader} from '../../packages/core/src/analytics/t3-reader.js';
 import {readT3Catalog, t3DataDir} from '../../packages/core/src/sources/t3code.js';
 import {publicWrapped} from '../../packages/cli/src/commands/wrapped.js';
 import {wrappedModel} from '../../packages/cli/src/wrapped/model.js';
@@ -75,7 +77,7 @@ function insert(db: Db, id: string, provider: string, nativeId: string | null, u
   db.prepare(`INSERT INTO ${P}provider_threads VALUES (?, ?, ?)`).run(nativeKey, provider, json({
     nativeThreadRef: nativeId ? {driver: provider, nativeId, strength: 'strong'} : null,
   }));
-  db.prepare(`INSERT INTO ${P}runs VALUES (?, ?, 1, ?, ?, ?, ?)`).run(runId, id, provider, nativeKey, at(0),
+  db.prepare(`INSERT INTO ${P}runs (run_id,thread_id,ordinal,provider,provider_thread_id,requested_at,payload_json) VALUES (?, ?, 1, ?, ?, ?, ?)`).run(runId, id, provider, nativeKey, at(0),
     json({modelSelection, userMessageId: 'user-' + id, startedAt: at(0)}));
   db.prepare(`INSERT INTO ${P}messages VALUES (?, ?, ?, ?, ?, ?)`).run('user-' + id, id, runId, 'user', at(0),
     json({text: 'Projected puffin prompt', createdBy: 'user', creationSource: 'web'}));
@@ -296,5 +298,121 @@ describe('T3 Code history', () => {
       expect(result.metrics.humanPrompts.value).toBe(1);
       expect((await syncRecords(f.sync)).errors).toContain('t3code_database_unreadable');
     } finally { if (db) { db.exec('ROLLBACK'); db.close(); } }
+  });
+
+  describe('finished threads', () => {
+    const finish = (db: Db) => {
+      db.exec(`ALTER TABLE ${P}runs ADD COLUMN completed_at TEXT`);
+      return (id: string) => db.prepare(`UPDATE ${P}runs SET completed_at=? WHERE thread_id=?`).run(at(5), id);
+    };
+    const say = (db: Db, thread: string, minute: number, text: string) => {
+      db.prepare(`INSERT INTO ${P}messages VALUES (?, ?, ?, ?, ?, ?)`).run(`user-${minute}`, thread, 'run-' + thread, 'user', at(minute), json({text, createdBy: 'user', creationSource: 'web'}));
+      db.prepare(`UPDATE ${P}threads SET updated_at=? WHERE thread_id=?`).run(at(minute), thread);
+    };
+
+    it('are read once, and again as soon as the thread changes', async () => {
+      const f = fixture(), db = projections(f), end = finish(db);
+      try {
+        insert(db, 'Settled Wren', 'claudeAgent', null, COMPLETE); end('Settled Wren');
+        insert(db, 'Running Swift', 'codex', null, COMPLETE);
+        const first = await run(f.options), second = await run(f.options);
+        expect(first.timings).toMatchObject({t3Read: 2});
+        // The unfinished thread is always read again.
+        expect(second.timings).toMatchObject({t3Read: 1, t3Fallbacks: 2});
+        for (const key of ['usage', 'metrics', 'conversations', 'apps'] as const) expect(second[key]).toEqual(first[key]);
+        say(db, 'Settled Wren', 9, 'One more synthetic question');
+        const third = await run(f.options);
+        expect(third.timings).toMatchObject({t3Read: 2});
+        expect(third.metrics.humanPrompts.value).toBe(first.metrics.humanPrompts.value! + 1);
+        // Like every other source: counters and short excerpts are cached, never whole prompts.
+        const facts = fs.readdirSync(f.dirs.cache, {recursive: true}).map(x => path.join(f.dirs.cache, String(x))).filter(x => /[0-9a-f]{40}\.bin$/.test(x))
+          .map(x => deserialize(fs.readFileSync(x)) as {harness: string; prompts: {text: string}[]});
+        expect(facts.filter(x => x.harness === 't3code')).toHaveLength(1);
+        for (const p of facts.flatMap(x => x.prompts)) expect(p.text).toBe('');
+      } finally { db.close(); }
+    });
+
+    it('does not reuse runs from a different database with the same thread and timestamp', () => {
+      const a = fixture(), b = fixture();
+      for (const [f, provider] of [[a, 'claudeAgent'], [b, 'codex']] as const) {
+        const db = projections(f);
+        try {
+          const end = finish(db);
+          insert(db, 'Finch', provider, null, COMPLETE);
+          end('Finch');
+        } finally { db.close(); }
+      }
+      const known = readT3Catalog([a.file]).threads;
+      expect(readT3Catalog([b.file], undefined, known).sessions).toEqual(readT3Catalog([b.file]).sessions);
+    });
+
+    it('keep a subagent matched to its native transcript, and are read again while a run is in progress', () => {
+      const f = fixture(), db = projections(f), end = finish(db);
+      try {
+        insert(db, 'Parent Heron', 'claudeAgent', 'native-heron', COMPLETE); end('Parent Heron');
+        insert(db, 'Running Swift', 'codex', null, COMPLETE);
+        db.prepare(`INSERT INTO ${P}threads VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run('Child Heron', 'project', 'Child', 'claudeAgent', null, at(1), at(2), '{}');
+        db.prepare(`INSERT INTO ${P}messages VALUES (?, ?, ?, ?, ?, ?)`).run('child', 'Child Heron', null, 'user', at(1), json({text: 'Synthetic task'}));
+        db.prepare(`INSERT INTO ${P}subagents VALUES (?, ?, ?, ?, ?, ?, ?)`).run('Parent Heron', 'run-Parent Heron', 'Child Heron', null, 'provider', 'claudeAgent',
+          json({nativeTaskRef: {strength: 'strong', nativeId: 'task1'}}));
+        const first = readT3Catalog([f.file]);
+        expect(first.sessions.find(s => s.thread === 'Child Heron')?.native).toEqual({harness: 'claude', id: 'native-heron:agent-task1'});
+        expect(first.threads.get('Child Heron')).toMatchObject({updatedAt: at(2), orphans: true, task: {id: 'task1'}});
+        expect(first.threads.get('Running Swift')?.updatedAt).toBe('');
+        expect(readT3Catalog([f.file], undefined, first.threads).sessions).toEqual(first.sessions);
+        end('Running Swift');
+        db.prepare(`UPDATE ${P}threads SET updated_at=? WHERE thread_id=?`).run(at(9), 'Child Heron');
+        const later = readT3Catalog([f.file], undefined, first.threads);
+        expect(later.sessions).toEqual(readT3Catalog([f.file]).sessions);
+        expect(later.threads.get('Running Swift')?.updatedAt).toBe(at(5));
+      } finally { db.close(); }
+    });
+
+    it('stay forgotten after they were cached', async () => {
+      const f = fixture(), db = projections(f), end = finish(db);
+      try {
+        insert(db, 'Settled Wren', 'claudeAgent', null, COMPLETE); end('Settled Wren');
+        expect((await run(f.options)).metrics.humanPrompts.value).toBe(1);
+        const id = readT3Catalog([f.file]).sessions[0]!.id;
+        vi.stubEnv('SLOPIE_DIR', f.dirs.potsherd);
+        writeForgetList([{sourceId: sourceId('t3code', id), harness: 't3code', id}], f.dirs.potsherd);
+        expect((await run(f.options)).metrics.humanPrompts.value).toBe(0);
+      } finally { db.close(); }
+    });
+  });
+
+  it('does not start late T3 reads after cancellation during aggregation', async () => {
+    const f = fixture(), db = projections(f);
+    insert(db, 'Finch', 'claudeAgent', CLAUDE, COMPLETE);
+    db.close();
+    f.fillClaude();
+    const reader = inlineT3Reader();
+    const facts = vi.spyOn(reader, 'facts');
+    const session = createAuditSession({...f.options, wrappedProgress: true, nativeScanExecutor: {
+      t3: () => reader,
+      async scan(jobs, accept) { for (const job of jobs) accept({job, error: 'source_unreadable'}); },
+      async close() {},
+    }});
+    try {
+      const result = await session.run(event => {
+        if (event.type === 'progress' && event.progress.detail?.stage === 'aggregating') session.cancel();
+      });
+      expect(result.status).toBe('cancelled');
+      expect(facts).not.toHaveBeenCalled();
+    } finally { session.dispose(); }
+  });
+
+  it('falls back to reading here when the reader thread cannot start', async () => {
+    const f = fixture(), db = projections(f);
+    insert(db, 'Threaded Finch', 'claudeAgent', null, COMPLETE);
+    db.close();
+    const worker = workerT3Reader(new URL('file:///nonexistent/slopie-worker.js')), inline = inlineT3Reader();
+    try {
+      const [a, b] = await Promise.all([worker.catalog([f.file]), inline.catalog([f.file])]);
+      expect(a).toEqual(b);
+      expect(a.sessions).toHaveLength(1);
+      const [x, y] = await Promise.all([worker.facts(a.sessions, 'UTC'), inline.facts(b.sessions, 'UTC')]);
+      expect(x).toEqual(y);
+    } finally { await worker.close(); await inline.close(); }
   });
 });

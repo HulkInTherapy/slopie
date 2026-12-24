@@ -2,6 +2,7 @@
  * The records verbs: sync, search, mcp, hook, forget (read, threads and grep remain as hidden aliases).
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import process from 'node:process';
 import {spawn, type ChildProcess} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
@@ -139,6 +140,8 @@ export function spawnBackgroundSync(o: GlobalOptions & {recordsDir?: string} = {
   for (const [flag, v] of [['--claude-dir', o.claudeDir], ['--codex-dir', o.codexDir], ['--pi-dir', o.piDir], ['--grok-dir', o.grokDir], ['--grok-cli-dir', o.grokCliDir], ['--t3-dir', o.t3Dir], ['--potsherd-dir', o.potsherdDir], ['--records-dir', o.recordsDir]] as const) if (v) args.push(flag, v);
   try {
     const child = spawn(process.execPath, args, {detached: true, stdio: 'ignore', env: {...process.env, POTSHERD_CLI_PUBLIC_NAME: 'slopie', SLOPIE_NO_UPDATE: '1'}});
+    // It starts just as the browser opens the page: let the page have the machine.
+    try { if (child.pid) os.setPriority(child.pid, os.constants.priority.PRIORITY_LOW); } catch { /* already finished, or not allowed */ }
     child.unref();
     return child;
   } catch { /* the audit never fails because of the records */ }

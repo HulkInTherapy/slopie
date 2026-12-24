@@ -72,13 +72,13 @@ function go(n) {
   if (old) {
     outgoing = old;
     old.setAttribute('inert','');
-    old.style.setProperty('--depart', -direction * 12 + 'px');
+    old.style.setProperty('--depart', -direction * 26 + 'px');
     old.classList.add('out');
     if (reduced) old.remove();
     else setTimeout(function () {
       old.remove();
       if (old === outgoing) outgoing = null;
-    }, 300);
+    }, 250);
   }
   if (S[cur] && S[cur].cfg.share) closeShare();
   if (cur === 0 && n > 0) Music.begin(); // leaving hello is always a gesture (the Start button, a key, a tap)
@@ -90,9 +90,11 @@ function go(n) {
   curRes = s.build(node) || {};
   stage.appendChild(node);
   if (old && !reduced && !s.cfg.share) {
-    scope.anim(node, [{opacity:0, transform:'translateX(' + direction * 15 + 'px)'},
-      {opacity:1,transform:'none'}], {dur:380, easing:'cubic-bezier(.22,.65,.32,1)',fill:'backwards'});
+    // the page slides the way the camera walks; slopie hops across on top
+    scope.anim(node, [{opacity:0, transform:'translateX(' + direction * 34 + 'px)'},
+      {opacity:1,transform:'none'}], {dur:460, delay:50, easing:'cubic-bezier(.22,1,.36,1)',fill:'backwards'});
   }
+  walk(n / Math.max(1, S.length - 1));
   if (!s.cfg.share) Buddy.show(curRes.buddy || null, card);
   curNode = node; cur = n; elapsed = 0; dur = curRes.dur || s.cfg.dur || 7400; hold = !!s.cfg.hold;
   Array.prototype.forEach.call(bars.children, function (b, i) { b.className = i < n ? 'done' : ''; b.firstChild.style.transform = ''; });
@@ -100,9 +102,10 @@ function go(n) {
   // Decode the next illustration while the current chapter is resting.
   var next = S[n + 1];
   if (next && !reduced) T.at(1250, function () {
-    var asset = {first:'plush-letter', last:'plush-letter', team:'plush-pilot', priciest:'plush-purse',
-      personality:emblemKey(isDark()), tokens:'guide-wave', clock:'guide'}[next.id];
-    if (asset) loadImg(asset, function () {});
+    if (next.cfg.share) { shareAssets(function () {}); return; }
+    var asset = {first:'guide-wave', last:'plush-letter', team:'plush-pilot', priciest:'plush-purse',
+      personality:emblemKey(isDark()), tokens:'guide-wave', talk:'plush-megaphone', length:'plush-pencil', projects:'plush-folders', nickname:'guide-wave', manners:'plush-love', clock:isDark() ? 'night-guide' : 'guide'}[next.id] || 'plush-wardrobe';
+    loadImg(asset, function () {});
   });
   T.every(function () {
     node.classList.add('on');
@@ -111,6 +114,7 @@ function go(n) {
   });
   syncProgress();
   document.getElementById('chapter').textContent = n ? String(n + 1).padStart(2, '0') + ' / ' + S.length : 'wrapped';
+  prevBtn.disabled = n === 0; nextBtn.disabled = n === S.length - 1;
   chime();
 }
 /** The lofi bed (music.js): it starts with a 2.5 s fade on the first gesture past hello, never before. */
@@ -143,6 +147,7 @@ function applyTheme(t, replay) {
 /* ── input ────────────────────────────────────────────────────────────── */
 var KONAMI = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowLeft', 'ArrowRight', 'b', 'a'], kIdx = 0;
 document.addEventListener('keydown', function (e) {
+  if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.target && e.target.isContentEditable) return;
   // easter egg: the Konami code rains tiny slopies for four seconds
   kIdx = e.key === KONAMI[kIdx] || e.key.toLowerCase() === KONAMI[kIdx] ? kIdx + 1 : (e.key === KONAMI[0] ? 1 : 0);
@@ -172,13 +177,18 @@ document.getElementById('pause').addEventListener('click', function () { setPaus
 Array.prototype.forEach.call(document.querySelectorAll('.ctl button'), function (b) { b.addEventListener('pointerup', function () { b.blur(); }); });
 Array.prototype.forEach.call(document.querySelectorAll('[data-act="theme"]'), function (b) { b.addEventListener('click', function () { applyTheme(theme === 'dark' ? 'light' : 'dark', true); }); });
 document.getElementById('back').addEventListener('click', function () { go(cur - 1); });
-/** Muted: a tiny slopie in headphones (it keeps the music to itself). */
 function paintSound() {
   var b = document.getElementById('sound'); b.setAttribute('aria-pressed', String(soundOn)); b.setAttribute('aria-label', soundOn ? 'Mute music' : 'Play music');
-  if (soundOn) setIcon(b, 'soundOn'); else { b.textContent = ''; b.appendChild(miniFigure({ prop: 'headphones', eyes: 'happy', mouth: 'smile' })); }
+  setIcon(b, soundOn ? 'soundOn' : 'soundOff');
 }
 document.getElementById('sound').addEventListener('click', function () { soundOn = !soundOn; store('slopie.muted', soundOn ? null : '1'); paintSound(); Music.sync(); });
-setIcon(document.getElementById('back'), 'replay');
+setIcon(document.getElementById('back'), 'prev');
+var prevBtn = document.getElementById('prev'), nextBtn = document.getElementById('next');
+setIcon(prevBtn, 'prev'); setIcon(nextBtn, 'next');
+prevBtn.addEventListener('click', function () { go(cur - 1); });
+nextBtn.addEventListener('click', function () { go(cur + 1); });
+card.classList.toggle('lite', compactMotion || reduced);
+window.addEventListener('resize', function () { walk(Math.max(0, cur) / Math.max(1, S.length - 1)); });
 
 setPause(false); paintSound(); applyTheme(theme);
 fontsReady(function () { Specks.start(); go(0); });

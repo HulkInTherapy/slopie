@@ -10,7 +10,7 @@ import type {AuditHarness, AuditOverviewOptions} from '../analytics/contracts.js
 import {digest} from '../analytics/source.js';
 
 const V2 = 'orchestration_v2_projection_';
-const drivers: Record<string, AuditHarness> = {
+export const T3_DRIVERS: Record<string, AuditHarness> = {
   claudeAgent: 'claude', claudeCode: 'claude', codex: 'codex', pi: 'pi', opencode: 'opencode', cursor: 'cursor',
   gemini: 'gemini', copilot: 'copilot', antigravity: 'antigravity', grok: 'grok',
 };
@@ -48,7 +48,20 @@ export interface T3Session {
 export interface T3Catalog {
   sessions: T3Session[];
   gaps: string[];
+  /** Threads with no run in progress, reusable while `updatedAt` stays the same. */
+  threads: T3ThreadStates;
 }
+/** T3 moves a thread's `updated_at` with every message, item and run, so an unchanged finished thread need not be read again. */
+export interface T3ThreadState {
+  file: string;
+  /** Empty while a run is in progress: the thread is then read again next time. */
+  updatedAt: string;
+  orphans: boolean; runs: V2RunRow[];
+  /** The strong native task id of the subagent row that started this thread. It never changes once recorded. */
+  task?: {subagent: number; id: string};
+}
+export type T3ThreadStates = Map<string, T3ThreadState>;
+export const T3_STATES_VERSION = 1;
 export interface T3Message {
   id: string;
   run: string | null;
@@ -150,6 +163,7 @@ export function t3NativeHomes(dir: string | null): {claude: string[]; codex: str
   return {claude: [...roots.claude], codex: [...roots.codex]};
 }
 
+const CAPTURE_ATTEMPTS = 8;
 /** Keep each private copy through discovery and fallback extraction. SQLite never opens the live files. */
 export class T3Snapshots {
   private readonly databases = new Map<string, Db>();
@@ -159,10 +173,14 @@ export class T3Snapshots {
   read<T>(file: string, fn: (db: Db, tables: Set<string>) => T): T {
     let db = this.databases.get(file);
     if (!db) {
-      try { db = openAuditSqliteSnapshot(file, this.maxBytes, {pointInTime: true}).db; }
-      catch (error) {
-        if (!(error instanceof Error) || error.message !== 'audit_sqlite_snapshot_stale') throw error;
-        db = openAuditSqliteSnapshot(file, this.maxBytes, {pointInTime: true}).db;
+      // T3 writes while agents run. Each capture only fails when a write lands inside its short copy window.
+      for (let attempt = 1; !db; attempt++) {
+        try { db = openAuditSqliteSnapshot(file, this.maxBytes, {pointInTime: true}).db; }
+        catch (error) {
+          const code = error instanceof Error ? error.message : '';
+          if (attempt >= CAPTURE_ATTEMPTS || !['audit_sqlite_snapshot_stale', 'audit_sqlite_wal_index_unavailable', 'audit_sqlite_wal_integrity_unavailable'].includes(code)) throw error;
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25 * attempt);
+        }
       }
       this.databases.set(file, db);
     }
@@ -177,7 +195,7 @@ export class T3Snapshots {
 }
 
 const native = (provider: string, id: unknown): T3Session['native'] => {
-  const harness = Object.hasOwn(drivers, provider) ? drivers[provider] : undefined;
+  const harness = Object.hasOwn(T3_DRIVERS, provider) ? T3_DRIVERS[provider] : undefined;
   const value = str(id);
   return harness && value ? {harness, id: value} : null;
 };
@@ -223,12 +241,12 @@ function legacyThreads(file: string, snapshots: T3Snapshots): LegacyThread[] {
   });
 }
 
-export function readT3Catalog(files: readonly string[], snapshots?: T3Snapshots): T3Catalog {
+export function readT3Catalog(files: readonly string[], snapshots?: T3Snapshots, known?: T3ThreadStates): T3Catalog {
   if (!snapshots) {
     const local = new T3Snapshots();
-    try { return readT3Catalog(files, local); } finally { local.close(); }
+    try { return readT3Catalog(files, local, known); } finally { local.close(); }
   }
-  const result: T3Catalog = {sessions: [], gaps: []};
+  const result: T3Catalog = {sessions: [], gaps: [], threads: new Map()};
   const legacyFile = files.find(f => path.basename(f) === 'state.sqlite');
   const v2 = files.find(f => path.basename(f) === 'statev2.sqlite');
   const imported = new Set<string>();
@@ -239,7 +257,8 @@ export function readT3Catalog(files: readonly string[], snapshots?: T3Snapshots)
   }
   if (v2) {
     try {
-      const info = snapshots.read(v2, (db, tables) => v2Sessions(db, tables, v2, legacy));
+      const info = snapshots.read(v2, (db, tables) => v2Sessions(db, tables, v2, legacy, known));
+      result.threads = info.states;
       result.sessions.push(...info.sessions);
       for (const id of info.imported) imported.add(id);
     } catch {
@@ -271,6 +290,8 @@ interface V2RunRow {
   started_at: string | null;
   model: string | null;
   options: string | null;
+  /** The run ended (false when this T3 version does not record it). */
+  done: number;
 }
 interface V2ThreadRow {
   thread_id: string;
@@ -287,10 +308,10 @@ interface V2ThreadRow {
   delegated_from: string | null;
   provider_created: number;
   imported: number;
-  has_messages: number;
+  has_messages: boolean;
 }
 
-function v2Sessions(db: Db, tables: Set<string>, file: string, legacy: Map<string, LegacyThread>) {
+function v2Sessions(db: Db, tables: Set<string>, file: string, legacy: Map<string, LegacyThread>, known?: T3ThreadStates) {
   const threads = db.prepare(`
     SELECT t.thread_id,t.title,t.default_provider,t.active_provider_thread_id,t.created_at,t.updated_at,
       json_extract(t.payload_json,'$.worktreePath') AS worktree,
@@ -300,13 +321,54 @@ function v2Sessions(db: Db, tables: Set<string>, file: string, legacy: Map<strin
       json_extract(t.payload_json,'$.lineage.relationshipToParent') AS parent_kind,
       json_extract(t.payload_json,'$.delegatedFrom.threadId') AS delegated_from,
       json_extract(t.payload_json,'$.creationSource')='provider' AS provider_created,
-      ${tables.has('orchestration_v2_legacy_imports') ? 'i.transcript_imported_at IS NOT NULL' : '0'} AS imported,
-      EXISTS (SELECT 1 FROM ${V2}messages m WHERE m.thread_id=t.thread_id AND m.run_id IS NULL LIMIT 1) AS has_messages
+      ${tables.has('orchestration_v2_legacy_imports') ? 'i.transcript_imported_at IS NOT NULL' : '0'} AS imported
     FROM ${V2}threads t
     ${tables.has('projection_projects') ? 'LEFT JOIN projection_projects p ON p.project_id=t.project_id' : ''}
     ${tables.has('orchestration_v2_legacy_imports') ? 'LEFT JOIN orchestration_v2_legacy_imports i ON i.thread_id=t.thread_id' : ''}
     WHERE json_valid(t.payload_json)
   `).all() as V2ThreadRow[];
+  // A state saved from another database says nothing about this one, even for the same thread id.
+  const savedState = (id: string) => { const saved = known?.get(id); return saved?.file === file ? saved : undefined; };
+  const changed = threads.filter(t => savedState(t.thread_id)?.updatedAt !== t.updated_at);
+  // With few changes, look threads up one by one; otherwise one pass over each table is cheaper.
+  const few = changed.length * 4 < threads.length;
+  const orphans = new Set<string>();
+  if (few) {
+    const one = db.prepare(`SELECT 1 FROM ${V2}messages WHERE thread_id=? AND run_id IS NULL LIMIT 1`);
+    for (const t of changed) {
+      // A long thread keeps the messages it had, and finding the first one again means walking its whole history.
+      if (savedState(t.thread_id)?.orphans || one.get(t.thread_id)) orphans.add(t.thread_id);
+    }
+  } else for (const r of db.prepare(`SELECT DISTINCT thread_id FROM ${V2}messages WHERE run_id IS NULL`).all() as {thread_id: string}[]) orphans.add(r.thread_id);
+  const completes = (db.prepare(`PRAGMA table_info(${V2}runs)`).all() as {name: string}[]).some(c => c.name === 'completed_at');
+  const runQuery = (where: string) => db.prepare(`
+    SELECT run_id,thread_id,provider,provider_thread_id,requested_at,
+      json_extract(payload_json,'$.startedAt') AS started_at,
+      json_extract(payload_json,'$.modelSelection.model') AS model,
+      json_extract(payload_json,'$.modelSelection.options') AS options,
+      ${completes ? 'completed_at IS NOT NULL' : '0'} AS done
+    FROM ${V2}runs WHERE ${where} json_valid(payload_json) ORDER BY thread_id,ordinal
+  `);
+  const freshRuns = new Map<string, V2RunRow[]>();
+  const oneThread = runQuery('thread_id=? AND');
+  for (const r of (few ? changed.flatMap(t => oneThread.all(t.thread_id)) : runQuery('').all()) as V2RunRow[]) {
+    const list = freshRuns.get(r.thread_id) ?? [];
+    list.push(r);
+    freshRuns.set(r.thread_id, list);
+  }
+  const isChanged = new Set(changed.map(t => t.thread_id));
+  const states: T3ThreadStates = new Map();
+  const runRows: V2RunRow[] = [];
+  for (const t of threads) {
+    const state = isChanged.has(t.thread_id)
+      ? {file, updatedAt: t.updated_at, orphans: orphans.has(t.thread_id), runs: freshRuns.get(t.thread_id) ?? [], task: savedState(t.thread_id)?.task}
+      : savedState(t.thread_id)!;
+    t.has_messages = state.orphans;
+    runRows.push(...state.runs);
+    // A run in progress can add items before T3 writes the thread again, so such a thread is always read again.
+    if (!completes || !state.runs.every(r => r.done)) state.updatedAt = '';
+    states.set(t.thread_id, state);
+  }
   const refs = new Map<string, {harness: AuditHarness; id: string}>();
   for (const r of db.prepare(`
     SELECT provider_thread_id,provider,
@@ -318,23 +380,17 @@ function v2Sessions(db: Db, tables: Set<string>, file: string, legacy: Map<strin
     const ref = native(r.driver ?? r.provider, r.id);
     if (ref) refs.set(r.provider_thread_id, ref);
   }
-  const runRows = db.prepare(`
-    SELECT run_id,thread_id,provider,provider_thread_id,requested_at,
-      json_extract(payload_json,'$.startedAt') AS started_at,
-      json_extract(payload_json,'$.modelSelection.model') AS model,
-      json_extract(payload_json,'$.modelSelection.options') AS options
-    FROM ${V2}runs WHERE json_valid(payload_json) ORDER BY thread_id,ordinal
-  `);
   const byThread = new Map(threads.map(t => [t.thread_id, t]));
-  const links = new Map<string, {parent: string; run: string | null; kind: T3Session['parentKind']; native: T3Session['native']; taskId: string | null}>();
+  const links = new Map<string, {parent: string; run: string | null; kind: T3Session['parentKind']; native: T3Session['native']; subagent: number}>();
   const byRun = new Map<string, T3Session>();
-  if (tables.has(V2 + 'subagents')) for (const r of db.prepare(`
-    SELECT thread_id,run_id,child_thread_id,provider_thread_id,origin,
-      CASE WHEN json_extract(payload_json,'$.nativeTaskRef.strength')='strong'
-        AND provider='claudeAgent' THEN json_extract(payload_json,'$.nativeTaskRef.nativeId') END AS task_id
-    FROM ${V2}subagents WHERE json_valid(payload_json) AND (child_thread_id IS NOT NULL OR provider_thread_id IS NOT NULL)
-  `).iterate() as Iterable<{thread_id: string; run_id: string | null; child_thread_id: string | null; provider_thread_id: string | null; origin: string; task_id: string | null}>) {
-    const edge = {parent: r.thread_id, run: r.run_id, native: r.provider_thread_id ? refs.get(r.provider_thread_id) ?? null : null, taskId: r.task_id, kind: r.origin === 'app_owned' ? 'delegated' as const : 'subagent' as const};
+  // The payload holds the subagent's whole prompt and result, on pages of its own: only the few links that need
+  // a task id open it (below).
+  const hasSubagents = tables.has(V2 + 'subagents');
+  if (hasSubagents) for (const r of db.prepare(`
+    SELECT rowid AS subagent,thread_id,run_id,child_thread_id,provider_thread_id,origin
+    FROM ${V2}subagents WHERE child_thread_id IS NOT NULL OR provider_thread_id IS NOT NULL ORDER BY rowid
+  `).iterate() as Iterable<{subagent: number; thread_id: string; run_id: string | null; child_thread_id: string | null; provider_thread_id: string | null; origin: string}>) {
+    const edge = {parent: r.thread_id, run: r.run_id, native: r.provider_thread_id ? refs.get(r.provider_thread_id) ?? null : null, subagent: r.subagent, kind: r.origin === 'app_owned' ? 'delegated' as const : 'subagent' as const};
     if (r.child_thread_id && r.child_thread_id !== r.thread_id) links.set(r.child_thread_id, edge);
     if (r.provider_thread_id) links.set(r.provider_thread_id, edge);
   }
@@ -361,7 +417,7 @@ function v2Sessions(db: Db, tables: Set<string>, file: string, legacy: Map<strin
       id: digest(`v2:${key}`).slice(0, 32), thread: t.thread_id, provider, providerThread, title: t.title,
       project: localProject(t.worktree, t.cwd, old?.project), file, version: 2, first: t.created_at, last: t.updated_at,
       native: (providerThread ? refs.get(providerThread) : null)
-        ?? ((!providerThread || providerThread === t.active_provider_thread_id) && cursor?.harness === drivers[provider] ? cursor : null)
+        ?? ((!providerThread || providerThread === t.active_provider_thread_id) && cursor?.harness === T3_DRIVERS[provider] ? cursor : null)
         ?? (!providerThread && old ? native(old.provider ?? provider, old.native_id) : null)
         ?? (!providerThread ? edge?.native ?? null : null),
       runs: [], defaultModel: t3Model(t.model),
@@ -375,7 +431,7 @@ function v2Sessions(db: Db, tables: Set<string>, file: string, legacy: Map<strin
     groupsByThread.set(t.thread_id, threadGroups);
     return s;
   };
-  for (const r of runRows.iterate() as Iterable<V2RunRow>) {
+  for (const r of runRows) {
     const t = byThread.get(r.thread_id);
     if (!t) continue;
     const provider = t3Model(r.provider) ?? 'unknown';
@@ -384,6 +440,11 @@ function v2Sessions(db: Db, tables: Set<string>, file: string, legacy: Map<strin
     s.runs.push({id: r.run_id, at: r.started_at ?? r.requested_at, started: !!r.started_at, model: t3Model(r.model), ...t3Options(options)});
     byRun.set(r.run_id, s);
   }
+  const taskOf = hasSubagents ? db.prepare(`
+    SELECT CASE WHEN json_valid(payload_json) THEN CASE WHEN json_extract(payload_json,'$.nativeTaskRef.strength')='strong'
+      THEN json_extract(payload_json,'$.nativeTaskRef.nativeId') END END AS id
+    FROM ${V2}subagents WHERE rowid=? AND provider='claudeAgent'
+  `) : null;
   for (const t of threads) {
     if (t.imported || (!legacy.has(t.thread_id) && t.has_messages)) imported.add(t.thread_id);
     const pendingLegacy = legacy.has(t.thread_id) && !t.imported;
@@ -401,15 +462,19 @@ function v2Sessions(db: Db, tables: Set<string>, file: string, legacy: Map<strin
     if (old && t.imported) s.id = digest(`legacy:${t.thread_id}`).slice(0, 32);
     s.orphanMessages = true;
     const edge = links.get(t.thread_id);
-    if (!s.native && edge?.taskId && /^[a-z0-9_-]+$/i.test(edge.taskId)) {
+    const state = states.get(t.thread_id);
+    const task = s.native || !edge ? undefined : state?.task?.subagent === edge.subagent ? state.task.id
+      : (taskOf?.get(edge.subagent) as {id: unknown} | undefined)?.id;
+    if (!s.native && edge && typeof task === 'string' && /^[a-z0-9_-]+$/i.test(task)) {
+      if (state) state.task = {subagent: edge.subagent, id: task};
       const parent = (edge.run ? byRun.get(edge.run)?.native : null)
         ?? refs.get(byThread.get(edge.parent)?.active_provider_thread_id ?? '');
-      if (parent?.harness === 'claude') s.native = native('claudeAgent', `${parent.id}:agent-${edge.taskId}`);
+      if (parent?.harness === 'claude') s.native = native('claudeAgent', `${parent.id}:agent-${task}`);
     }
     // Provider-created messages without a run are native subagent snapshots.
     if (t.provider_created && t.parent && !s.native) s.parentThread = t.parent;
   }
-  return {sessions: [...groups.values()], imported};
+  return {sessions: [...groups.values()], imported, states};
 }
 
 interface MessageRow {
@@ -467,16 +532,17 @@ export function readT3Transcripts(sessions: readonly T3Session[], accept: (s: T3
       const where = "role IN ('user','assistant') AND json_valid(payload_json)";
       const byRun = db.prepare(`SELECT ${fields} FROM ${V2}messages WHERE run_id=? AND ${where}`);
       const byThread = db.prepare(`SELECT ${fields} FROM ${V2}messages WHERE thread_id=? AND run_id IS NULL AND ${where}`);
+      // `type` is tested before the payload: json_valid would load every tool output of the run just to drop the row.
       const items = tables.has(V2 + 'turn_items') ? db.prepare(`
         SELECT turn_item_id, type, updated_at, json_extract(payload_json,'$.messageId') AS message_id,
           json_extract(payload_json,'$.text') AS text, json_extract(payload_json,'$.startedAt') AS at,
           json_extract(payload_json,'$.createdBy') AS created_by, json_extract(payload_json,'$.creationSource') AS creation_source
-        FROM ${V2}turn_items WHERE run_id=? AND json_valid(payload_json) AND type IN ('user_message','assistant_message')
+        FROM ${V2}turn_items WHERE run_id=? AND type IN ('user_message','assistant_message') AND json_valid(payload_json)
       `) : null;
       const tools = includeTools && tables.has(V2 + 'turn_items') ? db.prepare(`
         SELECT turn_item_id,type,updated_at,${includeTools === true ? "json_extract(payload_json,'$.input') AS input, json_extract(payload_json,'$.output') AS output" : 'NULL AS input, NULL AS output'},json_extract(payload_json,'$.toolName') AS tool,
           json_extract(payload_json,'$.startedAt') AS at
-        FROM ${V2}turn_items WHERE run_id=? AND json_valid(payload_json) AND type IN ('command_execution','dynamic_tool')
+        FROM ${V2}turn_items WHERE run_id=? AND type IN ('command_execution','dynamic_tool') AND json_valid(payload_json)
       `) : null;
       const turns = tables.has(V2 + 'provider_turns') && tables.has(V2 + 'run_attempts') ? db.prepare(`
         SELECT t.provider_turn_id,a.run_id,t.started_at,t.completed_at,json_extract(t.payload_json,'$.model') AS model,

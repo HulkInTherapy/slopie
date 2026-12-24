@@ -32,7 +32,7 @@ const KINDS = [
   ['emblem', /^(?:night-)?emblem-[a-z0-9-]+\.(webp|png)$/, 440, 88, 48_000],
   ['snow', /^snow-(light|night)\.webp$/, 1440, 87, 92_000],
   ['wardrobe', /^plush-wardrobe\.png$/, 640, 87, 100_000],
-  ['pose', /^(guide-wave|plush-(purse|letter|party|storm|love|pilot))\.(webp|png)$/, 320, 84, 35_000],
+  ['pose', /^(guide-wave|plush-(purse|letter|party|storm|love|pilot|folders|megaphone|pencil))\.(webp|png)$/, 320, 84, 35_000],
   ['guide', /^(?:night-)?guide\.webp$/, 340, 85, 40_000],
   ['scene', /^scene-[a-z0-9-]+\.(webp|png|jpe?g)$/, 720, 80, 60_000],
   ['hero', /^hero-2026-(light|dark)\.(webp|png)$/, 880, 88, 90_000],

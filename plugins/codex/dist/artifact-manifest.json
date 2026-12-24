@@ -1,19 +1,19 @@
 {
   "contractVersion": 2,
-  "version": "1.9.14",
-  "sourceRevision": "2b92967032acd32715f0e985185673ced7935793",
+  "version": "1.9.15",
+  "sourceRevision": "f30e6a06b01e56f797fc1c1e753cc52c527f20ca",
   "files": {
     "dist/potsherd.js": {
-      "bytes": 4325193,
-      "sha256": "fe7cc90d7c0a1db10b915f4b02e4ee9af8514f6488a805a75d382efae38a8df9"
+      "bytes": 4449597,
+      "sha256": "fdb4be6f1290024aaf96248f9759d6e0c635135910e6b3039c99f641e8852419"
     },
     "dist/audit-native-worker.js": {
-      "bytes": 115061,
-      "sha256": "88134390b84716226977c5978c1d1f921fa0135865046033d40b2616fe301c51"
+      "bytes": 164068,
+      "sha256": "d9b69fd24580595cf6db1c0dfc9978683550f61d0bee70441135c907429ede30"
     },
     "dist/records-worker.js": {
-      "bytes": 93843,
-      "sha256": "a49789232c22fa0cafa6bb6b3ea9b3ca44c2a37b825a9387c0a62772c6501604"
+      "bytes": 95218,
+      "sha256": "50aba10c3b6f30ba95d3fbd69e54dfcef2fd7745c6ab737b8db2ecf81609864a"
     }
   },
   "memory": "plain-text records + SQLite FTS5; no models"

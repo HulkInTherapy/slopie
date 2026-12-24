@@ -34,7 +34,8 @@ export function assetKeysFor(data: WrappedData): string[] {
   const id = data.personality.id.replace(/_/g, '-');
   return ['grain-tile', 'hero-2026-light', 'hero-2026-dark', 'guide', 'night-guide',
     'guide-wave', 'plush-wardrobe', 'plush-party', ...(data.managing ? ['plush-pilot'] : []),
-    ...(data.first || data.last ? ['plush-letter'] : []),
+    ...(data.last ? ['plush-letter'] : []),
+    ...(data.talk?.phrase || data.talk?.nudge ? ['plush-megaphone'] : []), ...(data.lengths ? ['plush-pencil'] : []), ...(data.projects ? ['plush-folders'] : []),
     ...(data.priciest ? ['plush-purse'] : []), ...(data.manners ? ['plush-storm','plush-love'] : []),
     'snow-light', 'snow-night', `emblem-${id}`, `night-emblem-${id}`].filter(k => ASSETS[k]);
 }
@@ -47,7 +48,7 @@ export function renderWrappedPage(data: WrappedData): string {
     post: {plain: postText(data, null), withMultiple: postText(data, 999).replace('999×', '{x}×')},
     // the few lines the page itself decides (it knows the local time; the model does not)
     eggs: {lateNight: COPY.hello.lateNight, go: COPY.hello.go, dizzy: COPY.eggs.dizzy, singularity: COPY.tokens.unlocked, bossLine: COPY.tokens.tier['boss'],
-      share: {story: COPY.share.story, wide: COPY.share.wide, post: COPY.share.post, replay: COPY.share.replay, x: COPY.share.x, linkedin: COPY.share.linkedin, native: COPY.share.native}}};
+      share: {title: COPY.share.title, sub: COPY.share.sub, story: COPY.share.story, wide: COPY.share.wide, post: COPY.share.post, replay: COPY.share.replay, on: COPY.share.on}}};
   const title = `${data.label === 'all time' ? 'your agents' : `your ${data.label}`}, wrapped · slopie`;
   return `<!doctype html>
 <html lang="en">
@@ -65,6 +66,7 @@ ${CSS}\n${COMPANION}</style>
 <svg id="rig-defs" width="0" height="0" aria-hidden="true" focusable="false"><defs>${RIG_DEFS}</defs></svg>
 <template id="rig"><svg viewBox="0 0 256 256" class="rig">${RIG_PARTS}</svg></template>
 <div id="backdrop" aria-hidden="true"></div>
+<button id="prev" class="nav" aria-label="Previous"></button>
 <div id="card">
 <div id="scene" aria-hidden="true"></div>
 <canvas id="specks" aria-hidden="true"></canvas>
@@ -74,6 +76,7 @@ ${CSS}\n${COMPANION}</style>
 <main id="stage"></main>
 <canvas id="fx" aria-hidden="true"></canvas>
 </div>
+<button id="next" class="nav" aria-label="Next"></button>
 <section id="share-view" aria-label="share your year"></section>
 <header id="share-top"><button id="back" class="ico" aria-label="Back to the story"></button><span class="brand">slopie</span><div class="ctl"><button id="theme2" class="ico" data-act="theme" aria-label="Light or dark"></button></div></header>
 <div id="grain" aria-hidden="true"></div>

@@ -572,7 +572,7 @@ export function copyOf(d: WrappedData): Record<string, Line[]> {
   if (d.talk && (d.talk.phrase || d.talk.nudge)) {
     const T = d.talk;
     out['talk'] = T.phrase
-      ? [line(C.talk.head, {phrase: T.phrase, n: int(T.phraseCount)}), line('{p}.', {p: T.phrase.replace(/[.!?…]+$/, '')})]
+      ? [line(C.talk.head, {phrase: T.phrase, n: int(T.phraseCount)}), line(C.talk.punch)]
       : [line(C.talk.nudgeHead, {phrase: T.nudge!, n: int(T.nudgeCount)}), line(C.talk.nudge)];
   }
 

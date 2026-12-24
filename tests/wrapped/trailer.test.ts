@@ -20,9 +20,9 @@ describe('terminal trailer frames', () => {
   const at = (state: TrailerState, t: number, w = 100, h = 30) => trailerFrame(state, t, w, h, 2000).toText();
   it('scan → tokens → bill → verdict → done, at 100×30', () => {
     expect(at({progress, facts: null, unicode: true, label: '2026'}, 0)).toMatchSnapshot('scan');
-    expect(at({facts, unicode: true}, BEATS.tokens + 2000)).toMatchSnapshot('tokens');
-    expect(at({facts, unicode: true}, BEATS.bill + 2000)).toMatchSnapshot('bill');
-    expect(at({facts, unicode: true}, BEATS.verdict + 2500)).toMatchSnapshot('verdict');
+    expect(at({facts, unicode: true}, BEATS.tokens + 1300)).toMatchSnapshot('tokens');
+    expect(at({facts, unicode: true}, BEATS.bill + 1300)).toMatchSnapshot('bill');
+    expect(at({facts, unicode: true}, BEATS.verdict + 2000)).toMatchSnapshot('verdict');
     expect(at({facts, unicode: true}, BEATS.done + 1000)).toMatchSnapshot('done');
   });
 
@@ -45,11 +45,11 @@ describe('terminal trailer frames', () => {
     for (const [w, h] of [[80, 24], [120, 40]] as const) {
       const state = {progress: {...progress, harnesses: sources}, facts: null, unicode: false};
       const scan = trailerFrame(state, 0, w, h).toText();
-      expect(scan).toContain('antigravity');
+      expect(scan).toContain('Antigravity');
       expect(scan).toContain('1,234 prompts +');
       expect(scan).toContain('~123,456 tokens');
       expect(scan).toContain('~$45.67');
-      expect(scan).toContain('Mar');
+      expect(scan).toMatch(/={25,}-+/); // most of the bytes are read
       expect(trailerFrame(state, 0, w, h, 150).toText()).not.toBe(scan);
     }
   });
@@ -63,9 +63,31 @@ describe('terminal trailer frames', () => {
     expect(trailerFrame(scan, 0, 100, 30, 2000, final).toText()).toContain(exact);
     expect(trailerFrame(scan, 0, 100, 30, 2000, final).toText()).not.toContain('~');
     expect(trailerFrame(scan, 0, 100, 30, 2000, {...final, usd: null}).toText()).toContain('500,000 tokens   ·   $ —');
-    for (const t of [200, 950, 2000, BEATS.bill + 200, BEATS.bill + 950, BEATS.bill + 2000]) {
+    for (const t of [200, 950, 1300, BEATS.bill + 200, BEATS.bill + 950, BEATS.bill + 1300]) {
       expect(at({...scan, facts: final}, t)).toBe(at({facts: final, unicode: true}, t));
     }
+  });
+
+  it('shows no empty totals: no zero tokens at the start, no missing price mid-scan', () => {
+    const early: TrailerState = {progress: {...progress, wrapped: {...progress.wrapped!, tokens: 0, usd: 0}}, facts: null, unicode: true};
+    expect(at(early, 0)).not.toMatch(/tokens|\$/);
+    const unpriced: TrailerState = {...early, shown: {tokens: 900, usd: null, done: .5}};
+    expect(at(unpriced, 0)).toContain('~900 tokens');
+    expect(at(unpriced, 0)).not.toContain('$');
+  });
+
+  it('says a source is being read instead of showing zero prompts', () => {
+    const t3 = {...progress.harnesses[1]!, harness: 't3code' as const, files: 1, filesDone: 0, prompts: 0};
+    const text = at({progress: {...progress, harnesses: [...progress.harnesses, t3]}, facts: null, unicode: true}, 0);
+    expect(text).toMatch(/T3 Code +reading/);
+    expect(text).not.toMatch(/ 0 prompts/);
+  });
+
+  it('draws the mascot only where there is room and colour for it', () => {
+    const count = (state: TrailerState, h: number) => (at(state, 0, 100, h).match(/[▀▄█]/g) ?? []).length;
+    const state: TrailerState = {progress, facts: null, unicode: true};
+    expect(count({...state, mascot: true}, 30)).toBeGreaterThan(count(state, 30) + 100);
+    expect(at({...state, mascot: true}, 0, 80, 20)).toBe(at(state, 0, 80, 20));
   });
 
   it('says "is ready" when no browser was opened', () => {

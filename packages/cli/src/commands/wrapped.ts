@@ -93,6 +93,14 @@ export function intersectWindow(win: {year: number | null; since?: string; until
   return {...(s ? {since: s} : {}), ...(u ? {until: u} : {})};
 }
 
+const SOURCES: Record<string, string> = {t3code: 'T3 Code', opencode: 'OpenCode', grok: 'Grok', cursor: 'Cursor', gemini: 'Gemini', copilot: 'Copilot', antigravity: 'Antigravity'};
+/** One line when a source could not be read, so a smaller total is never a mystery. */
+export function gapNotice(s: AuditSnapshot): string | null {
+  const codes = s.coverage?.gapCodes ?? [];
+  const names = [...new Set(Object.entries(SOURCES).filter(([id]) => codes.some(c => c.startsWith(`${id}_`) && c.endsWith('_unreadable'))).map(([, name]) => name))];
+  return names.length ? `couldn't read ${names.join(' or ')} this time, so these totals run low. run slopie again to pick it up.` : null;
+}
+
 const home = (file: string) => { const h = process.env['HOME']; return h && file.startsWith(h + path.sep) ? '~' + file.slice(h.length) : file; };
 
 /**
@@ -150,6 +158,8 @@ export async function runWrapped(o: WrappedCommandOptions): Promise<number> {
       const data = toData(snapshot);
       if (o.json) { printJson(publicWrapped(data)); return 0; }
       const file = writeWrappedPage(data);
+      const gap = gapNotice(snapshot);
+      if (gap) process.stderr.write(gap + '\n');
       print(`your ${data.label} Wrapped: ${file}`);
       if (o.open === true && !(await openFile(file))) tellOpen(file);
       return 0;
@@ -163,7 +173,7 @@ export async function runWrapped(o: WrappedCommandOptions): Promise<number> {
   const {startTrailer} = await import('../wrapped/trailer.js');
   const session: AuditSession = await sessionFor({...options, wrappedProgress: true});
   const trailer = startTrailer({color: o.color, ascii: o.ascii, motion: o.motion, label: win.year === null ? 'all time' : String(win.year), onCancel: () => session.cancel()});
-  let file: string | null = null, opened = false, data: WrappedData | null = null;
+  let file: string | null = null, opened = false, data: WrappedData | null = null, gap: string | null = null;
   try {
     const snapshot = await session.run((event: AuditEvent) => {
       if (event.type === 'progress' && event.progress.detail) trailer.setProgress(event.progress.detail);
@@ -175,6 +185,7 @@ export async function runWrapped(o: WrappedCommandOptions): Promise<number> {
       return 1;
     }
     data = toData(snapshot);
+    gap = gapNotice(snapshot);
     file = writeWrappedPage(data);
     spawnBackgroundSync(o);
     if (o.open !== false) opened = await openFile(file);
@@ -189,6 +200,7 @@ export async function runWrapped(o: WrappedCommandOptions): Promise<number> {
     print(`  your ${data.label} Wrapped ${opened ? 'is open in your browser' : 'is ready'}`);
     print(`  → ${home(file)}`);
     if (!opened && o.open !== false) tellOpen(file);
+    if (gap) print(`  ${gap}`);
     print('');
   }
   return 0;

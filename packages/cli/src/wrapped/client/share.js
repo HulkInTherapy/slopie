@@ -127,15 +127,24 @@ function renderShare(wide, scaleTo, keys, options) {
     var dx = (right - left) / cols, dy = (h * .39) / 7, peak = Math.max.apply(null, counts.concat([1]));
     var sorted = counts.filter(Boolean).sort(function (a,b) { return a-b; });
     var levels = [.25, .5, .75, .92].map(function (p) { return sorted[Math.floor(sorted.length * p)]; });
+    // Non-overlapping cells of one shade can share a path and a single fill.
+    var shades = [[], [], [], [], [], [], []];
     counts.forEach(function (n, i) {
-      var col = Math.floor((i + offset) / 7), row = (i + offset) % 7;
-      var px = left + col * dx, py = top + row * dy;
-      g.fillStyle = n ? accent : t.cellOff;
-      g.globalAlpha = n && n !== peak ? .42 + .13 * levels.filter(function (v) { return n > v; }).length : 1;
-      g.beginPath();
-      if (g.roundRect) g.roundRect(px, py, dx - 3, dy - 3, 2.5); else g.rect(px, py, dx - 3, dy - 3);
-      g.fill(); g.globalAlpha = 1;
+      var shade = !n ? 0 : n === peak ? 6 : 1 + levels.filter(function (v) { return n > v; }).length;
+      shades[shade].push(i + offset);
     });
+    shades.forEach(function (cells, shade) {
+      if (!cells.length) return;
+      g.fillStyle = shade ? accent : t.cellOff;
+      g.globalAlpha = shade && shade !== 6 ? .42 + .13 * (shade - 1) : 1;
+      g.beginPath();
+      cells.forEach(function (i) {
+        var px = left + Math.floor(i / 7) * dx, py = top + (i % 7) * dy;
+        if (g.roundRect) g.roundRect(px, py, dx - 3, dy - 3, 2.5); else g.rect(px, py, dx - 3, dy - 3);
+      });
+      g.fill();
+    });
+    g.globalAlpha = 1;
     mono(wide ? 17 : 20, label);
     var caption = grid.span === 'year' ? 'DAILY PROMPTS' : 'PROMPTS · LAST 53 WEEKS';
     g.fillText(caption, left, y + h - 24);
@@ -192,7 +201,12 @@ function drawPreview() {
   shareAssets(function (keys) {
     if (previewCv !== target || request !== previewRequest) return;
     if (document.hidden) { previewPending = true; return; }
-    renderShare(false, 720, keys, {canvas:target, dark:isDark(), name:shareName});
+    // Cached assets resolve synchronously. Paint only the latest edit or theme in this frame.
+    requestAnimationFrame(function () {
+      if (previewCv !== target || request !== previewRequest) return;
+      if (document.hidden) { previewPending = true; return; }
+      renderShare(false, 720, keys, {canvas:target, dark:isDark(), name:shareName});
+    });
   });
 }
 function saveShare(wide) { fontsReady(function () { shareAssets(function (keys) { download(renderShare(wide, null, keys), wide ? 'wide' : 'story'); }); }); }
@@ -319,16 +333,22 @@ function openShare(T) {
   frame.appendChild(previewCv);
   var B = D.eggs && D.eggs.share || {};
   function button(parent, label, ic, fn, cls) {
-    var x = el('button', 'pill' + (cls ? ' ' + cls : '')); x.appendChild(icon(ic)); x.appendChild(el('span', '', label));
+    var x = el('button', cls === 'tile' ? 'tile' : 'pill' + (cls ? ' ' + cls : '')); x.appendChild(icon(ic)); x.appendChild(el('span', '', label));
     x.addEventListener('click', function (e) { e.stopPropagation(); fn(); }); parent.appendChild(x); return x;
   }
-  button(posts, B.x || 'post on x', 'x', function () { postTo('x'); });
-  button(posts, B.linkedin || 'post on linkedin', 'linkedin', function () { postTo('linkedin'); });
-  if (canShareFiles) button(posts, B.native || 'share…', 'share', nativeShare);
-  button(btns, B.story || 'save story', 'down', function () { saveShare(false); }, 'ghost');
-  button(btns, B.wide || 'save wide', 'wide', function () { saveShare(true); }, 'ghost');
-  button(btns, B.post || 'copy post', 'copy', copyPost, 'ghost');
-  button(btns, B.replay || 'replay', 'replay', function () { go(0); }, 'ghost');
+  // "post on", then the logos say the rest
+  function logo(name, ic, fn) {
+    var x = el('button', 'pill'); x.appendChild(icon(ic)); x.setAttribute('aria-label', name); x.title = name;
+    x.addEventListener('click', function (e) { e.stopPropagation(); fn(); }); posts.appendChild(x);
+  }
+  posts.appendChild(el('span', 'post-on', B.on || 'post on'));
+  logo('post on x', 'x', function () { postTo('x'); });
+  logo('post on linkedin', 'linkedin', function () { postTo('linkedin'); });
+  if (canShareFiles) logo('share', 'share', nativeShare);
+  button(btns, B.story || 'save story', 'down', function () { saveShare(false); }, 'tile').setAttribute('aria-label', 'save story image');
+  button(btns, B.wide || 'save wide', 'wide', function () { saveShare(true); }, 'tile').setAttribute('aria-label', 'save wide image');
+  button(btns, B.post || 'copy post', 'copy', copyPost, 'tile');
+  button(btns, B.replay || 'replay', 'replay', function () { go(0); }, 'tile');
   var nameLabel = el('label', 'share-name', 'name on card'), nameInput = el('input');
   nameInput.type = 'text'; nameInput.maxLength = 24; nameInput.autocomplete = 'off'; nameInput.spellcheck = false;
   nameInput.value = shareName;
@@ -339,7 +359,7 @@ function openShare(T) {
   });
   nameInput.addEventListener('keydown', function (e) { e.stopPropagation(); });
   nameLabel.appendChild(nameInput);
-  add(shareView, frame, add(el('div', 'share-controls'), posts, btns, nameLabel));
+  add(shareView, frame, add(el('div', 'share-controls'), el('h2', 'share-title', B.title), el('p', 'share-sub', B.sub), nameLabel, posts, btns));
   document.body.classList.add('sharing');
   Buddy.show(null, card);
   Loop.refresh();
@@ -356,7 +376,7 @@ function closeShare() { closeMagic(); document.body.classList.remove('sharing');
 
 function fontsReady(cb) {
   var f = document.fonts; if (!f || !f.load) { cb(); return; }
-  Promise.all(['440 100px "Bricolage Grotesque"', '560 100px "Doto"', '400 20px "Departure Mono"', '400 20px "Geist"'].map(function (x) { return f.load(x); })).then(cb, cb);
+  Promise.all(['560 100px "Bricolage Grotesque"', '600 100px "Doto"', '400 20px "Departure Mono"', '400 20px "Geist"'].map(function (x) { return f.load(x); })).then(cb, cb);
 }
 function post() {
   var b = D.bill;

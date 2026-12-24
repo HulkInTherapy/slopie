@@ -80,7 +80,7 @@ describe('the living slopie', () => {
       expect(slideSource(id), id).toMatch(/buddy: \{ pose:/);
     }
     expect(fnSource('go')).toContain('Buddy.show(curRes.buddy || null, card)');
-    const props: Record<string, string> = {hello: 'party-hat', first: 'quill', bill: 'receipt', days: 'winter', models: 'headphones', length: 'receipt', priciest: 'monocle', projects: 'hard-hat', team: 'pilot'};
+    const props: Record<string, string> = {hello: 'party-hat', bill: 'receipt', days: 'winter', models: 'headphones', talk: 'megaphone', length: 'pencil', priciest: 'monocle', projects: 'folders', team: 'pilot'};
     for (const [id, prop] of Object.entries(props)) expect(slideSource(id), id).toContain(`prop: '${prop}'`);
     expect(slideSource('clock')).toContain("prop: 'nightcap'");
     expect(slideSource('clock')).toContain("prop: 'mug'");
@@ -100,7 +100,7 @@ describe('the lofi bed', () => {
     expect(CLIENT).toContain("var MOODS = { tokens: 'hype', personality: 'hype', bill: 'warm', priciest: 'warm', manners: 'warm', clock: 'night', last: 'tender', nickname: 'tender' };");
     expect(slideSource('personality')).toContain('Music.duck(true)');
     expect(fnSource('singularity')).toContain('Music.duck(true)');
-    expect(fnSource('paintSound')).toContain("prop: 'headphones'");
+    expect(fnSource('paintSound')).toContain("setIcon(b, soundOn ? 'soundOn' : 'soundOff')");
   });
 });
 

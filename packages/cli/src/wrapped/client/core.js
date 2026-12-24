@@ -60,7 +60,13 @@ function fitCanvas(cv, w, h) {
 function lineNode(parts, cls, tag) {
   var p = el(tag || 'p', cls || 'line');
   (parts || []).forEach(function (part) {
-    if (!part[1]) { p.appendChild(document.createTextNode(part[0])); return; }
+    if (!part[1]) {
+      // short hyphenated words (ride-or-die, f-bombs) never break across lines
+      part[0].split(/(\S*[^\s-]-[^\s-]\S*)/).forEach(function (bit, i) {
+        if (bit) p.appendChild(i % 2 && bit.length < 16 ? el('span', 'nb', bit) : document.createTextNode(bit));
+      });
+      return;
+    }
     var s = el('span', part[1] + (part[1] === 'em' && /^[\d$.,%×+-]+$/.test(part[0]) ? ' dn' : ''), part[0]);
     if (part[1] === 'sq') {
       var w = sv('svg', { viewBox: '0 0 100 12', preserveAspectRatio: 'none', 'aria-hidden': 'true', class: 'squig' });
@@ -72,4 +78,6 @@ function lineNode(parts, cls, tag) {
   return p;
 }
 function copy(id, i) { var c = D.copy && D.copy[id]; return c && c[i] ? c[i] : null; }
+/** Room for slopie: its box is as tall as the space the slide has left. */
+function perch() { return el('div', 'perch'); }
 function kicker(text) { return el('p', 'kick', text); }

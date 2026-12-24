@@ -192,6 +192,27 @@ function tailAt(file: string, end: number): string | null {
   try { const b = readAt(fd, Math.min(TAIL, end), Math.max(0, end - TAIL)); return b.length === Math.min(TAIL, end) ? sha1(b) : null; } catch { return null; } finally { fs.closeSync(fd); }
 }
 
+const FILE_ID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|agent-[0-9a-z]+/gi;
+/**
+ * Which live files could have a copy at all, judged by name: every harness names a transcript after its
+ * session. On a first run this saves opening each file once just to learn that it is unique.
+ */
+export function possibleCopies(live: readonly {file: string; harness: string}[], archived: readonly Probe[]): (file: string, harness: string) => boolean {
+  const ids = (file: string) => file.slice(Math.max(file.lastIndexOf('/'), file.lastIndexOf('\\')) + 1).match(FILE_ID)?.at(-1)?.toLowerCase() ?? null;
+  const seen = new Map<string, number>(), archivedIds = new Set<string>(), unnamed = new Set<string>();
+  for (const {file, harness} of live) { const id = ids(file); if (id) seen.set(`${harness}\0${id}`, (seen.get(`${harness}\0${id}`) ?? 0) + 1); }
+  for (const p of archived) {
+    if (!p.harness) continue;
+    // An archive copy that does not say which session it is may match any file of its harness.
+    if (!p.identity) unnamed.add(p.harness);
+    for (const id of p.identity.toLowerCase().split(':')) if (id) { archivedIds.add(id); archivedIds.add(`agent-${id}`); }
+  }
+  return (file, harness) => {
+    const id = ids(file);
+    return !id || unnamed.has(harness) || archivedIds.has(id) || seen.get(`${harness}\0${id}`)! > 1;
+  };
+}
+
 export interface PruneCandidate {
   file: string;
   probe: Probe;

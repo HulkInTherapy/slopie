@@ -54,7 +54,7 @@ describe('the Wrapped page', () => {
     expect([...(css + PAGE_CSS).matchAll(/url\(([^)]*)\)/g)].every(m => m[1]!.startsWith('data:font/woff2;base64,'))).toBe(true);
     expect(PAGE_CSS).not.toMatch(/@import|https?:/i);
     // the runtime sets url() only from embedded data: URIs (assets, a canvas) or an in-SVG fragment
-    expect([...CLIENT.matchAll(/url\(([^)]*)\)?/g)].map(m => m[1])).toEqual(["' + (ASSET['grain-tile'] || c.toDataURL('image/png'", '#orb']);
+    expect([...CLIENT.matchAll(/url\(([^)]*)\)?/g)].map(m => m[1])).toEqual(["' + (ASSET['grain-tile'] || c.toDataURL('image/png'"]);
     expect(Object.values(JSON.parse(dataBlock(clean)).assets as Record<string, string>).every(v => /^data:image\/(webp|png);base64,/.test(v))).toBe(true);
   });
 
@@ -118,7 +118,7 @@ describe('the Wrapped page', () => {
     expect(Buffer.byteLength(page)).toBeLessThan(1.6 * 1024 * 1024);
     expect(page.startsWith('<!doctype html>')).toBe(true);
     for (const f of ['Bricolage Grotesque', 'Doto', 'Departure Mono', 'Geist']) expect(page).toContain(`font-family:"${f}"`);
-    expect(page).not.toContain('Instrument Serif');
+    expect(page).not.toMatch(/font-family:\s*["']?Instrument Serif/);
     expect(page).not.toMatch(/font-style:\s*italic/);
     const own = `emblem-${d.personality.id.replace(/_/g, '-')}`;
     for (const [k, a] of Object.entries(ASSETS)) {

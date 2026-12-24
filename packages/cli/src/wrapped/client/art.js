@@ -45,14 +45,23 @@ var grainTile = null; // a canvas, for the share images and the per-image stippl
 
 // The same snowbank runs through the story and the exports. Move the camera
 // with CSS rather than rasterising a new canvas on every chapter change.
-var sceneBox = document.getElementById('scene'), landscape = el('img', 'landscape');
+var sceneBox = document.getElementById('scene'), landscape = el('img', 'landscape'), dawn = el('i', 'sky dawn'), dusk = el('i', 'sky dusk');
+var backdrop = window.innerWidth >= 700 ? el('img') : null; // the same snow beyond the card, on big screens
 landscape.alt = '';
-sceneBox.appendChild(landscape);
+add(sceneBox, landscape, dawn, dusk);
+if (backdrop) { backdrop.alt = ''; document.getElementById('backdrop').appendChild(backdrop); }
+/** One walk through one day: k runs 0..1 over the chapters. The camera pans and the light turns with it. */
+function walk(k) {
+  var box = sceneBox.getBoundingClientRect(), room = Math.max(0, box.height * 1440 / 811 - box.width);
+  landscape.style.transform = 'translateX(' + Math.round(-room * (.04 + .6 * k)) + 'px)';
+  dawn.style.opacity = String(Math.max(0, 1 - 2.4 * k).toFixed(2));
+  dusk.style.opacity = String(Math.max(0, 2.2 * k - 1.2).toFixed(2));
+}
 function snowKey(dark) { return dark ? 'snow-night' : 'snow-light'; }
 function emblemKey(dark) { return (dark ? 'night-' : '') + 'emblem-' + pr.id.replace(/_/g, '-'); }
 function rethemeScene() {
   var src = ASSET[snowKey(isDark())];
-  if (src) landscape.src = src;
+  if (src) { landscape.src = src; if (backdrop) backdrop.src = src; }
   landscape.hidden = !src;
 }
 /* ── the 2026 hero ────────────────────────────────────────────────────── */

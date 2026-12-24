@@ -16,7 +16,7 @@ import {sourceId} from '../sources/identity.js';
 import {NORMALIZATION_VERSION} from '../sources/privacy.js';
 import {clock, digest} from './source.js';
 import {extractFile, finishExternalFacts, grokFacts, parseHistory, readHistory, stripText, type HistoryData, type HistoryEntry, type NativeHarness, type SourceFacts} from './extract.js';
-import {probeFile, pruneCopies, type PrefixRelation, type Probe} from './copy-prune.js';
+import {possibleCopies, probeFile, pruneCopies, type PrefixRelation, type Probe} from './copy-prune.js';
 import {buildStoryTable} from './story-table.js';
 import {buildStory} from './story.js';
 import {buildSpend, readStatsCache} from './story-spend.js';
@@ -32,8 +32,9 @@ import {FactsCache} from './facts-cache.js';
 import {inlineScanExecutor, type ScanExecutor, type ScanJob, type ScanResult} from './scan-pool.js';
 import {ADAPTER_HARNESSES, adapterKey, antigravityFacts, readAdapterSources} from './adapter-facts.js';
 import {discover} from '../sources/discover.js';
-import {applyT3ForgetBindings, readT3Catalog, readT3Transcripts, t3Databases, t3DataDir, T3Snapshots} from '../sources/t3code.js';
-import {addT3Facts, t3Facts} from './t3code-facts.js';
+import {applyT3ForgetBindings, readT3Transcripts, t3Databases, t3DataDir, T3_DRIVERS, type T3Catalog} from '../sources/t3code.js';
+import {addT3Facts, prefetchT3, t3Facts} from './t3code-facts.js';
+import {inlineT3Reader} from './t3-reader.js';
 import {readGrokCli} from '../sources/grok.js';
 import {assertPolicy, loadPolicy, type Policy} from '../sources/policy.js';
 import {extractOpenCodeDatabase, extractOpenCodeJson} from './opencode-facts.js';
@@ -282,7 +283,7 @@ class LocalAuditSession implements AuditSession {
     const t0 = performance.now();
     this.t0 = t0;
     const lap = (name: string, since: number) => { this.timings[name] = Math.round(performance.now() - since); return performance.now(); };
-    const t3Snapshots = new T3Snapshots(this.options.maxStoreBytes);
+    const t3Reader = this.options.nativeScanExecutor?.t3?.(this.options.maxStoreBytes) ?? inlineT3Reader(this.options.maxStoreBytes);
     try {
       this.publish({});
       let t = performance.now();
@@ -305,10 +306,14 @@ class LocalAuditSession implements AuditSession {
       // One progress event per harness as soon as its roots are listed, so the loading story lights rows up one by one.
       const t3Dir = harnesses.includes('t3code') || this.policy.hasT3Forget ? t3DataDir(this.options) : null;
       const t3Files = t3Dir ? t3Databases(t3Dir) : [];
-      const t3Catalog = readT3Catalog(t3Files, t3Snapshots);
-      applyT3ForgetBindings(t3Catalog.sessions, this.policy.forgotten);
+      // Forgotten sessions cover their other copies, and a T3-only scan needs T3's list to know what else to open.
+      // Everyone else starts reading right away while T3's (possibly huge) database is read alongside.
+      const reading: Promise<T3Catalog> = t3Files.length ? t3Reader.catalog(t3Files, this.policy.forgotten.size ? undefined : cache.t3Threads()) : Promise.resolve({sessions: [], gaps: [], threads: new Map()});
+      reading.catch(() => {});
+      const t3First = this.policy.forgotten.size > 0 || (harnesses.includes('t3code') && Object.values(T3_DRIVERS).some(h => !harnesses.includes(h)));
+      if (t3First) applyT3ForgetBindings((await reading).sessions, this.policy.forgotten);
       const scanHarnesses = harnesses.includes('t3code')
-        ? [...new Set([...harnesses, ...t3Catalog.sessions.flatMap(s => s.native ? [s.native.harness] : [])])]
+        ? [...new Set([...harnesses, ...(t3First ? (await reading).sessions : []).flatMap(s => s.native ? [s.native.harness] : [])])]
         : harnesses;
       const found = discover(scanHarnesses, this.options, (harness, row) => {
         if (!this.detail) return;
@@ -322,8 +327,12 @@ class LocalAuditSession implements AuditSession {
       let deferred = new Map<string, {by: string; probe: Probe; job: ScanJob & {mtimeMs: number}}>();
       {
         const candidates = [];
-        for (const job of found.jobs as (ScanJob & {mtimeMs: number})[]) {
+        const jobs = found.jobs as (ScanJob & {mtimeMs: number})[];
+        const archived = jobs.filter(j => j.archive).flatMap(j => cache.probe(j.file, j.size, j.mtimeMs, () => probeFile(j.file, null), true) ?? []);
+        const mayHaveCopy = possibleCopies(jobs.filter(j => !j.archive), archived);
+        for (const job of jobs) {
           if (job.harness === 'auto' || job.harness === 'grok') continue;
+          if (!job.archive && !mayHaveCopy(job.file, job.harness)) continue;
           const probe = cache.probe(job.file, job.size, job.mtimeMs, () => probeFile(job.file, job.harness as NativeHarness, !job.archive));
           if (probe) candidates.push({file: job.file, probe, archive: !!job.archive});
         }
@@ -439,6 +448,9 @@ class LocalAuditSession implements AuditSession {
       }
       // While worker threads read, this thread handles OpenCode (read in place,
       // read-only) and Claude's typed-prompt log.
+      // T3's own transcripts are read alongside, for the sessions no discovered file seems to hold.
+      const t3Early = reading.then(async catalog => found.t3Databases.length && !this.controller.signal.aborted
+        ? prefetchT3(catalog, found.jobs, this.policy!, tz, t3Reader, cache) : null).catch(() => null);
       const extra: SourceFacts[] = [];
       for (const file of found.opencodeDatabases) {
         try { extra.push(...extractOpenCodeDatabase(file).map(f => stripText(finishExternalFacts(f, {timezone: tz})))); } catch { failures.push('opencode_database_unreadable'); }
@@ -496,13 +508,23 @@ class LocalAuditSession implements AuditSession {
       this.historyFiles = found.historyFiles;
       this.statsFiles = harnesses.includes('claude') ? found.statsFiles : [];
       let selected: readonly SourceFacts[] = facts;
+      let t3Keys = new Set<string>();
       if (found.t3Databases.length) {
-        const t3 = addT3Facts(t3Catalog, facts, policy, tz, t3Snapshots);
+        const t3Catalog = await reading;
+        const early = await t3Early;
+        if (this.controller.signal.aborted) return this.finishCancelled();
+        const t3 = await addT3Facts(t3Catalog, facts, policy, tz, t3Reader, cache, early);
+        if (this.controller.signal.aborted) return this.finishCancelled();
+        t3Keys = t3.keys;
+        cache.saveT3Threads(policy.forgotten.size ? null : t3Catalog.threads);
+        this.timings['t3Read'] = t3.read;
+        this.timings['t3Late'] = t3.late;
         selected = [...t3.native, ...t3.fallback];
         failures.push(...t3.gaps);
         this.timings['t3Fallbacks'] = t3.fallback.filter(f => !f.excluded).length;
       }
-      t3Snapshots.close();
+      t = lap('t3Ms', t);
+      if (this.controller.signal.aborted) return this.finishCancelled();
       this.result = aggregate({
         sources: selected, history, historyFile: this.historyFile, historyOrigins: historyData.origins, codexImported: found.codexImported,
         scope: {harnesses, project: scope.project, eventFrom: scope.eventFrom ? Date.parse(scope.eventFrom) : null, asOf: scope.asOf ? Date.parse(scope.asOf) : null, timezone: scope.timezone},
@@ -520,6 +542,7 @@ class LocalAuditSession implements AuditSession {
       // Never keep opted-out sources in the cache.
       const discovered = new Set(found.jobs.map(j => j.file));
       for (const list of found.adapters.values()) for (const source of list) discovered.add(adapterKey(source));
+      for (const key of t3Keys) discovered.add(key);
       const forgotten = (h: AuditHarness, id: string) => policy.forgotten.size > 0 && policy.forgotten.has(sourceId(h, id));
       const markedGrok = new Set(facts.filter(f => f.excluded && f.harness === 'grok').map(f => f.sessionId));
       cache.save(f => (discovered.has(f.file) || fs.existsSync(f.file)) && !forgotten(f.harness, f.sessionId) && !(f.parentId && forgotten(f.harness, f.parentId)) && !policy.ignored(f.project)
@@ -541,7 +564,7 @@ class LocalAuditSession implements AuditSession {
       }
       return this.current;
     } finally {
-      t3Snapshots.close();
+      await t3Reader.close();
       await this.options.nativeScanExecutor?.close();
       this.callback = undefined;
     }

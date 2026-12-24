@@ -19,21 +19,22 @@ var ICONS = {
   lock: ['M7 11V8a5 5 0 0 1 10 0v3', 'M5.5 11h13v9.5h-13z', 'M12 15v2'],
   down: ['M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5', 'M5 19.5h14'], wide: ['M3.5 6.5h17v11h-17z', 'M12 9.5v5m0 0l-2.2-2.2M12 14.5l2.2-2.2'],
   copy: ['M8.5 8.5h11v11h-11z', 'M15.5 8.5v-4h-11v11h4'], replay: ['M4.5 12a7.5 7.5 0 1 0 2.2-5.3', 'M4.5 4.5v4h4'],
-  x: ['M4 4h4.5L20 20h-4.5Z','M20 4l-6.6 7M4 20l6.6-7'],
-  linkedin: ['M4.5 9v10M4.5 4.8v.4M10 9v10M10 13a4.75 4.75 0 0 1 9.5.25V19'],
+  next: ['M5 12h14m0 0l-6-6m6 6l-6 6'], prev: ['M19 12H5m0 0l6-6m-6 6l6 6'],
+  x: ['M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.65l-5.21-6.82-5.97 6.82H1.68l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z'],
+  linkedin: ['M20.45 20.45h-3.56v-5.57c0-1.33-.02-3.04-1.85-3.04-1.85 0-2.13 1.45-2.13 2.94v5.67H9.35V9h3.41v1.56h.05c.48-.9 1.64-1.85 3.37-1.85 3.6 0 4.27 2.37 4.27 5.46zM5.34 7.43a2.06 2.06 0 1 1 0-4.13 2.06 2.06 0 0 1 0 4.13zm1.78 13.02H3.56V9h3.56z'],
   send: ['M3.5 11.5l17-7.5-6.5 16.5-3-6.5z', 'M11 14l9.5-10'], share: ['M12 14.5V3.5m0 0L8 7.5m4-4 4 4', 'M5 11v7.5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V11'],
   clip: ['M9 3.5h6v3H9z', 'M15 5h3v15.5H6V5h3', 'M9.5 12.5l2 2 3.5-4']
 };
 function icon(name) {
-  var s = sv('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' });
+  var s = sv('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true', class: name === 'x' || name === 'linkedin' ? 'logo' : '' });
   ICONS[name].forEach(function (d) { sv('path', { d: d }, s); });
   return s;
 }
 function setIcon(btn, name) { btn.textContent = ''; btn.appendChild(icon(name)); }
 
-/** The big dot-matrix number. `--len` lets the CSS shrink a long one to fit; nothing clips. */
+/** The big number. `--len` lets the CSS shrink a long one to fit; nothing clips. */
 function bigNum(text, cls) { var n = el('div', 'num' + (cls ? ' ' + cls : ''), text); n.style.setProperty('--len', String(Math.max(2, text.length))); return n; }
-/** Doto "dots fade in": the weight axis grows the dots while the value counts up. */
+/** A big number arriving: it settles into place while the value counts up. */
 function dotIn(T, n, to, fmt, delay, dur) {
   if (reduced) { n.style.opacity = ''; n.textContent = fmt(to); return; }
   n.style.opacity = '0';
@@ -45,7 +46,7 @@ function dotIn(T, n, to, fmt, delay, dur) {
 }
 /** The hide-and-show quote card (first/last words, the priciest prompt). Text stays on this machine. */
 function noteCard(text, when, key) {
-  var card = el('div', 'note'), qe = el('q', '', text), meta = el('div', 'meta'), eye = el('button', 'eye');
+  var card = el('div', 'note panel'), qe = el('q', '', text), meta = el('div', 'meta'), eye = el('button', 'eye ico');
   eye.setAttribute('aria-label', 'Hide this prompt');
   function paint() {
     var hidden = hideState[key];
@@ -64,7 +65,7 @@ function noteCard(text, when, key) {
 }
 function promptCard(prompt, key) {
   if (prompt.text) return noteCard(prompt.text, prompt.when, key);
-  return add(el('div', 'note empty'), el('span', '', prompt.when), el('br'), el('span', '', '(nothing i could quote)'));
+  return add(el('div', 'note panel empty'), el('span', '', prompt.when), el('br'), el('span', '', '(nothing i could quote)'));
 }
 function stagger(T, nodes, start, step) { nodes.forEach(function (n, i) { if (n) { pre(n); T.at(start + i * step, function () { shown(n); T.anim(n, [{ opacity: 0, transform: 'translateY(16px)' }, { opacity: 1, transform: 'none' }], { feel: 'settle' }); }); } }); }
 function drawSquiggles(T, root0, delay) {
@@ -75,9 +76,7 @@ function drawSquiggles(T, root0, delay) {
 
 /* ── 0. hello ─────────────────────────────────────────────────────────── */
 slide('hello', { scene: 'scene-dawn', hold: true, noBar: true }, function (s) {
-  var stageBox = el('div', 'hello-stage'), hero = Hero();
-  var welcome = el('div','welcome-spot');
-  add(stageBox, hero.el, welcome);
+  var hero = Hero(), spot = perch();
   var greet = el('h1', 'greet'), name = el('span', 'name', me.name);
   name.contentEditable = 'plaintext-only';
   if (name.contentEditable !== 'plaintext-only') name.contentEditable = 'true';
@@ -89,7 +88,8 @@ slide('hello', { scene: 'scene-dawn', hold: true, noBar: true }, function (s) {
   var now = new Date(), h = now.getHours(), watching = copy('hello', 1);
   if (h >= 2 && h < 5 && D.eggs && D.eggs.lateNight) watching = [[D.eggs.lateNight.replace('{time}', h + ':' + String(now.getMinutes()).padStart(2, '0') + 'am'), '']];
   var l1 = lineNode(watching, 'line');
-  var go_ = el('button', 'pill go'); add(go_, el('span', '', D.eggs ? D.eggs.go : "let's go"));
+  var go_ = el('button', 'pill go'), arrow = icon('next'); arrow.setAttribute('class', 'go-arrow');
+  add(go_, el('span', '', D.eggs ? D.eggs.go : "let's go"), arrow);
   go_.addEventListener('click', function (e) { e.stopPropagation(); Music.begin(); go(1); });
   var note = copy('helloNote', 0) ? lineNode(copy('helloNote', 0), 'minor') : null;
   var sources = D.sourceNames ? el('div', 'minor', 'sources · ' + D.sourceNames.join(' · ')) : null;
@@ -106,10 +106,9 @@ slide('hello', { scene: 'scene-dawn', hold: true, noBar: true }, function (s) {
       add(appDetails, el('div', '', (provider === 'claudeAgent' ? 'Claude' : provider === 'codex' ? 'Codex' : provider) + ' · ' + models.join(', ')));
     });
   }
-  var text = add(el('div', 'hello-text'), greet, l1, go_, note);
+  var more = null;
   if (sources || appDetails) {
-    var more = add(el('details','source-details'), el('summary','','sources & models'), sources, appDetails);
-    text.appendChild(more);
+    more = add(el('details','source-details'), el('summary','','sources & models'), sources, appDetails);
     more.addEventListener('toggle', function () {
       if (more.open) more.scrollIntoView({block:'nearest'});
     });
@@ -118,14 +117,12 @@ slide('hello', { scene: 'scene-dawn', hold: true, noBar: true }, function (s) {
     return add(el('div'), el('strong','',int(count)), el('span','',count === 1 ? label : label + 's'));
   }
   var summary = add(el('div','opening-stats'), openingStat(D.totals.prompts, 'prompt'), openingStat(D.totals.sessions, 'session'));
-  go_.appendChild(el('span', 'go-arrow', '→'));
-  text.insertBefore(summary, go_);
-  add(s, stageBox, text);
+  add(s, hero.el, spot, greet, l1, summary, go_, note, more);
   [hero.el, greet, l1, summary, go_, note].forEach(pre);
   return {
     hero: hero,
     buddy: { pose: { prop: 'party-hat', eyes: 'happy', mouth: 'grin', wave: true },
-      at: onEl(welcome, .5, .82, function () { return welcome.offsetHeight; }) },
+      at: standOn(spot) },
     enter: function (T) {
       Specks.snow(.55);
       stagger(T, [hero.el, greet, l1, summary, go_, note], 0, 85);
@@ -139,23 +136,18 @@ slide('hello', { scene: 'scene-dawn', hold: true, noBar: true }, function (s) {
 
 /* ── 1. first words ───────────────────────────────────────────────────── */
 if (D.first) slide('first', { scene: 'scene-dawn', dur: 8200 }, function (s) {
-  var lead = lineNode(copy('first', 0), 'hl'), label = lineNode(copy('first', 1), 'kick soft');
-  var card = promptCard(D.first, 'first'), stamp = el('div', 'stamp date', day(D.first.day) + ' · ' + YEAR);
-  card.classList.add('paper');
-  add(card, stamp);
-  var mail = el('div','mail-spot');
-  add(s, kicker('first words'), lead, mail, label, card);
-  [lead, label, card, stamp].forEach(pre);
+  var lead = lineNode(copy('first', 0), 'hl'), card = promptCard(D.first, 'first'), spot = perch();
+  card.classList.add('tail');
+  add(s, kicker('first words'), lead, spot, card);
+  [lead, card].forEach(pre);
   return {
-    buddy: { pose: { prop: 'quill', brows: 'raised', mouth: 'smile' }, at: onEl(mail, .5, .82, function () { return mail.offsetHeight; }) },
+    buddy: { pose: { eyes: 'happy', mouth: 'grin', wave: true }, at: standOn(spot, .8) },
     enter: function (T) {
       stagger(T, [lead], 100, 0);
-      stagger(T, [label], 500, 0);
-      T.at(650, function () { shown(card); T.anim(card, [{ opacity: 0, transform: 'translateY(60px) rotate(-1.5deg)' }, { opacity: 1, transform: 'rotate(-1deg)' }], { feel: 'settle', dur: 900 }); });
+      // the bubble grows out of slopie, then the words arrive in it
+      T.at(420, function () { shown(card); T.anim(card, [{ opacity: 0, transform: 'translateY(-14px) scale(.94)' }, { opacity: 1, transform: 'none' }], { feel: 'pop' }); });
       var q = card.querySelector('q');
-      if (q && !hideState.first) typewrite(T, q, D.first.text, 18, 1100, function () { slam(); });
-      else T.at(1300, slam);
-      function slam() { shown(stamp); T.anim(stamp, [{ opacity: 0, transform: 'scale(1.6) rotate(-14deg)' }, { opacity: 1, transform: 'rotate(-6deg)' }], { feel: 'pop' }); }
+      if (q && !hideState.first) typewrite(T, q, D.first.text, 18, 760);
     }
   };
 });
@@ -164,23 +156,29 @@ if (D.first) slide('first', { scene: 'scene-dawn', dur: 8200 }, function (s) {
 slide('tokens', { scene: 'scene-sky', dur: 9000 }, function (s) {
   var tier = D.tokens.tier, tiers = D.tiers, hiddenTop = tiers.length - 1, unlock = tier === hiddenTop;
   var pre1 = lineNode(copy('tokens', 0), 'hl sm'), num = bigNum(D.tokens.short), post = lineNode(copy('tokens', 1), 'hl sm');
-  var stamp = el('div', 'stamp tier', (unlock ? tiers[hiddenTop - 1] : tiers[tier]).name);
   var numWrap = add(el('div', 'num-wrap'), num);
   var tline = lineNode([[unlock ? (D.eggs ? D.eggs.bossLine : '') : D.tierLine, '']], 'line quip');
-  var ladder = el('ul', 'ladder'), rows = [], lockRow = null;
+  var ladder = el('ul', 'ladder'), rows = [], lockRow = null, mine = null;
   for (var i = tiers.length - 1; i >= 0; i--) {
-    var t = tiers[i], locked = t.hidden && i > tier, li = el('li', i === tier && !unlock ? 'me' : '');
+    var t = tiers[i], locked = t.hidden && i > tier, li = el('li', i === tier && !unlock ? 'me' : i > tier ? 'over' : '');
+    if (i > tier) li.style.setProperty('--up', String(i - tier - 1));
     var nm = el('span', 'tn', locked || (t.hidden && unlock) ? '???' : t.name);
     add(li, nm, el('span', 'tm', (t.min ? t.minShort + '+' : '< ' + tiers[1].minShort).toLowerCase()));
     if (t.hidden) { var lk = el('span', 'lock'); lk.appendChild(icon('lock')); li.insertBefore(lk, li.firstChild); li.classList.add('hidden-tier'); lockRow = li; }
-    ladder.appendChild(li); rows.push(li);
+    ladder.appendChild(li); rows.push(li); if (i === tier) mine = li;
   }
   var cv = el('canvas', 'swarm');
-  add(s, kicker('tokens'), pre1, numWrap, post, stamp, tline, ladder, cv);
-  [pre1, post, tline, stamp].concat(rows).forEach(pre); num.style.opacity = '0';
+  add(s, kicker('tokens'), pre1, numWrap, post, tline, ladder, cv);
+  [pre1, post, tline].concat(rows).forEach(pre); num.style.opacity = '0';
   return {
     // stars in its eyes while the number swarms in
-    buddy: { pose: { eyes: 'star', mouth: 'grin', fx: ['sparkles'] }, at: corner('br', sz(.18, 54, 76), -.03, 0), delay: 300 },
+    buddy: { pose: { eyes: 'star', mouth: 'grin', fx: ['sparkles'] }, at: function (r, host) {
+      // on your own step, in the gap the higher steps leave
+      var b = layoutBox(mine, host), s2 = Math.min(r.width * .3, r.height * .17);
+      // on the top step there is only the caption above: fit under it
+      if (mine === rows[0]) s2 = Math.min(s2, (b.y - layoutBox(tline, host).y - tline.offsetHeight) * 1.02);
+      return { x: b.x - r.width * .015, y: b.y - s2 * .93, s: s2 };
+    } },
     enter: function (T) {
       stagger(T, [pre1], 80, 0);
       var sb = s.getBoundingClientRect(), nb = num.getBoundingClientRect(), cs = getComputedStyle(num);
@@ -190,26 +188,27 @@ slide('tokens', { scene: 'scene-sky', dur: 9000 }, function (s) {
         T.anim(num, [{ opacity: 0 }, { opacity: 1 }], { dur: 420 });
         T.anim(num, [{ transform: 'scale(1)' }, { transform: 'scale(1.035)' }, { transform: 'scale(1)' }], { dur: 520, delay: 80, fill: 'none' });
         stagger(T, [post], 120, 0);
-        T.at(420, slamStamp);
+        T.at(420, climb);
       }, nb.left - sb.left + nb.width / 2, nb.top - sb.top + nb.height / 2);
-      function slamStamp() {
-        Buddy.react({ eyes: 'wide', mouth: 'open', fx: ['sparkles'] }, 900, 'boing');
-        shown(stamp);
-        T.anim(stamp, [{ opacity: 0, transform: 'scale(1.4) rotate(-8deg)' }, { opacity: 1, transform: 'scale(1) rotate(-3deg)' }], { feel: 'pop', dur: 420 });
-        T.at(130, function () {
-          var b = stamp.getBoundingClientRect(), c = document.getElementById('card').getBoundingClientRect();
+      /** The steps build up from the bottom; the last to land is yours, and slopie jumps on it. */
+      function climb() {
+        stagger(T, [tline], 0, 0);
+        var order = rows.slice().reverse().filter(function (r) { return r !== mine; });
+        order.forEach(function (r, i) { T.at(120 + i * 60, function () { shown(r); T.anim(r, [{ opacity: 0, transform: 'translateY(22px)' }, { opacity: 1, transform: 'none' }], { feel: 'settle' }); }); });
+        T.at(120 + order.length * 60 + 120, function () {
+          shown(mine); T.anim(mine, [{ opacity: 0, transform: 'scale(.92)' }, { opacity: 1, transform: 'none' }], { feel: 'pop' });
+          Buddy.react({ eyes: 'star', mouth: 'grin', fx: ['sparkles'] }, 1400, 'boing');
+          var c = document.getElementById('card').getBoundingClientRect(), b = mine.getBoundingClientRect();
           FX.sparkle(b.left - c.left + b.width / 2, b.top - c.top + b.height / 2, 20, { ring: b.width * .4, speed: 2.6 });
         });
-        stagger(T, [tline], 380, 0);
-        rows.forEach(function (r, i) { T.at(560 + i * 90, function () { shown(r); T.anim(r, [{ opacity: 0, transform: 'translateX(48px)' }, { opacity: 1, transform: 'none' }], { feel: 'settle' }); }); });
-        if (unlock) T.at(560 + rows.length * 90 + 900, function () { singularity(T, s, lockRow, stamp, tline); });
+        if (unlock) T.at(2100, function () { singularity(T, s, lockRow, tline); });
       }
     }
   };
 });
 
 /** ≥ 50B tokens: the hidden rank. Dim, frost cracks from the padlock, it shatters, ??? scrambles into the name. */
-function singularity(T, s, row, stamp, tline) {
+function singularity(T, s, row, tline) {
   var card = document.getElementById('card'), cb = card.getBoundingClientRect(), lock = row.querySelector('.lock'), lb = lock.getBoundingClientRect();
   var cx = lb.left - cb.left + lb.width / 2, cy = lb.top - cb.top + lb.height / 2, dim = el('div', 'dim'), crack = sv('svg', { class: 'cracks', viewBox: '0 0 ' + cb.width + ' ' + cb.height });
   var r = rng(50);
@@ -233,10 +232,9 @@ function singularity(T, s, row, stamp, tline) {
     T.anim(s, [{ transform: 'scale(1)' }, { transform: 'scale(1.045)' }], { dur: 2600, easing: 'cubic-bezier(.3,0,.2,1)' });
   });
   T.at(2800, function () {
-    stamp.textContent = D.tiers[D.tiers.length - 1].name; stamp.classList.add('gold');
     Music.duck(false);
     Buddy.react({ eyes: 'happy', mouth: 'grin', fx: ['sparkles'], prop: 'crown' }, 4200, 'boing');
-    T.anim(stamp, [{ transform: 'scale(1.5) rotate(-10deg)' }, { transform: 'scale(1) rotate(-3deg)' }], { feel: 'pop' });
+    T.anim(row, [{ transform: 'scale(1.08)' }, { transform: 'none' }], { feel: 'pop' });
     for (var j = 0; j < 6; j++) T.at(j * 160, function () { FX.sparkle(cb.width * (.15 + r() * .7), cb.height * (.15 + r() * .6), 22, { speed: 3.8, cols: ['#ffe7a8', '#ffffff', '#f2c66d', '#b9a8ff'] }); });
     tline.textContent = D.tierLine;
     T.anim(tline, [{ opacity: 0 }, { opacity: 1 }], { dur: 500 });
@@ -256,7 +254,7 @@ function scramble(T, e, text, dur) {
 /* ── 3. the bill ──────────────────────────────────────────────────────── */
 if (D.bill) slide('bill', { scene: 'scene-noon', dur: 8600 }, function (s) {
   var B = D.bill, sweat = B.usd >= 1000 ? 2 : B.usd >= 100 ? 1 : 0;
-  var lead = lineNode(copy('bill', 0), 'hl sm'), plan = lineNode(copy('bill', 1), 'line quip');
+  var lead = lineNode(copy('bill', 0), 'hl'), plan = lineNode(copy('bill', 1), 'line quip');
   var receipt = el('div', 'receipt'), slot = el('div', 'slot'), roll = el('div', 'roll'), paper = el('div', 'paper');
   add(paper, el('div', 'r-head', 'slopie & co. · api prices'), el('div', 'r-rule'));
   var items = B.monthly.filter(function (m) { return m.usd > 0; }), lines = [];
@@ -268,26 +266,27 @@ if (D.bill) slide('bill', { scene: 'scene-noon', dur: 8600 }, function (s) {
   receipt.style.setProperty('--months', Math.max(1, items.length));
   var maxUsd = Math.max.apply(null, items.map(function (m) { return m.usd; }).concat([1]));
   items.forEach(function (m) {
-    var li = el('div', 'r-line'); add(li, el('span', 'r-m', m.month ? mon(m.month) + (D.year === null ? ' ’' + m.month.slice(2, 4) : '') : 'earlier'), el('span', 'r-dots'), el('span', 'r-v', usd(m.usd)));
+    var li = el('div', 'r-line'); add(li, el('span', 'r-m', m.month ? mon(m.month) + (D.year === null ? ' ’' + m.month.slice(2, 4) : '') : 'earlier'), add(el('span', 'r-bar'), el('i')), el('span', 'r-v', usd(m.usd)));
     li.style.setProperty('--w', (m.usd / maxUsd * 100).toFixed(1) + '%');
     paper.appendChild(li); lines.push(li);
   });
   var tot = bigNum('$' + int(B.usd), 'total');
   add(paper, el('div', 'r-rule'), add(el('div', 'r-total'), el('span', 'r-m', 'total'), tot), el('div', 'r-tear'));
   add(roll, paper); add(receipt, slot, roll);
-  add(s, kicker('the bill'), lead, receipt, plan);
+  var spot = perch();
+  add(s, kicker('the bill'), lead, spot, receipt, plan);
   [lead, plan].forEach(pre); lines.forEach(pre); tot.style.opacity = '0';
   return {
     // holds the long receipt; the bigger the total, the more it sweats
     buddy: { pose: { prop: 'receipt', eyes: sweat > 1 ? 'wide' : 'open', brows: sweat ? 'worried' : 'raised', mouth: sweat ? 'worried' : 'smile', fx: sweat ? ['sweat-drop'] : ['blush'] },
-      at: function (r) { var z = clamp(r.width * .22, 78, 104); return { x: r.width * .94 - z, y: 70, s: z }; }, enter: function () { Buddy.el.classList.toggle('drip', sweat > 1); } },
+      at: standOn(spot), enter: function () { Buddy.el.classList.toggle('drip', sweat > 1); } },
     enter: function (T) {
       stagger(T, [lead], 80, 0);
       // the paper unrolls from the slot; each month ticks in as it passes
       var step = 1300 / Math.max(1, lines.length);
       T.anim(paper, [{transform:'translateY(-100%)'}, {transform:'none'}],
         {delay:230, dur:1780, easing:'cubic-bezier(.36,0,.2,1)', fill:'backwards'});
-      lines.forEach(function (li, i) { T.at(340 + i * step, function () { shown(li); T.anim(li, [{ opacity: 0, transform: 'translateX(-6px)' }, { opacity: 1, transform: 'none' }], { dur: 260 }); }); });
+      lines.forEach(function (li, i) { T.at(340 + i * step, function () { shown(li); T.anim(li, [{ opacity: 0 }, { opacity: 1 }], { dur: 200 }); T.anim(li.children[1].firstChild, [{ transform: 'scaleX(0)' }, { transform: 'none' }], { dur: 700, easing: 'cubic-bezier(.22,1,.36,1)' }); }); });
       T.at(2000, function () {
         tot.style.opacity = '';
         T.anim(tot, [{ opacity: 0, transform: 'scale(.97)' }, { opacity: 1, transform: 'none' }], { feel: 'settle' });
@@ -307,15 +306,15 @@ slide('days', { scene: 'scene-snowfield', dur: 8200 }, function (s) {
   var head = lineNode(copy('days', 0), 'hl'), quip = lineNode(copy('days', 1), 'line quip'), note = copy('days', 2) ? lineNode(copy('days', 2), 'minor') : null;
   var box = el('div', 'snowcal'), cv = el('canvas');
   box.appendChild(cv);
-  var panel = el('div', 'calendar-panel');
+  var panel = el('div', 'calendar-panel panel'), spot = perch();
   var key = add(el('div', 'scale-key'), el('span', '', 'daily prompts'), el('span', '', 'less'));
   for (var i = 1; i <= 5; i++) key.appendChild(el('i'));
   key.appendChild(el('span', '', 'more'));
   cv.setAttribute('role','img'); cv.setAttribute('aria-label', D.calendar.activeDays + ' active days, longest streak ' + D.calendar.streak + ' days');
-  add(s, kicker('activity'), head, add(panel, box, key), quip, note);
+  add(s, kicker('activity'), head, spot, add(panel, box, key), quip, note);
   [head, quip, note].forEach(pre);
   return {
-    buddy: { pose: { prop: 'winter', mouth: 'smile' }, at: corner('br', sz(.24, 84, 116), -.04, -.04), delay: 400 },
+    buddy: { pose: { prop: 'winter', mouth: 'smile' }, at: standOn(spot) },
     enter: function (T) {
       stagger(T, [head], 80, 0);
       drawSquiggles(T, head, 600);
@@ -343,13 +342,13 @@ function snowCalendar(T, cv, box, done) {
   var W = box.clientWidth, H = box.clientHeight, n = rows.length;
   var cols = n > 12 || W > H * 1.25 ? 4 : Math.max(1, Math.min(n, 3));
   var band = H / Math.max(1, Math.ceil(n / cols)), section = W / Math.max(1, cols);
-  var lab = Math.min(band * .26, 20), pitch = Math.min((section - 7) / 7, (band - lab - 2) / 6);
+  var lab = Math.min(band * .26, 23), pitch = Math.min((section - 7) / 7, (band - lab - 2) / 6);
   var months = rows.map(function (ym, i) {
     return { x: section * (i % cols + .5), y: Math.floor(i / cols) * band,
-      start: new Date(ym + '-01T00:00:00Z').getUTCDay(), label: mon(ym).toUpperCase() };
+      start: new Date(ym + '-01T00:00:00Z').getUTCDay(), label: mon(ym) };
   });
   var g = fitCanvas(cv, W, H), r = rng(253), ink = tok('--muted'), acc = tok('--accent'), dark = isDark();
-  var lv = dark ? ['rgba(238,240,255,.16)', '#5b6bff', '#7f8cff', '#a59dff', '#d2b8ff', '#ffc2e0'] : ['rgba(26,29,43,.09)', '#c9d4ff', '#a9b6ff', '#8592ff', '#6372f5', '#4c5bf0'];
+  var lv = dark ? ['rgba(214,226,255,.13)', '#41539f', '#5f77d8', '#88a0ff', '#b7c5ff', '#f0f3ff'] : ['rgba(38,58,118,.08)', '#c3d1fb', '#9db1f7', '#7389ec', '#4f62d8', '#2f3fae'];
   Array.prototype.forEach.call(box.parentNode.querySelectorAll('.scale-key i'), function (dot, i) { dot.style.background = lv[i+1]; });
   cells.forEach(function (c, i) {
     var month = months[c.row], pos = c.col + month.start;
@@ -361,7 +360,7 @@ function snowCalendar(T, cv, box, done) {
   if (reduced || compactMotion) cells.forEach(function (c) { c.x = c.tx; c.y = c.ty; c.land = 1; });
   T.every(function (now, dt, el) {
     g.clearRect(0, 0, W, H);
-    g.font = '400 ' + Math.min(13, Math.max(10, lab - 5)) + 'px "Departure Mono", monospace';
+    g.font = '550 ' + Math.min(16, Math.max(11, lab - 4)) + 'px "Geist", sans-serif';
     g.fillStyle = ink; g.textBaseline = 'middle'; g.textAlign = 'center';
     months.forEach(function (m) { g.fillText(m.label, m.x, m.y + lab * .46); });
     var rad = pitch * .395, all = true;
@@ -396,12 +395,8 @@ function snowCalendar(T, cv, box, done) {
 if (D.clock) slide('clock', D.clock.persona === 'night owl' ? { scene: 'scene-night', mood: 'night' } : { scene: D.clock.persona === 'early bird' ? 'scene-dawn' : 'scene-noon' }, function (s) {
   var K = D.clock, owl = K.persona === 'night owl', bird = K.persona === 'early bird';
   var head = lineNode(copy('clock', 0), 'hl'), quip = lineNode(copy('clock', 1), 'line quip');
-  var box = el('div', 'dial'), size = 300, c = size / 2, r0 = 66, rMax = 132;
+  var box = el('div', 'dial'), size = 300, c = size / 2, r0 = 64, rMax = 130;
   var svg = sv('svg', { viewBox: '0 0 ' + size + ' ' + size, role: 'img', 'aria-label': '24-hour clock of when you prompt' }, box);
-  var defs = sv('defs', {}, svg), rg = sv('radialGradient', { id: 'orb' }, defs);
-  sv('stop', { offset: '0%', 'stop-color': owl ? '#fff6ff' : '#fff8ec' }, rg); sv('stop', { offset: '55%', 'stop-color': owl ? '#d8ccff' : bird ? '#ffd2b0' : '#ffe9b0' }, rg); sv('stop', { offset: '100%', 'stop-color': owl ? '#d8ccff' : '#ffd2b0', 'stop-opacity': '0' }, rg);
-  var orb = sv('circle', { cx: c, cy: c, r: r0 - 16, fill: 'url(#orb)', class: 'orb' }, svg);
-  if (owl) sv('circle', { cx: c + 14, cy: c - 10, r: r0 - 30, class: 'bite' }, svg);
   var max = Math.max.apply(null, K.hours.concat([1])), bars = [];
   K.hours.forEach(function (v, h) {
     var a = (h / 24) * Math.PI * 2 - Math.PI / 2, len = 4 + Math.pow(v / max, .7) * (rMax - r0 - 4);
@@ -409,26 +404,23 @@ if (D.clock) slide('clock', D.clock.persona === 'night owl' ? { scene: 'scene-ni
     bars.push(l);
   });
   [[0, '12am'], [6, '6am'], [12, '12pm'], [18, '6pm']].forEach(function (p) {
-    var a = (p[0] / 24) * Math.PI * 2 - Math.PI / 2, t = sv('text', { x: c + Math.cos(a) * (rMax + 14), y: c + Math.sin(a) * (rMax + 14) + 3.5, 'text-anchor': 'middle' }, svg); t.textContent = p[1];
+    var a = (p[0] / 24) * Math.PI * 2 - Math.PI / 2, t = sv('text', { x: c + Math.cos(a) * (rMax + 8), y: c + Math.sin(a) * (rMax + 12) + 4.5, 'text-anchor': 'middle' }, svg); t.textContent = p[1];
   });
   var stars = [];
   if (owl) { var r = rng(5); for (var i = 0; i < 14; i++) { var st = sv('circle', { cx: (r() * size).toFixed(1), cy: (r() * size * .9).toFixed(1), r: (.6 + r() * 1.2).toFixed(2), class: 'star' }, svg); st.style.animationDelay = (r() * 3).toFixed(2) + 's'; stars.push(st); } }
-  var peak = K.peakHour === null ? null : el('div','peak-hour', 'peak · ' + hr(K.peakHour));
+  var peak = K.peakHour === null ? null : el('div', 'peak-hour', 'peak · ' + hr(K.peakHour));
   add(s, kicker('the clock'), head, box, peak, quip);
-  [head, quip].forEach(pre);
+  [head, quip, peak].forEach(pre);
   bars.forEach(function (b) { b.style.strokeDashoffset = reduced ? '0' : '1'; });
-  orb.style.opacity = reduced ? '' : '0';
   return {
     // night owl: nightcap, moon and heavy lids; early bird: a coffee mug; otherwise its little laptop
     buddy: { pose: owl ? { prop: 'nightcap', eyes: 'sleepy', mouth: 'none', fx: ['zzz'] } : bird ? { prop: 'mug', eyes: 'happy', mouth: 'smile' } : { prop: 'laptop', mouth: 'smile' },
-      at: corner('br', sz(.24, 84, 116), -.04, -.03), delay: 900 },
+      at: onEl(box, .5, .627, function () { return .395 * Math.min(box.offsetHeight, box.offsetWidth); }) },
     enter: function (T) {
       stagger(T, [head], 80, 0);
-      T.anim(orb, [{ opacity: 0, transform: 'scale(.6)' }, { opacity: 1, transform: 'none' }], { feel: 'soft', delay: 250 });
-      orb.style.opacity = '';
       bars.forEach(function (b, h) { T.anim(b, [{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { feel: 'settle', delay: 450 + h * 55 }); });
       T.at(450 + 24 * 55 + 200, function () { box.classList.add('lit'); });
-      stagger(T, [quip], 1900, 0);
+      stagger(T, [peak, quip], 1700, 120);
     }
   };
 });

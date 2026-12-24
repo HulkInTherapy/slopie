@@ -136,15 +136,17 @@ function countUp(scope, e, to, fmt, dur, delay, onTick) {
 /** Types text into an element at `cps` ms per character with a blinking caret, then calls done. */
 function typewrite(scope, e, text, msPerChar, delay, done) {
   var chars = Array.from(text), caret = el('span', 'caret'), node = document.createTextNode('');
-  e.textContent = ''; e.appendChild(node); e.appendChild(caret);
-  if (reduced) { node.nodeValue = text; if (done) done(); return; }
+  if (reduced) { e.textContent = text; if (done) done(); return; }
+  // The untyped rest is laid out from the start, unseen, so nothing around the text moves while it types.
+  var rest = el('span', '', text); rest.style.visibility = 'hidden';
+  e.textContent = ''; add(e, node, caret, rest);
   scope.at(delay || 0, function () {
     var i = 0, acc = 0;
     scope.every(function (now, dt) {
       acc += dt;
       var n = Math.min(chars.length, i + Math.floor(acc / msPerChar));
-      if (n > i) { acc -= (n - i) * msPerChar; i = n; node.nodeValue = chars.slice(0, i).join(''); }
-      if (i >= chars.length) { if (done) done(); return false; }
+      if (n > i) { acc -= (n - i) * msPerChar; i = n; node.nodeValue = chars.slice(0, i).join(''); rest.textContent = chars.slice(i).join(''); }
+      if (i >= chars.length) { rest.remove(); scope.at(1600, function () { caret.remove(); }); if (done) done(); return false; }
     });
   });
 }
