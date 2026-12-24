@@ -1,11 +1,11 @@
 {
   "contractVersion": 2,
   "version": "1.9.14",
-  "sourceRevision": "2557f74f242c66713b5d5d93bd2a44d7ae20f05e",
+  "sourceRevision": "46c7ccd23a95e94f9bd40ff5a6758aba7978a6e8",
   "files": {
     "dist/potsherd.js": {
-      "bytes": 3973366,
-      "sha256": "9a69300d7bab5aec4423c5731d58d3647fc7808969975e4a79c23560c226e47a"
+      "bytes": 4340041,
+      "sha256": "b289c7b1236051212cdc9b233467d7e9c57b04796e5bcfda8dcf1e7238f8d9d5"
     },
     "dist/audit-native-worker.js": {
       "bytes": 115061,
