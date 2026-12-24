@@ -11,6 +11,7 @@
  *   facts-v<N>/<sha1>.bin       SourceFacts of one file
  *   facts-v<N>/h-<sha1>.bin     parsed history.jsonl of one Claude root
  *   facts-v<N>/dictionary.bin   typo-fingerprint dictionary memo
+ *   facts-v<N>/t3-threads.bin   runs of finished T3 Code threads
  *
  * so an appended session rewrites one shard and the index instead of the whole
  * cache (the old single blob was ~35 MB on a large machine), and a shard is
@@ -24,10 +25,12 @@ import {serialize, deserialize} from 'node:v8';
 import {FACTS_VERSION, type HistoryData, type HistoryEntry, type SourceFacts} from './extract.js';
 import type {AuditHarness} from './contracts.js';
 import type {PrefixRelation, Probe} from './copy-prune.js';
+import {T3_STATES_VERSION, type T3ThreadStates} from '../sources/t3code.js';
 
 const DIR = `facts-v${FACTS_VERSION}`;
 const INDEX = 'index.bin';
 const DICTIONARY = 'dictionary.bin';
+const T3_THREADS = 't3-threads.bin';
 
 /** What the cache knows about a file without opening its shard (also what pruning needs). */
 export interface FactsMeta {file: string; /** Adapter sources: the facts' own file when `file` is a cache key. */ source?: string; shard: string; size: number; mtimeMs: number; tz?: string; harness: AuditHarness; sessionId: string; parentId: string | null; project: string | null}
@@ -123,14 +126,35 @@ export class FactsCache {
   external(key: string, size: number, mtimeMs: number, tz: string, read: () => Promise<SourceFacts>): Promise<SourceFacts> {
     const m = this.metas.get(key);
     if (m && m.size === size && m.mtimeMs === mtimeMs && m.tz === tz) { const hit = this.shard(m); if (hit) return Promise.resolve(hit); }
-    return read().then(facts => {
-      const stored = {...facts, size, mtimeMs, tz};
-      this.loaded.set(key, stored);
-      this.metas.set(key, {...metaOf(stored), file: key, shard: shardOf(key), source: facts.file});
-      this.dirtyShards.add(key);
-      this.indexDirty = true;
-      return facts;
-    });
+    return read().then(facts => { this.store(key, facts, size, mtimeMs, tz); return facts; });
+  }
+
+  /** Keeps facts under a key that is not their own file. */
+  store(key: string, facts: SourceFacts, size: number, mtimeMs: number, tz: string): void {
+    const stored = {...facts, size, mtimeMs, tz};
+    this.loaded.set(key, stored);
+    this.metas.set(key, {...metaOf(stored), file: key, shard: shardOf(key), source: facts.file});
+    this.dirtyShards.add(key);
+    this.indexDirty = true;
+  }
+
+  /** State of T3 threads that finished before the last scan (run ids, times and models; no text). */
+  t3Threads(): T3ThreadStates | undefined {
+    if (!this.dir) return undefined;
+    try {
+      const value = deserialize(fs.readFileSync(path.join(this.root, T3_THREADS))) as {version: number; threads: T3ThreadStates};
+      return value?.version === T3_STATES_VERSION && value.threads instanceof Map ? value.threads : undefined;
+    } catch { return undefined; }
+  }
+
+  saveT3Threads(threads: T3ThreadStates | null): void {
+    if (!this.dir) return;
+    const file = path.join(this.root, T3_THREADS);
+    try {
+      if (!threads?.size) { fs.rmSync(file, {force: true}); return; }
+      fs.mkdirSync(this.root, {recursive: true, mode: 0o700});
+      writeAtomic(file, serialize({version: T3_STATES_VERSION, threads}));
+    } catch { /* read again next time */ }
   }
 
   /** Cached facts when the file still has the same size and mtime (and story time zone). */

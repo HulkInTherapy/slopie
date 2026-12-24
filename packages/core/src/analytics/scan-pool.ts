@@ -6,6 +6,7 @@
  */
 import os from 'node:os';
 import {Worker, parentPort} from 'node:worker_threads';
+import {workerT3Reader, type T3Reader} from './t3-reader.js';
 import {extractFile, stripText, type NativeHarness, type SourceFacts} from './extract.js';
 
 export interface ScanJob {
@@ -32,6 +33,8 @@ export interface ScanExecutor {
   /** Calls `onResult` once per job, in completion order. */
   scan(jobs: readonly ScanJob[], onResult: (result: ScanResult) => void, signal: AbortSignal): Promise<void>;
   close(): Promise<void>;
+  /** A thread for T3 Code's database; absent when only inline reads are possible. */
+  t3?(maxBytes?: number): T3Reader;
 }
 
 const errorCode = (error: unknown) => (error instanceof Error && /^[a-z][a-z0-9_]{0,63}$/.test(error.message) ? error.message : 'source_unreadable');
@@ -66,6 +69,7 @@ export function createScanPool(entry: URL | string, threads = defaultThreads()):
     while (workers.length < count) workers.push(new Worker(entry, {stdout: false, stderr: false, resourceLimits: {maxOldGenerationSizeMb: 512}}));
   };
   return {
+    t3: maxBytes => workerT3Reader(entry, maxBytes),
     async scan(jobs, onResult, signal) {
       if (closed) throw new Error('scan_pool_closed');
       // Largest first, so the slowest files never start last; a compressed rollout decompresses to ~2x its size.

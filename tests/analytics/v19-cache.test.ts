@@ -1,6 +1,7 @@
 import {afterEach, describe, expect, it} from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import {possibleCopies} from '../../packages/core/src/analytics/copy-prune.js';
 import {cleanup, claudeAssistant, claudeUser, home, jsonl, run} from './v19-helpers.js';
 
 afterEach(cleanup);
@@ -55,5 +56,20 @@ describe('loading-screen progress detail (fields added, shape kept)', () => {
     expect(last.counts.automatedRuns).toBe(0);
     expect(last.harnesses.find(h => h.harness === 'claude')!.filesCached).toBe(5);
     expect(Object.keys(last).sort()).toEqual(['counts', 'elapsedMs', 'harnesses', 'stage']);
+  });
+});
+
+describe('possible copies', () => {
+  const A = '00000000-0000-4000-8000-00000000000a', B = '00000000-0000-4000-8000-00000000000b';
+  const live = [`/one/${A}.jsonl`, `/two/${A}.jsonl`, `/one/${B}.jsonl`, `/one/${B}/subagents/agent-7f.jsonl`, '/one/renamed.jsonl'].map(file => ({file, harness: 'claude'}));
+  const probe = (identity: string) => ({size: 1, mtimeMs: 1, harness: 'claude' as const, identity, head: '', tail: ''});
+  const names = (archived: Parameters<typeof possibleCopies>[1]) => { const may = possibleCopies(live, archived); return live.filter(f => may(f.file, f.harness)).map(f => f.file); };
+  it('are the files sharing a session id, plus any file whose name says nothing', () => {
+    expect(names([])).toEqual([live[0]!.file, live[1]!.file, live[4]!.file]);
+  });
+  it('include files an archive copy names, and everything when an archive copy names none', () => {
+    expect(names([probe(B)])).toContain(live[2]!.file);
+    expect(names([probe(`${B}:7f`)])).toContain(live[3]!.file);
+    expect(names([probe('')])).toHaveLength(live.length);
   });
 });
