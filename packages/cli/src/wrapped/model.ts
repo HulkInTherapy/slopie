@@ -74,6 +74,7 @@ export const PERSONALITIES: Readonly<Record<PersonalityId, PersonalityDef & {lin
 /* ── the view-model ─────────────────────────────────────────────────────── */
 
 export interface WrappedData {
+  tools?: AuditSnapshot['tools'];
   v: typeof WRAPPED_VERSION;
   /** "2026", or "all time" for --all. */
   label: string;
@@ -381,6 +382,7 @@ export function wrappedModel(snapshot: AuditSnapshot, o: WrappedOptions = {}): W
     tiers: TIERS.map((x, i) => ({id: x.id, name: x.hidden && tier < i ? '???' : x.name, min: x.min, minShort: x.min ? shortNumber(x.min) : '0', hidden: !!x.hidden})),
     tierLine: COPY.tokens.tier[TIERS[tier]!.id] ?? '',
     bill,
+    ...(snapshot.tools?.total ? {tools: snapshot.tools} : {}),
     calendar: {start: days[0] ?? '', counts, span: year !== null ? 'year' : 'last 53 weeks', activeDays, streak, busiest},
     clock: datedPrompts === 0 ? null : {hours, peakHour: story?.rhythm.peakHour ?? null, persona, lateNightPct: late, after10Pct, beforeNinePct,
       angriestHour: numOf(owl, 'angriest_hour') ?? numOf(owl, 'angriestHour'), calmestHour: numOf(owl, 'calmest_hour') ?? numOf(owl, 'calmestHour')},

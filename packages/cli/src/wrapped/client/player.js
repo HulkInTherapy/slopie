@@ -70,7 +70,7 @@ function go(n) {
   if (S[cur] && S[cur].cfg.share) closeShare();
   if (cur === 0 && n > 0) Music.begin(); // leaving hello is always a gesture (the Start button, a key, a tap)
   Music.mood(MOODS[s.id] || (s.cfg.mood === 'night' ? 'night' : 'calm'));
-  card.setAttribute('data-mood', s.cfg.mood || '');
+  card.setAttribute('data-mood', isDark() && s.cfg.mood || '');
   card.setAttribute('data-slide', s.id);
   setScene(s.cfg.scene, { cls: s.cfg.cls && /mirror/.test(s.cfg.cls) ? 'mirror' : '' });
   stage.appendChild(node);
@@ -83,7 +83,7 @@ function go(n) {
   var T = scope;
   T.every(function () { node.classList.add('on'); if (curRes.enter) curRes.enter(T); return false; });
   syncProgress();
-  var nx = S[n + 1]; if (nx && nx.cfg.scene) T.at(1600, function () { prewarmScene(nx.cfg.scene); });
+  document.getElementById('chapter').textContent = n ? String(n + 1).padStart(2, '0') + ' / ' + S.length : 'wrapped';
   chime();
 }
 /** The lofi bed (music.js): it starts with a 2.5 s fade on the first gesture past hello, never before. */

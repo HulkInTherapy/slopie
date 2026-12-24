@@ -33,7 +33,7 @@ function setIcon(btn, name) { btn.textContent = ''; btn.appendChild(icon(name));
 function bigNum(text, cls) { var n = el('div', 'num' + (cls ? ' ' + cls : ''), text); n.style.setProperty('--len', String(Math.max(2, text.length))); return n; }
 /** Doto "dots fade in": the weight axis grows the dots while the value counts up. */
 function dotIn(T, n, to, fmt, delay, dur) {
-  if (reduced) { n.textContent = fmt(to); return; }
+  if (reduced) { n.style.opacity = ''; n.textContent = fmt(to); return; }
   n.style.opacity = '0';
   T.at(delay || 0, function () {
     n.style.opacity = '';
@@ -104,6 +104,8 @@ slide('hello', { scene: 'scene-dawn', hold: true, noBar: true }, function (s) {
     });
   }
   var text = add(el('div', 'hello-text'), greet, l1, l2, go_, note, sources, appDetails);
+  var summary = add(el('div', 'opening-stats'), el('span', '', int(D.totals.prompts) + ' prompts'), el('span', '', int(D.totals.sessions) + ' sessions'));
+  text.insertBefore(summary, go_);
   add(s, stageBox, text);
   [hero.el, greet, l1, l2, go_, note].forEach(pre);
   return {
@@ -179,7 +181,7 @@ slide('tokens', { scene: 'scene-sky', dur: 9000 }, function (s) {
   [pre1, post, tline, stamp].forEach(pre); num.style.opacity = '0';
   return {
     // stars in its eyes while the number swarms in
-    buddy: { pose: { eyes: 'star', mouth: 'grin', fx: ['sparkles'] }, at: function (r) { var z = clamp(r.width * .2, 72, 104); return { x: r.width * .9 - z, y: r.height * .58 - z * .82, s: z }; }, delay: 300 },
+    buddy: { pose: { eyes: 'star', mouth: 'grin', fx: ['sparkles'] }, at: corner('br', sz(.18, 54, 76), -.03, 0), delay: 300 },
     enter: function (T) {
       stagger(T, [pre1], 80, 0);
       var sb = s.getBoundingClientRect(), nb = num.getBoundingClientRect(), cs = getComputedStyle(num);
@@ -304,7 +306,12 @@ slide('days', { scene: 'scene-snowfield', dur: 8200 }, function (s) {
   var head = lineNode(copy('days', 0), 'hl'), quip = lineNode(copy('days', 1), 'line quip'), note = copy('days', 2) ? lineNode(copy('days', 2), 'minor') : null;
   var box = el('div', 'snowcal'), cv = el('canvas');
   box.appendChild(cv);
-  add(s, kicker('showed up'), head, box, quip, note);
+  var panel = el('div', 'calendar-panel');
+  var key = add(el('div', 'scale-key'), el('span', '', 'daily prompts'), el('span', '', 'less'));
+  for (var i = 1; i <= 5; i++) key.appendChild(el('i'));
+  key.appendChild(el('span', '', 'more'));
+  cv.setAttribute('role','img'); cv.setAttribute('aria-label', D.calendar.activeDays + ' active days, longest streak ' + D.calendar.streak + ' days');
+  add(s, kicker('activity'), head, add(panel, box, key), quip, note);
   [head, quip, note].forEach(pre);
   return {
     buddy: { pose: { prop: 'winter', mouth: 'smile' }, at: corner('br', sz(.24, 84, 116), -.04, -.04), delay: 400 },
@@ -334,6 +341,7 @@ function snowCalendar(T, cv, box, done) {
   var W = box.clientWidth, labW = 30, n = rows.length, pitch = Math.min((W - labW) / 31, 13), H = n * pitch + 6;
   var g = fitCanvas(cv, W, H), r = rng(253), ink = tok('--muted'), acc = tok('--accent'), dark = isDark();
   var lv = dark ? ['rgba(238,240,255,.16)', '#5b6bff', '#7f8cff', '#a59dff', '#d2b8ff', '#ffc2e0'] : ['rgba(26,29,43,.09)', '#c9d4ff', '#a9b6ff', '#8592ff', '#6372f5', '#4c5bf0'];
+  Array.prototype.forEach.call(box.parentNode.querySelectorAll('.scale-key i'), function (dot, i) { dot.style.background = lv[i+1]; });
   cells.forEach(function (c, i) {
     c.tx = labW + c.col * pitch + pitch / 2; c.ty = c.row * pitch + pitch / 2 + 3;
     c.x = c.tx + (r() - .5) * 40; c.y = -10 - r() * 80; c.vy = 0; c.t0 = c.row * 150 + r() * 500; c.ph = r() * 6.28; c.land = 0;
@@ -345,7 +353,7 @@ function snowCalendar(T, cv, box, done) {
     g.clearRect(0, 0, W, H);
     g.font = '400 10px "Departure Mono", ui-monospace, monospace'; g.fillStyle = ink; g.textBaseline = 'middle';
     labels.forEach(function (l, i) { g.fillText(l, 0, i * pitch + pitch / 2 + 3); });
-    var rad = pitch * .34, all = true;
+    var rad = pitch * .395, all = true;
     for (var i = 0; i < cells.length; i++) {
       var c = cells[i];
       if (!reduced && !c.land) {
@@ -356,7 +364,10 @@ function snowCalendar(T, cv, box, done) {
       }
       var squash = c.land && !reduced ? Math.max(0, 1 - (el - c.land) / 220) : 0;
       g.fillStyle = lv[c.l];
-      g.beginPath(); g.ellipse(c.x, c.y + squash * rad * .25, rad * (1 + squash * .35), rad * (1 - squash * .3), 0, 0, 6.2832); g.fill();
+      g.beginPath();
+      if (g.roundRect) g.roundRect(c.x - rad, c.y - rad, rad * 2, rad * (2 - squash * .4), rad * .4);
+      else g.rect(c.x - rad, c.y - rad, rad * 2, rad * 2);
+      g.fill();
     }
     if (all && !finished) { finished = true; glowAt = el; if (done) done(); }
     if (finished && be - bs >= 2) {
@@ -391,7 +402,8 @@ if (D.clock) slide('clock', D.clock.persona === 'night owl' ? { scene: 'scene-ni
   });
   var stars = [];
   if (owl) { var r = rng(5); for (var i = 0; i < 14; i++) { var st = sv('circle', { cx: (r() * size).toFixed(1), cy: (r() * size * .9).toFixed(1), r: (.6 + r() * 1.2).toFixed(2), class: 'star' }, svg); st.style.animationDelay = (r() * 3).toFixed(2) + 's'; stars.push(st); } }
-  add(s, kicker('the clock'), head, box, quip);
+  var peak = K.peakHour === null ? null : el('div','peak-hour', 'peak · ' + hr(K.peakHour));
+  add(s, kicker('the clock'), head, box, peak, quip);
   [head, quip].forEach(pre);
   bars.forEach(function (b) { b.style.strokeDashoffset = reduced ? '0' : '1'; });
   orb.style.opacity = reduced ? '' : '0';

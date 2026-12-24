@@ -7,7 +7,7 @@
  * The folder's manifest.json lists the files (an array of names, or of {file|name|path}, or {files|assets: …});
  * without one, every file in the folder is considered. Recognised names:
  *
- *   emblem-<id>.(webp|png)       personality emblems, transparent    ≤ 440 px   (a page carries only its own)
+ *   (night-)emblem-<id>.(webp|png)       personality emblems, transparent    ≤ 440 px   (a page carries only its own)
  *   scene-<name>.(webp|png|jpg)  soft background scenes              ≤ 720 px
  *   hero-2026-(light|dark).*     the sculpted year numerals          ≤ 880 px
  *   grain-tile.png               the 256 px stipple tile             kept as PNG when ≤ 80 KB
@@ -27,7 +27,9 @@ const out = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'packa
 
 /** kind: [match, max px (long side), quality, budget bytes] */
 const KINDS = [
-  ['emblem', /^emblem-[a-z0-9-]+\.(webp|png)$/, 440, 88, 48_000],
+  ['emblem', /^(?:night-)?emblem-[a-z0-9-]+\.(webp|png)$/, 440, 88, 48_000],
+  ['snow', /^snow-(light|night)\.webp$/, 1440, 87, 92_000],
+  ['guide', /^(?:night-)?guide\.webp$/, 340, 85, 40_000],
   ['scene', /^scene-[a-z0-9-]+\.(webp|png|jpe?g)$/, 720, 80, 60_000],
   ['hero', /^hero-2026-(light|dark)\.(webp|png)$/, 880, 88, 90_000],
 ];

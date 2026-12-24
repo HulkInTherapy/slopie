@@ -14,7 +14,7 @@ if (D.models) slide('models', { scene: null, cls: 'glass-room' }, function (s) {
     rest.appendChild(li);
   });
   add(podium, top, rest);
-  add(s, kicker('top model'), head, podium, quip);
+  add(s, kicker('prompt share'), head, podium, quip);
   var rows = Array.prototype.slice.call(rest.children);
   [head, quip, top].concat(rows).forEach(pre);
   return {
@@ -34,7 +34,41 @@ if (D.models) slide('models', { scene: null, cls: 'glass-room' }, function (s) {
   };
 });
 
-/* ── 7. manners: speech bubbles pop, then settle around the counts ───── */
+/* Recorded calls, with custom names kept private. */
+if (D.tools && D.tools.total) slide('tools', { scene: 'scene-sky', dur: 10500 }, function (s) {
+  var data = D.tools, title = el('h2', 'hl', 'your agents made ');
+  add(title, el('span', 'dn', int(data.total)), document.createTextNode(data.total === 1 ? ' tool call.' : ' tool calls.'));
+  var panel = el('div', 'tool-panel'), list = el('ol', 'tool-list');
+  var names = data.distinct ? int(data.distinct) + (data.distinct === 1 ? ' tool identified' : ' tools identified') : 'recorded calls';
+  add(panel, add(el('div', 'tool-caption'), el('span', '', names), el('span', '', 'calls')), list);
+  var grouped = 0;
+  data.rows.forEach(function (row) {
+    if (row.name === 'Other tools' || row.name === 'MCP tools') { grouped += row.calls; return; }
+    if (list.children.length >= 5) return;
+    var item = el('li'), bar = el('i'), proportion = row.calls / data.total;
+    bar.style.width = Math.max(.6, 100 * proportion) + '%';
+    add(item, el('span', 'tool-name', row.name), el('span', 'tool-n', int(row.calls)),
+      add(el('div', 'tool-track'), bar));
+    list.appendChild(item);
+  });
+  if (!list.children.length) list.appendChild(el('li', 'minor', 'No public tool names in these logs.'));
+  var top = list.querySelector('.tool-name'), line = el('p', 'line quip');
+  if (top) {
+    var first = data.rows.find(function (r) { return r.name === top.textContent; });
+    line.textContent = top.textContent + ' accounted for ' + (first.calls * 100 < data.total ? 'under 1' : Math.round(first.calls * 100 / data.total)) + '% of calls.';
+  }
+  var detail = el('p', 'minor', 'Recorded calls only.' + (grouped ? ' ' + int(grouped) + ' private or unnamed calls included in the total.' : ''));
+  add(s, kicker('most used tools'), title, panel, top ? line : null, detail);
+  return {
+    buddy: { pose: { prop: 'hard-hat', mouth: 'smile' }, at: corner('br', sz(.18, 56, 78), -.02, .005) },
+    enter: function (T) {
+      Array.prototype.forEach.call(list.querySelectorAll('i'), function (b, i) {
+        if (!reduced) T.anim(b, [{transform:'scaleX(0)'}, {transform:'scaleX(1)'}], {delay: i * 100, dur: 650, fill:'backwards'});
+      });
+    }
+  };
+});
+
 if (D.manners) slide('manners', { scene: 'scene-noon', cls: 'mirror' }, function (s) {
   var M = D.manners, f = M.fbombs, t = M.thanks, sweet = t > f;
   var head = lineNode(copy('manners', 0), 'hl'), quip = lineNode(copy('manners', 1), 'line quip');
@@ -170,7 +204,7 @@ if (D.lengths) slide('length', { scene: 'scene-sky', cls: 'mirror' }, function (
     var t = sv('text', { x: e[0], y: H + 20, 'text-anchor': e[2], class: 'mn' }, svg); t.textContent = e[1];
   });
   add(scroll, el('i', 'rod'), sheet, el('i', 'rod b'));
-  add(s, kicker('longer prompts'), head, scroll, quip);
+  add(s, kicker('prompt length'), head, scroll, quip);
   [head, quip].forEach(pre);
   ln.style.strokeDashoffset = reduced ? '0' : '1';
   dots.forEach(function (g) { g.style.opacity = reduced ? '' : '0'; });
@@ -196,7 +230,7 @@ if (D.priciest) slide('priciest', { scene: 'scene-spotlight', dur: 8000 }, funct
   var num = bigNum('$' + int(P.usd));
   var card = P.quote ? noteCard(P.quote, day(P.day) + (P.model ? ' · ' + P.model.toLowerCase() : ''), 'pri') : null;
   add(s, kicker('priciest prompt'), lead, coinBox, num, quip, card);
-  [lead, quip, card, coin, shadow].forEach(pre); num.style.opacity = '0';
+  [lead, quip, card, coin, shadow, num].forEach(pre);
   return {
     buddy: { pose: { prop: 'monocle', brows: 'raised', mouth: 'worried', fx: ['sweat-drop'] }, at: corner('bl', sz(.22, 80, 108), .03, -.01), delay: 1400 },
     enter: function (T) {
@@ -225,6 +259,7 @@ if (D.projects) slide('projects', { scene: null, cls: 'desk' }, function (s) {
   var deck = el('div', 'deck'), cards = [], edge = el('div', 'deck-edge'), extra = Math.max(0, P.total - P.top.length);
   for (var i = 0; i < Math.min(14, Math.ceil(extra / 6)); i++) edge.appendChild(el('i'));
   if (extra) edge.appendChild(el('span', 'more', '+ ' + int(extra) + ' more'));
+  deck.style.setProperty('--count', P.top.length);
   deck.appendChild(edge);
   P.top.forEach(function (p, i) {
     var c = el('div', 'icard'); c.style.setProperty('--i', String(i));
@@ -312,7 +347,8 @@ function galaxy(T, V, M, counter, done) {
   counts.forEach(function (cnt, mi) {
     var r0 = null, r1 = 0;
     for (var j = 0; j < cnt; j++, idx++) {
-      var rad = Math.sqrt(rMin * rMin + (rMax * rMax - rMin * rMin) * (idx + .5) / N), a = idx * GOLD;
+      var singleRing = !M.months.length && N <= 32;
+      var rad = singleRing ? (rMin + rMax) / 2 : Math.sqrt(rMin * rMin + (rMax * rMax - rMin * rMin) * (idx + .5) / N), a = singleRing ? idx * Math.PI * 2 / N : idx * GOLD;
       dots.push({ x: Math.cos(a) * rad, y: Math.sin(a) * rad, a: a, rad: rad, m: mi, tw: r() < .09 });
       if (r0 === null) r0 = rad; r1 = rad;
     }
@@ -418,16 +454,11 @@ slide('personality', { scene: pr.scene === 'night' ? 'scene-night' : 'scene-snow
   }
   function front() {
     var f = el('div', 'face front rar-' + pr.rarity), emb = el('div', 'emb');
-    var key = 'emblem-' + pr.id.replace(/_/g, '-');
-    loadImg(key, function (img) {
-      if (img) {
-        // the soft drop shadow is baked in once (a CSS filter here would re-render through the 3D flip)
-        var st = stippled(img, 400, 400, .4), cnv = document.createElement('canvas'); cnv.width = cnv.height = 440;
-        var cg = cnv.getContext('2d'); cg.shadowColor = 'rgba(76,91,240,.25)'; cg.shadowBlur = 22; cg.shadowOffsetY = 14; cg.drawImage(st, 20, 6, 400, 400);
-        cnv.className = 'emb-img'; emb.appendChild(cnv);
-      }
-      else emb.appendChild(miniFigure({ prop: 'crown', mouth: 'grin' }, 'emb-fig'));
-    });
+    var img = el('img', 'emb-img');
+    img.alt = '';
+    img.onerror = function () { img.replaceWith(miniFigure({ prop: 'crown', mouth: 'grin' }, 'emb-fig')); };
+    img.src = ASSET[emblemKey(isDark())] || '';
+    emb.appendChild(img);
     if (pr.rarity === 'legendary') f.appendChild(el('div', 'ribbon', 'legendary'));
     add(f, el('div', 'foil'), emb, el('div', 'pname', pr.name.toLowerCase()), el('p', 'pline', pr.line), add(el('div', 'pmeta'), el('span', 'rarity', pr.rarity), el('span', 'code', pr.code)));
     var chips = el('div', 'chips'); pr.traits.forEach(function (t) { chips.appendChild(el('span', '', t)); }); f.appendChild(chips);

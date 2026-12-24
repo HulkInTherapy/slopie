@@ -49,8 +49,8 @@ describe('review fixes', () => {
   it('1: the share images draw counts and fixed labels only; no typed text reaches the canvas', () => {
     const body = /\nfunction renderShare\(wide, scaleTo, keys, options\) \{([\s\S]*?)\n\}\n/.exec(CLIENT)![1]!;
     for (const typedField of ['D.talk', 'D.projects', 'D.priciest', 'D.last', '.quote', 'first.text', '.phrase', 'petName', 'nudge']) expect(body, typedField).not.toContain(typedField);
-    // the one prompt-related line is the first prompt's time, never its text
-    expect(body).toContain("'  ·  first prompt ' + D.first.when");
+    expect(body).not.toContain('D.first');
+    expect(body).not.toContain('D.tools.rows');
   });
 
   it('2: wrapped --json is an allowlist: no quotes, phrases, nudge words or git name; project aliases only', () => {

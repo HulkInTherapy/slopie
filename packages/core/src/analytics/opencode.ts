@@ -50,6 +50,26 @@ export function openPrompts(schema:AuditOpenSchema,id:string,maxRecords:number,m
 export function openUsageMetadata(schema:AuditOpenSchema,id:string,reader:AuditSqliteSnapshot,maxRecords=1000000,maxBytes=64*1024*1024):{records:Record<string,unknown>[];gaps:string[]}{
  if(!schema.parts&&!schema.v2)return {records:[],gaps:['opencode_native_usage_unavailable']};const fork=forkFilter(schema,id),c=schema.messages.columns,data=quote(c.content!),projection=schema.v2?`CASE WHEN json_valid(${data}) THEN json_object('role',${quote(c.role!)},'model',json_extract(${data},'$.model'),'modelID',json_extract(${data},'$.modelID'),'providerID',json_extract(${data},'$.providerID'),'tokens',json_extract(${data},'$.tokens'),'time',json_extract(${data},'$.time'),'cost',json_extract(${data},'$.cost')) ELSE NULL END`:`CASE WHEN length(CAST(${data} AS BLOB))<=1048576 THEN ${data} ELSE NULL END`,rows=reader.db.prepare(`SELECT ${col(c.id,'id')},${col(c.created,'created')},${projection} data FROM ${quote(schema.messages.table)} WHERE ${quote(c.session!)}=? ${fork.sql} ORDER BY ${schema.v2?'seq,':c.created?quote(c.created)+',':''}${c.id?quote(c.id):'rowid'} LIMIT ?`).iterate(id,...fork.params,maxRecords+1) as IterableIterator<{id:unknown;data:unknown;created:unknown}>;
  const records:Record<string,unknown>[]=[],gaps:string[]=[];let bytes=0;for(const row of rows){if(records.length>=maxRecords){gaps.push('opencode_usage_records_limit');break;}if(typeof row.data!=='string'){gaps.push('opencode_usage_record_bytes_limit');continue;}bytes+=Buffer.byteLength(row.data);if(bytes>maxBytes){gaps.push('opencode_usage_bytes_limit');break;}try{const message=JSON.parse(row.data) as Record<string,unknown>;records.push({type:'message',id:String(row.id),timestamp:typeof (message.time as Record<string,unknown>|undefined)?.created==='number'?new Date((message.time as {created:number}).created).toISOString():typeof row.created==='number'?new Date(row.created).toISOString():null,message,content:[]});}catch{gaps.push('opencode_usage_record_invalid');}}
+ // Project invocation metadata only. Tool bodies and results stay in SQLite.
+ const pc = schema.parts?.columns;
+ const src = pc ? quote(pc.content!) : 'item.value';
+ const from = pc ? quote(schema.parts!.table) : 'session_message, json_each(session_message.data, \'$.content\') item';
+ const where = pc ? quote(pc.message!) + '=?' : "session_message.id=? AND item.type='object'";
+ const query = reader.db.prepare(`SELECT json_extract(${src},'$.callID') callID,
+   substr(json_extract(${src},'$.tool'),1,256) tool, json_extract(${src},'$.id') id
+   FROM ${from} WHERE ${where} AND CASE WHEN json_valid(${src}) THEN
+     json_extract(${src},'$.type')='tool' AND coalesce(json_extract(${src},'$.synthetic'),0)=0
+     AND coalesce(json_extract(${src},'$.ignored'),0)=0 ELSE 0 END LIMIT ?`);
+ let remaining = maxRecords;
+ for (const record of records) {
+   if ((record.message as Record<string, unknown>).role !== 'assistant') continue;
+   for (const part of query.iterate(record.id, remaining + 1) as Iterable<Record<string, unknown>>) {
+     if (!remaining) { gaps.push('opencode_tool_records_limit'); break; }
+     remaining--;
+     (record.content as unknown[]).push({type:'tool', ...part});
+   }
+   if (!remaining) break;
+ }
  return {records,gaps:[...new Set(gaps)]};
 }
 /** Observed user role inputs are independent of assistant/tool body capture limits. */

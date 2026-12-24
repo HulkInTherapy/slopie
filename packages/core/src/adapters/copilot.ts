@@ -599,6 +599,7 @@ function absorb(
       // truncated. Kept as a call of its own rather than discarded.
       b.toolCalls.push({
         name,
+        resultOnly: true,
         input: '',
         ...(result !== undefined ? { result } : {}),
         ...(isError ? { isError: true } : {}),

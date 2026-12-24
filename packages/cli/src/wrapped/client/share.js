@@ -1,121 +1,108 @@
 // share: the two share images (story 1080×1920, wide 1600×900) and the share page. Counts and fixed labels
 // plus the name chosen for the card.
 function sharePal(dark) {
-  // contrast: ink and labels are >= 4.5:1 on both the paper and the panel (checked in tests/wrapped/page.test.ts)
-  return (dark === undefined ? isDark() : dark) ? { paper: '#070a1f', paper2: '#101a5c', ink: '#eef0ff', label: '#b8bde8', line: 'rgba(238,240,255,.18)', acc: '#b9a8ff', onAcc: '#070a1f', glow: '#ff9ec7',
-    milk: 'rgba(170,180,255,.10)', chip: 'rgba(170,180,255,.10)', chipRim: 'rgba(238,240,255,.22)', chipSolid: '#1a2160', sheen: 'rgba(238,240,255,.10)', panelSolid: '#2a3170', cellOn: '#cdbfff', cellOff: 'rgba(238,240,255,.12)',
-    blobs: [['#b9a8ff', .08, .1, .45, .26], ['#ff9ec7', .95, .9, .4, .16], ['#4c5bf0', .6, .2, .5, .22]], grain: .12, blend: 'screen', dark: true,
-    wash: [['#b9a8ff', .10, .12, .1], ['#ff9ec7', .06, .9, .05], ['#4c5bf0', .22, .5, 1.05]] }
-    : { paper: '#f4f5f9', paper2: '#eef0fb', ink: '#1a1d2b', label: '#555b70', line: 'rgba(26,29,43,.16)', acc: '#4c5bf0', onAcc: '#ffffff', glow: '#f6b8c4',
-    milk: 'rgba(255,255,255,.42)', chip: 'rgba(255,255,255,.6)', chipRim: 'rgba(255,255,255,.95)', chipSolid: '#f7f7fc', sheen: 'rgba(255,255,255,.5)', panelSolid: '#ebe8f4', cellOn: '#4c5bf0', cellOff: 'rgba(26,29,43,.09)',
-    blobs: [['#cdbdf6', .06, .1, .42, .55], ['#ffd2b0', .96, .88, .42, .5], ['#bfd8ff', .7, .05, .45, .5], ['#f6b8c4', .2, .95, .35, .35]], grain: .10, blend: 'multiply', dark: false,
-    wash: [['#cdbdf6', .34, .1, .06], ['#bfd8ff', .36, .92, .1], ['#ffd2b0', .3, .08, .98], ['#f6b8c4', .22, .95, .9]] };
+  return (dark === undefined ? isDark() : dark)
+    ? {dark: true, paper: '#070a1f', paper2: '#101a5c', ink: '#e6edff', label: '#c5d5f6', line: 'rgba(238,240,255,.18)',
+      acc: '#b9a8ff', onAcc: '#070a1f', chipSolid: '#1a2160', panelSolid: '#172950', cellOff: 'rgba(238,240,255,.12)', grain: .12, blend: 'screen'}
+    : {dark: false, paper: '#f4f5f9', paper2: '#e4edff', ink: '#233965', label: '#455780', line: 'rgba(26,29,43,.16)',
+      acc: '#4c5bf0', onAcc: '#ffffff', chipSolid: '#f7f7fc', panelSolid: '#e9efff', cellOff: 'rgba(26,29,43,.09)', grain: .10, blend: 'multiply'};
 }
 var shareImgs = {};
-function shareKeys(dark) { return ['emblem-' + pr.id.replace(/_/g, '-'), (dark === undefined ? isDark() : dark) ? 'hero-2026-dark' : 'hero-2026-light', 'mascot-hero']; }
+function shareKeys(dark) {
+  var night = dark === undefined ? isDark() : dark;
+  return [emblemKey(night), night ? 'hero-2026-dark' : 'hero-2026-light', snowKey(night), 'mascot-hero'];
+}
 function shareAssets(cb, keys) {
   keys = keys || shareKeys();
   var left = keys.length;
   keys.forEach(function (k) { loadImg(k, function (img) { shareImgs[k] = img; if (--left === 0) cb(keys); }); });
 }
 
-/**
- * The share images: story 1080×1920 and wide 1600×900. Counts and fixed labels only, plus the name chosen for
- * the card. Layout runs on a cursor and records every box it fills, so decoration (frost specks) only ever
- * lands in empty paper, never on text or the calendar. The numbers and calendar sit on one calm frosted
- * panel in the theme's own colours.
- */
+// Both formats share the same type scale within each row and the same colour
+// key. Only aggregate counts, fixed labels and the editable name leave the page.
 function renderShare(wide, scaleTo, keys, options) {
   var W = wide ? 1600 : 1080, H = wide ? 900 : 1920, k = scaleTo ? scaleTo / W : 1, cv = document.createElement('canvas'), t = sharePal(options && options.dark);
   cv.width = Math.round(W * k); cv.height = Math.round(H * k);
   var g = cv.getContext('2d'); g.scale(k, k);
   keys = keys || [];
-  var emblem = shareImgs[keys[0]], hero = shareImgs[keys[1]], busy = [];
-  function claim(x, y, w, h) { busy.push([x, y, w, h]); }
-  // paper and a soft pastel wash in the corners (no scene: nothing busy behind the numbers)
-  if (t.dark) { var bg = g.createRadialGradient(W * .5, H * 1.05, 0, W * .5, H * .7, Math.max(W, H)); bg.addColorStop(0, t.paper2); bg.addColorStop(1, t.paper); g.fillStyle = bg; }
-  else g.fillStyle = t.paper;
-  g.fillRect(0, 0, W, H);
-  t.wash.forEach(function (w) { var rr = Math.max(W, H) * .55, wg = g.createRadialGradient(W * w[2], H * w[3], 0, W * w[2], H * w[3], rr); wg.addColorStop(0, rgba(w[0], w[1])); wg.addColorStop(1, rgba(w[0], 0)); g.fillStyle = wg; g.fillRect(0, 0, W, H); });
-
-  var name = options ? options.name : shareName;
-  var who = name ? name.toUpperCase() + '’S' : 'YOUR', label = who + ' ' + (D.year !== null ? D.year : 'WRAPPED');
+  var emblem = shareImgs[keys[0]] || shareImgs['mascot-hero'], hero = shareImgs[keys[1]], snow = shareImgs[keys[2]];
+  var name = (options ? options.name : shareName) || 'My agents';
+  var ink = t.ink, label = t.label;
+  var tones = {
+    common: ['#d4ceef','#675980'], rare: ['#9fdcff','#165591'],
+    epic: ['#dcc1ff','#644097'], legendary: ['#ffe3a2','#80521d']
+  }[pr.rarity];
+  var accent = tones[t.dark ? 0 : 1];
   function sp(px) { if ('letterSpacing' in g) g.letterSpacing = px + 'px'; }
   function mono(sz, col, align) { g.font = '400 ' + sz + 'px "Departure Mono", ui-monospace, monospace'; g.fillStyle = col; g.textAlign = align || 'left'; sp(sz * .08); }
-  function display(sz, col, align) { g.font = '440 ' + sz + 'px "Bricolage Grotesque", ui-sans-serif, sans-serif'; g.fillStyle = col; g.textAlign = align || 'left'; sp(-sz * .02); }
+  function display(sz, col, align) { g.font = '560 ' + sz + 'px "Bricolage Grotesque", ui-sans-serif, sans-serif'; g.fillStyle = col; g.textAlign = align || 'left'; sp(-sz * .02); }
   function dots(sz, col, align) { g.font = '600 ' + sz + 'px "Doto", ui-monospace, monospace'; g.fillStyle = col; g.textAlign = align || 'left'; sp(0); }
   function body(sz, col, align) { g.font = '400 ' + sz + 'px "Geist", ui-sans-serif, sans-serif'; g.fillStyle = col; g.textAlign = align || 'left'; sp(0); }
   /** The largest size (≤ size) at which `text` fits maxW in the font setFont(size) picks. */
   function fitSize(text, setFont, maxW, size, min) { min = min || 14; setFont(size); var w = g.measureText(text).width; if (w > maxW) size = Math.max(min, Math.floor(size * maxW / w)); setFont(size); while (g.measureText(text).width > maxW && size > min) setFont(--size); return size; }
-  function wrap(text, maxW) {
-    var ws = text.split(' '), lines = [], cur = '';
-    ws.forEach(function (w) { var x = cur ? cur + ' ' + w : w; if (g.measureText(x).width > maxW && cur) { lines.push(cur); cur = w; } else cur = x; });
-    if (cur) lines.push(cur);
-    return lines;
+  function box(x, y, w, h, r, fill) {
+    g.beginPath();
+    if (g.roundRect) g.roundRect(x, y, w, h, r); else g.rect(x, y, w, h);
+    if (fill) { g.fillStyle = fill; g.fill(); }
+    g.lineWidth = 2; g.strokeStyle = t.dark ? 'rgba(216,233,255,.36)' : 'rgba(255,255,255,.9)'; g.stroke();
   }
-  function rrect(x, y, w, h, r) { g.beginPath(); if (g.roundRect) g.roundRect(x, y, w, h, r); else g.rect(x, y, w, h); }
-  function pillW(txt, sz) { mono(sz, t.ink); return g.measureText(txt.toUpperCase()).width + sz * 1.8; }
-  function pill(txt, x, y, sz, filled) {
-    var w = pillW(txt, sz), h = sz * 2.1;
-    rrect(x, y, w, h, h / 2);
-    if (filled) { g.fillStyle = t.acc; g.fill(); g.fillStyle = t.onAcc; }
-    else { g.fillStyle = t.dark ? 'rgba(238,240,255,.06)' : 'rgba(255,255,255,.7)'; g.fill(); g.lineWidth = 2; g.strokeStyle = t.line; g.stroke(); g.fillStyle = t.ink; }
-    g.textBaseline = 'middle'; g.fillText(txt.toUpperCase(), x + sz * .9, y + h / 2 + 1); g.textBaseline = 'alphabetic';
-    claim(x, y, w, h);
-    return w;
+  function fade(x, y, w, stops) {
+    var grad = g.createLinearGradient(x, y, x + w, y);
+    stops.forEach(function (c, i) { grad.addColorStop(i / (stops.length - 1), c); });
+    return grad;
   }
-  function pills(cx, y, sz, align) {
-    var items = [[tierName, true], [pr.rarity, false], [pr.code, false]], gp = sz * .6;
-    var total = items.reduce(function (a, it) { return a + pillW(it[0], sz); }, 0) + gp * (items.length - 1), x = align === 'center' ? cx - total / 2 : cx;
-    items.forEach(function (it) { x += pill(it[0], x, y, sz, it[1]) + gp; });
-    return sz * 2.1;
+  function title(text, cx, y, width, size) {
+    var z = fitSize(text, function (v) { display(v, ink); }, width, size, 34);
+    display(z, fade(cx - width / 2, y, width, t.dark ? ['#a6dbff', ink, '#e4c6ef'] : ['#265786', ink, '#735275']), 'center');
+    g.fillText(text, cx, y, width);
   }
-  function emblemAt(cx, cy, s) {
-    var glow = g.createRadialGradient(cx, cy, 0, cx, cy, s * .72);
-    glow.addColorStop(0, rgba(pr.palette[0], t.dark ? .42 : .4)); glow.addColorStop(.6, rgba(pr.palette[1], .14)); glow.addColorStop(1, rgba(pr.palette[1], 0));
-    g.fillStyle = glow; g.fillRect(cx - s, cy - s, s * 2, s * 2);
-    if (emblem) g.drawImage(stippled(emblem, Math.round(s), Math.round(s), .35), cx - s / 2, cy - s / 2, s, s);
-    else if (shareImgs['mascot-hero']) g.drawImage(shareImgs['mascot-hero'], cx - s * .36, cy - s * .36, s * .72, s * .72);
-    claim(cx - s * .42, cy - s * .42, s * .84, s * .84);
+  function portrait(cx, cy, size) {
+    if (!emblem) return;
+    var ratio = size / Math.max(emblem.width, emblem.height), w = emblem.width * ratio, h = emblem.height * ratio;
+    g.save(); g.translate(cx, cy + h * .445); g.scale(1, .13);
+    var shadow = g.createRadialGradient(0, 0, 0, 0, 0, w * .54);
+    shadow.addColorStop(0, t.dark ? '#050822' : '#8c9cce'); shadow.addColorStop(1, 'rgba(64,71,143,0)');
+    g.fillStyle = shadow; g.fillRect(-w, -w, w * 2, w * 2); g.restore();
+    g.drawImage(emblem, cx - w / 2, cy - h / 2, w, h);
   }
-  function heroAt(x, y, w) {
-    if (!hero) return 0;
-    var h = w * hero.naturalHeight / hero.naturalWidth; g.drawImage(hero, x, y, w, h); claim(x, y + h * .12, w, h * .76); return h;
+  function rarity(x, y, w, h) {
+    box(x, y, w, h, h / 2, fade(x, y, w, [t.dark ? '#213665' : '#f8fbff', t.dark ? '#0b1238' : '#f3f6ff',
+      t.dark ? '#101839' : '#edf4ff', rgba(tones[0], t.dark ? .34 : .9)]));
+    var word = pr.rarity.slice(0, 1).toUpperCase() + pr.rarity.slice(1);
+    display(h * .46, accent, 'right');
+    var end = x + w - h * .38, gem = end - g.measureText(word).width - h * .34;
+    g.fillText(word, end, y + h * .58);
+    mono(h * .19, label, 'right'); g.fillText(pr.code, end, y + h * .83);
+    g.save(); g.translate(gem, y + h * .42); g.scale(h / 100, h / 100);
+    g.fillStyle = accent;
+    var marks = {common:'M0 -18 Q3 -3 18 0 Q3 3 0 18 Q-3 3 -18 0 Q-3 -3 0 -18',
+      rare:'M-20 -7 L-11 -16 H11 L20 -7 L0 17Z M-11 -7 L0 10 L11 -7Z',
+      epic:'M0 -22 L17 0 L0 22 L-17 0Z M0 -12 L-8 0 L0 12 L8 0Z',
+      legendary:'M-24 -15 L-11 -4 L0 -21 L11 -4 L24 -15 L18 10 H-18Z M-17 14 H17 V18 H-17Z'};
+    g.fill(new Path2D(marks[pr.rarity]), 'evenodd'); g.restore();
+    title(tierName, x + (gem - x) / 2, y + h * .635, gem - x - h * .84, h * .41);
   }
   var bill = D.bill, stats = [[D.tokens.short, 'tokens']];
-  if (bill) stats.push(['$' + int(bill.usd), 'at api prices']);
+  if (bill) stats.push(['$' + int(bill.usd), 'est. API cost']);
   stats.push([int(D.calendar.activeDays), 'active days']);
-  var tierName = D.tiers[D.tokens.tier].name, chips = (D.chips || []).slice(0, 3);
-  // the caption under the calendar carries the first prompt's time (never its text)
-  var cap = 'your year in days' + (D.first ? '  ·  first prompt ' + D.first.when : '');
+  var tierName = D.tiers[D.tokens.tier].name, chips = [
+    {v: int(D.calendar.streak), l: 'day streak'}, {v: short(D.totals.prompts), l: 'prompts'},
+    D.tools ? {v: short(D.tools.total), l: 'tool calls'} : {v: short(D.totals.sessions), l: 'sessions'}
+  ];
   /** One column per stat, fixed gaps, one shared auto-fit size so no number ever touches its neighbour. */
   function statRow(x, y, w, big, lab, gap) {
     var cw = (w - gap * (stats.length - 1)) / stats.length, sz = big;
-    stats.forEach(function (st) { sz = Math.min(sz, fitSize(st[0], function (z) { dots(z, t.ink, 'center'); }, cw * .86, big, 24)); });
+    stats.forEach(function (st) { sz = Math.min(sz, fitSize(st[0], function (z) { display(z, t.ink, 'center'); }, cw * .86, big, 24)); });
     var ls = lab;
     stats.forEach(function (st) { ls = Math.min(ls, fitSize(st[1].toUpperCase(), function (z) { mono(z, t.label, 'center'); }, cw, lab, 12)); });
     stats.forEach(function (st, i) {
       var cx = x + i * (cw + gap) + cw / 2;
-      dots(sz, t.ink, 'center'); g.fillText(st[0], cx, y + sz * .78);
+      display(sz, t.ink, 'center'); g.fillText(st[0], cx, y + sz * .78);
       mono(ls, t.label, 'center'); g.fillText(st[1].toUpperCase(), cx, y + sz * .78 + ls * 2.3);
       if (i) { g.fillStyle = t.line; g.fillRect(x + i * (cw + gap) - gap / 2 - 1, y + sz * .05, 2, sz * .78 + ls * 2); }
     });
     return sz * .78 + ls * 2.3;
   }
-  function calGrid(x, y, w) {
-    var cal = D.calendar.counts, dow = new Date(D.calendar.start + 'T00:00:00Z').getUTCDay(), cols = Math.ceil((cal.length + dow) / 7), cw = w / cols, r = cw * .3;
-    var mx = Math.max.apply(null, cal.concat([1]));
-    for (var i = 0; i < cal.length; i++) {
-      var p = i + dow, cx = x + Math.floor(p / 7) * cw + cw / 2, cy = y + (p % 7) * cw + cw / 2;
-      if (cal[i]) { g.fillStyle = t.cellOn; g.globalAlpha = .55 + .45 * Math.sqrt(cal[i] / mx); rrect(cx - r * 1.25, cy - r * 1.25, r * 2.5, r * 2.5, r * .8); g.fill(); g.globalAlpha = 1; }
-      else { g.fillStyle = t.cellOff; g.beginPath(); g.arc(cx, cy, r * .9, 0, 6.2832); g.fill(); }
-    }
-    return cw * 7;
-  }
-  /**
-   * The facts as one row of small frosted chips: a Doto value over a tiny mono label. One shared auto-fit size
-   * per row (values and labels each), so a long value shrinks the row instead of touching its neighbour.
-   */
   function chipRow(x, y, w, big, lab, gap) {
     if (!chips.length) return 0;
     var n = chips.length, cw = (w - gap * (n - 1)) / n, pad = big * .34, vs = big, ls = lab;
@@ -126,119 +113,71 @@ function renderShare(wide, scaleTo, keys, options) {
     var h = pad + vs * .8 + ls * .9 + ls * 1.6 + pad * .9;
     chips.forEach(function (c, i) {
       var cx = x + i * (cw + gap);
-      rrect(cx, y, cw, h, Math.min(28, h * .26)); g.fillStyle = t.chip; g.fill(); g.lineWidth = 2; g.strokeStyle = t.chipRim; g.stroke();
       dots(vs, t.ink, 'center'); g.fillText(c.v, cx + cw / 2, y + pad + vs * .8);
       mono(ls, t.label, 'center'); g.fillText(c.l.toUpperCase(), cx + cw / 2, y + pad + vs * .8 + ls * 1.6 + ls * .4);
-      claim(cx, y, cw, h);
     });
     return h;
   }
-  /**
-   * The frosted panel: milky glass over the card itself. Soft pastel glows sit behind it, the paper under it is
-   * blurred into frost, then a milk layer, a sheen along the top and a bright rim. It reads as part of the
-   * card, not a sticker on it, and the text on it keeps its contrast.
-   */
-  function panel(x, y, w, h) {
-    var R = Math.min(48, h * .14);
-    t.blobs.forEach(function (b) {
-      var bx = x + w * b[1], by = y + h * b[2], br = w * b[3], bgr = g.createRadialGradient(bx, by, 0, bx, by, br);
-      bgr.addColorStop(0, rgba(b[0], b[4])); bgr.addColorStop(1, rgba(b[0], 0)); g.fillStyle = bgr; g.fillRect(bx - br, by - br, br * 2, br * 2);
+  function details(x, y, w, h) {
+    box(x, y, w, h, 40, fade(x, y, w, t.dark ? ['#172950','#101637','#1e1a3d'] : ['#f9fbff','#e9efff','#f6faff']));
+    chipRow(x + 10, y + 9, w - 20, wide ? 46 : 54, wide ? 19 : 22, 6);
+    var grid = D.calendar, start = Date.parse(grid.start + 'T00:00:00Z'), counts = grid.counts;
+    var margin = 34, left = x + margin, right = x + w - margin, top = y + h * .455;
+    g.fillStyle = t.line; g.fillRect(left, top - 23, right - left, 2);
+    var offset = new Date(start).getUTCDay() || 0, cols = Math.max(53, Math.ceil((offset + counts.length) / 7));
+    var dx = (right - left) / cols, dy = (h * .39) / 7, peak = Math.max.apply(null, counts.concat([1]));
+    var sorted = counts.filter(Boolean).sort(function (a,b) { return a-b; });
+    var levels = [.25, .5, .75, .92].map(function (p) { return sorted[Math.floor(sorted.length * p)]; });
+    counts.forEach(function (n, i) {
+      var col = Math.floor((i + offset) / 7), row = (i + offset) % 7;
+      var px = left + col * dx, py = top + row * dy;
+      g.fillStyle = n ? accent : t.cellOff;
+      g.globalAlpha = n && n !== peak ? .42 + .13 * levels.filter(function (v) { return n > v; }).length : 1;
+      g.beginPath();
+      if (g.roundRect) g.roundRect(px, py, dx - 3, dy - 3, 2.5); else g.rect(px, py, dx - 3, dy - 3);
+      g.fill(); g.globalAlpha = 1;
     });
-    g.save(); g.shadowColor = t.dark ? 'rgba(0,0,0,.35)' : 'rgba(70,78,150,.14)'; g.shadowBlur = 70; g.shadowOffsetY = 26;
-    rrect(x, y, w, h, R); g.fillStyle = t.dark ? 'rgba(12,16,48,.3)' : 'rgba(255,255,255,.3)'; g.fill(); g.restore();
-    // frost: what is under the glass, blurred (where canvas filters exist; elsewhere the paper is already soft)
-    var pad = 60, kx = cv.width / W, tmp = document.createElement('canvas');
-    tmp.width = Math.max(1, Math.round((w + 2 * pad) * kx)); tmp.height = Math.max(1, Math.round((h + 2 * pad) * kx));
-    tmp.getContext('2d').drawImage(cv, Math.round((x - pad) * kx), Math.round((y - pad) * kx), tmp.width, tmp.height, 0, 0, tmp.width, tmp.height);
-    g.save(); rrect(x, y, w, h, R); g.clip();
-    if ('filter' in g) g.filter = 'blur(' + Math.round(26) + 'px) saturate(1.15)';
-    g.drawImage(tmp, x - pad, y - pad, w + 2 * pad, h + 2 * pad);
-    g.filter = 'none';
-    g.fillStyle = t.milk; g.fillRect(x, y, w, h);
-    var sheen = g.createLinearGradient(0, y, 0, y + h * .45); sheen.addColorStop(0, t.sheen); sheen.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = sheen; g.fillRect(x, y, w, h * .45);
-    var edge = g.createRadialGradient(x + w / 2, y + h / 2, Math.min(w, h) * .3, x + w / 2, y + h / 2, Math.max(w, h) * .62);
-    edge.addColorStop(0, 'rgba(255,255,255,0)'); edge.addColorStop(1, t.dark ? 'rgba(200,210,255,.07)' : 'rgba(255,255,255,.35)');
-    g.fillStyle = edge; g.fillRect(x, y, w, h);
-    g.restore();
-    var rim = g.createLinearGradient(x, y, x + w * .6, y + h);
-    rim.addColorStop(0, t.dark ? 'rgba(238,240,255,.42)' : 'rgba(255,255,255,1)'); rim.addColorStop(1, t.dark ? 'rgba(238,240,255,.08)' : 'rgba(255,255,255,.45)');
-    rrect(x + 1, y + 1, w - 2, h - 2, R - 1); g.lineWidth = 2; g.strokeStyle = rim; g.stroke();
-    claim(x, y, w, h);
-  }
-  /** Panel contents: stats, a divider, the caption and the calendar. Returns the height it used. */
-  function panelBody(x, y, w, pad, big, lab, capSz, dry) {
-    var save = g.getTransform ? null : null, h = 0;
-    if (dry) {
-      var cal = D.calendar.counts, dow = new Date(D.calendar.start + 'T00:00:00Z').getUTCDay(), cols = Math.ceil((cal.length + dow) / 7);
-      var cw = (w - 2 * pad) / stats.length, sz = big;
-      stats.forEach(function (st) { sz = Math.min(sz, fitSize(st[0], function (z) { dots(z, t.ink, 'center'); }, (cw - pad * .6) * .86, big, 24)); });
-      return pad + sz * .78 + lab * 2.3 + pad * .9 + capSz * 1.9 + (w - 2 * pad) / cols * 7 + pad * .8;
+    mono(wide ? 17 : 20, label);
+    var caption = grid.span === 'year' ? 'DAILY PROMPTS' : 'PROMPTS · LAST 53 WEEKS';
+    g.fillText(caption, left, y + h - 24);
+    if (sorted.length) {
+      g.textAlign = 'right';
+      var at = new Date(start + counts.indexOf(peak) * 86400000).toISOString().slice(0,10);
+      g.fillText('PEAK  ' + day(at).toUpperCase() + ' · ' + int(peak), right, y + h - 24, w * .46);
     }
-    h = pad;
-    h += statRow(x + pad, y + h, w - 2 * pad, big, lab, pad * .6);
-    h += pad * .9 - capSz * .2;
-    g.fillStyle = t.line; g.fillRect(x + pad, y + h - pad * .45, w - 2 * pad, 2);
-    mono(capSz, t.label); g.fillText(cap.toUpperCase(), x + pad, y + h + capSz); h += capSz * 1.9;
-    h += calGrid(x + pad, y + h, w - 2 * pad);
-    return h + pad * .8;
   }
-  /** Frost specks and a few four-point sparkles, only where nothing else is. */
-  function decorate() {
-    var r = rng(2026 + (wide ? 1 : 0)), n = 0, cols = t.dark ? ['#ffffff', '#b9a8ff', '#ff9ec7'] : ['#9aa6f5', '#cdbdf6', '#f6b8c4'];
-    function free(x, y, rad) { var pad = rad + 18; for (var i = 0; i < busy.length; i++) { var b = busy[i]; if (x > b[0] - pad && x < b[0] + b[2] + pad && y > b[1] - pad && y < b[1] + b[3] + pad) return false; } return x > pad && y > pad && x < W - pad && y < H - pad; }
-    for (var tries = 0; tries < 400 && n < (wide ? 34 : 46); tries++) {
-      var x = r() * W, y = r() * H, big = r() < .16, rad = big ? 9 + r() * 7 : 1.5 + r() * 2.5;
-      if (!free(x, y, rad)) continue; n++;
-      g.fillStyle = cols[n % cols.length]; g.globalAlpha = big ? .55 : .35 + r() * .35;
-      if (big) { g.beginPath(); for (var i = 0; i < 4; i++) { var a = i * Math.PI / 2; g.lineTo(x + Math.cos(a) * rad, y + Math.sin(a) * rad); g.lineTo(x + Math.cos(a + Math.PI / 4) * rad * .24, y + Math.sin(a + Math.PI / 4) * rad * .24); } g.closePath(); g.fill(); }
-      else { g.beginPath(); g.arc(x, y, rad, 0, 6.2832); g.fill(); }
+  g.fillStyle = t.paper; g.fillRect(0, 0, W, H);
+  if (snow) {
+    var scale = Math.max(W / snow.width, H / snow.height), sw = snow.width * scale, sh = snow.height * scale;
+    g.drawImage(snow, wide ? 0 : (W - sw) * .15, wide ? (H - sh) / 2 : 0, sw, wide ? sh : 1250);
+    if (!wide) {
+      var veil = g.createLinearGradient(0, 882, 0, 1240);
+      veil.addColorStop(0, rgba(t.paper, 0)); veil.addColorStop(1, t.dark ? '#070a20' : '#e4edff');
+      g.fillStyle = veil; g.fillRect(0, 882, W, H - 882);
     }
-    g.globalAlpha = 1;
   }
-  function footer(x, y, sz) {
-    g.fillStyle = t.ink; g.font = '400 ' + sz + 'px "Departure Mono", ui-monospace, monospace'; g.textAlign = 'left'; sp(0); g.fillText('npx slopie', x, y);
-    mono(sz * .75, t.label, 'right'); g.fillText('100% LOCAL', W - x, y);
-    claim(0, y - sz * 1.2, W, sz * 1.6);
-  }
-  if (!wide) {
-    var m = 84;
-    mono(26, t.ink); g.fillText(label, m, 120); mono(26, t.label, 'right'); g.fillText('SLOPIE', W - m, 120); claim(0, 86, W, 50);
-    var y = 128 + heroAt((W - 720) / 2, 120, 720) * .8;
-    var foot = 1872, pm = 60, pw = W - 2 * pm, ph = panelBody(pm, 0, pw, 60, 128, 26, 23, true), py = foot - 70 - ph;
-    // measure, then share what is left between the blocks: the emblem is the hero, no dead gap anywhere
-    var s1 = fitSize(pr.name.toLowerCase(), function (z) { display(z, t.ink, 'center'); }, W - 2 * m, 120, 48);
-    body(34, t.label, 'center'); var tl = wrap(pr.line, 860).slice(0, 2);
-    var chipH = chips.length ? 64 * .34 * 1.9 + 64 * .8 + 20 * 2.5 : 0;
-    var fixed = s1 * .8 + 20 + tl.length * 46 + 24 * 2.1 + chipH, room = py - y - fixed;
-    var es = clamp(room - 60, 400, 560), gap = (room - es * .9) / 5;
-    emblemAt(W / 2, y + gap * .6 + es * .45, es); y += gap * .6 + es * .9 + gap * .9;
-    display(s1, t.ink, 'center'); g.fillText(pr.name.toLowerCase(), W / 2, y + s1 * .8); claim(m, y, W - 2 * m, s1); y += s1 * .8 + 20;
-    body(34, t.label, 'center');
-    tl.forEach(function (ln, i) { g.fillText(ln, W / 2, y + 34 + i * 46); claim(m, y + i * 46, W - 2 * m, 46); });
-    y += tl.length * 46 + gap * .9;
-    y += pills(W / 2, y, 24, 'center') + gap * 1.15;
-    if (chips.length) chipRow(m, y, W - 2 * m, 64, 20, 22);
-    panel(pm, py, pw, ph); panelBody(pm, py, pw, 60, 128, 26, 23);
-    footer(m, foot, 28);
+  box(16, 16, W - 32, H - 32, 34);
+  var hx = wide ? 143 : 65, hy = wide ? 69 : 58, hw = wide ? 414 : 272;
+  if (hero && D.year === 2026) g.drawImage(hero, hx, hy, hw, hw * hero.height / hero.width);
+  else title(D.label, hx + hw / 2, hy + hw * .29, hw, hw * .37);
+  display(wide ? 32 : 46, ink, wide ? 'left' : 'right'); g.fillText('slopie', wide ? 62 : W - 74, wide ? 69 : 105);
+  mono(wide ? 22 : 25, label, 'right'); g.fillText('WRAPPED', W - 74, wide ? 69 : 147);
+  var cx = wide ? 350 : 540;
+  portrait(cx, wide ? 495 : 710, wide ? 436 : 494);
+  title(pr.name, cx, wide ? 778 : 1010, wide ? 595 : 930, wide ? 53 : 66);
+  if (wide) {
+    title(name, 1110, 174, 805, 98);
+    rarity(696, 229, 830, 108);
+    statRow(688, 380, 848, 58, 20, 12);
+    details(677, 504, 864, 319);
   } else {
-    var L = 80, x = 720, maxW = W - x - 60;
-    mono(22, t.ink); g.fillText(label, L, 84); mono(22, t.label, 'right'); g.fillText('SLOPIE', W - L, 84); claim(0, 56, W, 40);
-    // a smaller year so the emblem can be the hero of the left column
-    var hw = 480, hh = heroAt(L + (560 - hw) / 2 + 20, 104, hw);
-    emblemAt(L + 300, 104 + hh * .8 + 238, 480);
-    var s2 = fitSize(pr.name.toLowerCase(), function (z) { display(z, t.ink); }, maxW, 96, 40); display(s2, t.ink);
-    var yy = 120 + s2 * .8; g.fillText(pr.name.toLowerCase(), x - 4, yy); claim(x, 120, maxW, s2);
-    body(26, t.label); yy += 14;
-    wrap(pr.line, maxW).slice(0, 2).forEach(function (ln) { yy += 36; g.fillText(ln, x, yy); claim(x, yy - 28, maxW, 36); });
-    yy += 26; yy += pills(x, yy, 18);
-    var wfoot = 864, px0 = x - 24, pw2 = W - 80 - px0, wph = panelBody(px0, 0, pw2, 38, 88, 18, 15, true), wpy = wfoot - 46 - wph;
-    var wchip = chips.length ? 46 * .34 * 1.9 + 46 * .8 + 15 * 2.5 : 0, wgap = (wpy - yy - wchip) / 2;
-    if (chips.length) chipRow(px0, yy + wgap, pw2, 46, 15, 16);
-    panel(px0, wpy, pw2, wph); panelBody(px0, wpy, pw2, 38, 88, 18, 15);
-    footer(L, wfoot, 22);
+    title(name, 540, 365, 944, 118);
+    rarity(58, 1060, 964, 132);
+    statRow(50, 1244, 980, 72, 24, 18);
+    details(44, 1414, 992, 400);
   }
-  decorate();
+  mono(wide ? 18 : 23, label); g.fillText('npx slopie wrapped', 66, H - 45);
+  mono(wide ? 16 : 20, label, 'right'); g.fillText('100% LOCAL', W - 66, H - 45);
   // the frost grain, last
   if (grainTile) { g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = t.grain; g.globalCompositeOperation = t.blend; g.fillStyle = g.createPattern(grainTile, 'repeat'); g.fillRect(0, 0, cv.width, cv.height); g.restore(); }
   return cv;

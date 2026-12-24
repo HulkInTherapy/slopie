@@ -359,3 +359,53 @@ describe('Wrapped scan', () => {
     expect(cached.verifiedReads).toBe(0);
   });
 });
+
+describe('recorded tool invocations', () => {
+  it('counts calls once across copies and forks, respects filters, and keeps private strings out of facts', () => {
+    const {dirs, write} = home();
+    const claude = extractFile(write(path.join(dirs.claude, 'session.jsonl'), [
+      user('p1', 'hello'),
+      ...[1, 2].map(() => ({type: 'assistant', timestamp: at(2), message: {id: 'a', content: [
+        {type: 'tool_use', id: 'secret-call-id', name: 'Bash', input: {command: 'hidden-command'}},
+        {type: 'tool_use', id: 'b', name: 'mcp__private_server__foo'},
+        {type: 'tool_use', id: 'c', name: 'mcp__private_server__bar'},
+      ]}})),
+      user('p3', [{type: 'tool_result', tool_use_id: 'secret-call-id', content: 'hidden-result'}]),
+    ]), 'claude');
+    expect(JSON.stringify(claude.toolCalls)).not.toMatch(/secret-call-id|private_server|hidden-/);
+    const codex = extractFile(write(path.join(dirs.codex, 'session.jsonl'), [
+      {type: 'session_meta', payload: {id: 's', cwd: '/work/app'}},
+      {type: 'event_msg', payload: {type: 'task_started', turn_id: 'external-import-1'}},
+      {type: 'response_item', timestamp: at(1), payload: {type: 'function_call', name: 'Read', call_id: 'imported'}},
+      {type: 'event_msg', payload: {type: 'task_started', turn_id: 'live'}},
+      {type: 'response_item', timestamp: at(4), payload: {type: 'function_call', name: 'exec_command', arguments: 'a'.repeat(6000), call_id: 'd'}},
+      {type: 'response_item', timestamp: at(5), payload: {type: 'custom_tool_call', name: 'apply_patch', call_id: 'e'}},
+      {type: 'response_item', timestamp: at(5), payload: {type: 'function_call_output', call_id: 'd'}},
+    ]), 'codex');
+    const pi = extractFile(write(path.join(dirs.pi, 'session.jsonl'), [
+      {type: 'session', id: 'pi', cwd: '/ignored'},
+      {type: 'message', timestamp: at(6), message: {role: 'assistant', content: [{type: 'toolCall', id: 'f', name: 'read'}]}},
+    ]), 'pi');
+    expect(pi.toolCalls?.[0]?.label).toBe('Read');
+    const summary = (from: number | null) => aggregate({
+      sources: [claude, {...claude, file: 'copy'}, codex, {...codex, sessionId: 'fork', forkedFrom: 's'}, pi],
+      history: [], historyFile: null, scope: {harnesses: ['claude', 'codex', 'pi'], project: null, eventFrom: from, asOf: null, timezone: 'UTC'},
+      policy: {ignored: p => p === '/ignored', forgotten: new Set()}, book: new PriceBook(), codexFastDefault: false, snapshotId: 'tools',
+    }).tools;
+    expect(summary(null)).toEqual({total: 5, distinct: 5, rows: [
+      {name: 'MCP tools', calls: 2}, {name: 'apply_patch', calls: 1}, {name: 'Bash', calls: 1}, {name: 'exec_command', calls: 1},
+    ]});
+    expect(summary(Date.parse(at(5)))).toEqual({total: 1, distinct: 1, rows: [{name: 'apply_patch', calls: 1}]});
+    expect(summary(Date.parse(at(7)))).toBeUndefined();
+  });
+
+  it('returns the same calls on an append as a clean scan, leaving the cached facts untouched', () => {
+    const {dirs, write} = home();
+    const call = (id: string) => ({type: 'response_item', timestamp: at(1), payload: {type: 'function_call', name: 'exec_command', call_id: id}});
+    const file = write(path.join(dirs.codex, 'append.jsonl'), [{type: 'session_meta', payload: {id: 'append'}}, call('1')]);
+    const original = extractFile(file, 'codex');
+    fs.appendFileSync(file, jsonl([call('2')]));
+    expect(extractFile(file, 'codex', {}, original).toolCalls).toEqual(extractFile(file, 'codex').toolCalls);
+    expect(original.toolCalls).toHaveLength(1);
+  });
+});

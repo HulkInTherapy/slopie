@@ -33,7 +33,10 @@ const words = [32, 28, 41, 37, 52, 48, 66, 81, 95, 120, 151, 189];
 story.cards.push({id: 'prompt_length_evolution', kind: 'trend', section: 'craft', headline: '', support: '', numbers: {ratio: 5.9},
   chart: {type: 'line', series: [{name: 'median words', points: words.map((y, i) => ({x: `2026-${String(i + 1).padStart(2, '0')}`, y}))}]},
   confidence: 1, wow: 1, surprise: 1, score: 1, rank: 0, public: null});
-const page = renderWrappedPage(wrappedModel({...snap, activity}, {year: 2026, name: 'Robin'}));
+const page = renderWrappedPage(wrappedModel({...snap, activity, tools: {total: 28410, distinct: 14, rows: [
+  {name: 'Bash', calls: 10625}, {name: 'Read', calls: 7970}, {name: 'Edit', calls: 4150},
+  {name: 'Grep', calls: 2650}, {name: 'Write', calls: 1580}, {name: 'MCP tools', calls: 1435},
+]}}, {year: 2026, name: 'Robin'}));
 const out = process.env['WRAPPED_DEMO_OUT'] ?? 'wrapped-demo.html';
 fs.writeFileSync(out, page);
 console.log('wrote', out);

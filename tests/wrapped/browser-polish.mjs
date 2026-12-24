@@ -29,7 +29,7 @@ function variant(html, change) {
 
 async function show(page, id) {
   const card = page.locator('#card');
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 24; i++) {
     const current = await card.getAttribute('data-slide');
     if (current === id) break;
     if (current === 'share') {
@@ -51,6 +51,8 @@ test('Wrapped polish on the synthetic demo', async t => {
   const browser = await chromium.launch({executablePath: process.env.CHROME_EXECUTABLE});
   t.after(() => browser.close());
   const page = await browser.newPage({reducedMotion: 'reduce'});
+  await page.addInitScript(() => localStorage.setItem('slopie.muted','1'));
+  page.on('pageerror', err => { throw err; });
 
   await t.test('first and last quotes use Geist and keep the original case', async () => {
     await page.goto(pathToFileURL(demo).href);
@@ -63,6 +65,18 @@ test('Wrapped polish on the synthetic demo', async t => {
       assert.match(quote.font, /^Geist\b/);
       assert.deepEqual({text: quote.text, size: quote.size, casing: quote.casing}, {text: excerpt, size: '17px', casing: 'none'});
     }
+  });
+
+  await t.test('the tool chapter ranks public labels and keeps the full recorded count', async () => {
+    await page.goto(pathToFileURL(demo).href);
+    await show(page, 'tools');
+    assert.match(await page.locator('.s-tools .hl').innerText(), /28,410 tool calls/);
+    assert.deepEqual(await page.locator('.tool-name').allTextContents(), ['Bash', 'Read', 'Edit', 'Grep', 'Write']);
+    assert.equal(await page.locator('.tool-n').first().textContent(), '10,625');
+    await show(page, 'priciest');
+    const price = page.locator('.s-priciest .num');
+    await price.waitFor();
+    assert.equal(await price.evaluate(el => getComputedStyle(el).opacity), '1');
   });
 
   await t.test('inline Doto headline numbers meet 4.5:1 on the paper in both themes', async () => {
@@ -198,7 +212,7 @@ test('Wrapped polish on the synthetic demo', async t => {
         window.teamPaints = 0;
         const clear = CanvasRenderingContext2D.prototype.clearRect;
         CanvasRenderingContext2D.prototype.clearRect = function (...args) {
-          if (this.canvas.matches('.orbits > canvas')) window.teamPaints++;
+          if (this.canvas.matches('.orbits canvas.field')) window.teamPaints++;
           return clear.apply(this, args);
         };
       });
@@ -220,14 +234,14 @@ test('Wrapped polish on the synthetic demo', async t => {
       await tab.addInitScript(() => {
         window.ringRadii = [];
         window.teamSprites = 0;
-        const arc = CanvasRenderingContext2D.prototype.arc;
         const draw = CanvasRenderingContext2D.prototype.drawImage;
-        CanvasRenderingContext2D.prototype.arc = function (x, y, r, ...rest) {
-          if (this.canvas.matches('.orbits > canvas')) window.ringRadii.push(r);
-          return arc.call(this, x, y, r, ...rest);
-        };
         CanvasRenderingContext2D.prototype.drawImage = function (...args) {
-          if (this.canvas.matches('.orbits > canvas')) window.teamSprites++;
+          if (this.canvas.matches('.orbits canvas.field')) {
+            const [, x, y, w, h] = args;
+            const center = this.canvas.width / this.getTransform().a / 2;
+            window.ringRadii.push(Math.round(Math.hypot(x + w / 2 - center, y + h / 2 - center)));
+            window.teamSprites++;
+          }
           return draw.apply(this, args);
         };
       });

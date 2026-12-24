@@ -6,6 +6,7 @@
  * the audit can price, so they contribute no usage at all: their cost is
  * unknown (source `usage: 'unavailable'`, gap `usage_not_recorded`), never $0.
  */
+import {recordTool} from './tools.js';
 import fs from 'node:fs';
 import * as cursor from '../adapters/cursor.js';
 import * as gemini from '../adapters/gemini.js';
@@ -48,6 +49,10 @@ export async function adapterFacts(harness: AdapterHarness, source: SessionSourc
   const touch = (at: number | null) => { if (at === null) return; if (facts.firstAt === null || at < facts.firstAt) facts.firstAt = at; if (facts.lastAt === null || at > facts.lastAt) facts.lastAt = at; };
   for (const e of parsed.exchanges) {
     const at = time(e.ts);
+    for (const [i, t] of e.toolCalls.entries()) {
+      if (t.resultOnly) continue;
+      recordTool(facts, at, e.id + ':' + i, t.name);
+    }
     const c = classifyText(e.userText ?? '');
     const kind = source.isSidechain || e.isSidechain ? 'excluded' : c.kind;
     facts.prompts.push({key: `${harness}:${e.id}`, at, project: facts.project, kind, reason: kind === 'excluded' && c.kind === 'human' ? 'subagent_parent_written' : c.reason,

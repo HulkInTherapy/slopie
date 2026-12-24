@@ -54,6 +54,7 @@ export function publicWrapped(d: WrappedData) {
       models: app.models.map(m => ({provider: m.provider, model: m.model, runs: m.runs}))}))} : {}),
     tokens: {...d.tokens}, tier: d.tiers[d.tokens.tier]?.name ?? null, tiers: d.tiers.map(t => ({...t})),
     bill: d.bill ? {usd: d.bill.usd, exact: d.bill.exact, activeMonths: d.bill.activeMonths, multiple: d.bill.multiple, monthly: d.bill.monthly.map(m => ({...m}))} : null,
+    ...(d.tools ? {tools: {total: d.tools.total, distinct: d.tools.distinct, rows: d.tools.rows.map(({name, calls}) => ({name, calls}))}} : {}),
     calendar: {start: d.calendar.start, span: d.calendar.span, counts: [...d.calendar.counts], activeDays: d.calendar.activeDays, streak: d.calendar.streak, busiest: d.calendar.busiest ? {...d.calendar.busiest} : null},
     clock: d.clock ? {hours: [...d.clock.hours], peakHour: d.clock.peakHour, persona: d.clock.persona, lateNightPct: d.clock.lateNightPct, after10Pct: d.clock.after10Pct,
       beforeNinePct: d.clock.beforeNinePct, angriestHour: d.clock.angriestHour, calmestHour: d.clock.calmestHour} : null,
