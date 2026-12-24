@@ -73,7 +73,6 @@ ${CSS}\n${COMPANION}</style>
 <div class="ctl"><button id="pause" class="ico" aria-label="Pause" aria-pressed="false"></button><button id="sound" class="ico" aria-label="Sound" aria-pressed="false"></button><button id="theme" class="ico" data-act="theme" aria-label="Light or dark"></button></div></header>
 <main id="stage"></main>
 <canvas id="fx" aria-hidden="true"></canvas>
-<footer id="foot"><button id="share" class="pill quiet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4m0 0L8 8m4-4 4 4M5 12v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg><span>share this</span></button><span id="hint">\u2190 \u2192 move \u00b7 space pause \u00b7 100% local</span></footer>
 </div>
 <section id="share-view" aria-label="share your year"></section>
 <header id="share-top"><button id="back" class="ico" aria-label="Back to the story"></button><span class="brand">slopie</span><div class="ctl"><button id="theme2" class="ico" data-act="theme" aria-label="Light or dark"></button></div></header>

@@ -76,7 +76,8 @@ function drawSquiggles(T, root0, delay) {
 /* ── 0. hello ─────────────────────────────────────────────────────────── */
 slide('hello', { scene: 'scene-dawn', hold: true, noBar: true }, function (s) {
   var stageBox = el('div', 'hello-stage'), hero = Hero();
-  add(stageBox, hero.el);
+  var welcome = el('div','welcome-spot');
+  add(stageBox, hero.el, welcome);
   var greet = el('h1', 'greet'), name = el('span', 'name', me.name);
   name.contentEditable = 'plaintext-only';
   if (name.contentEditable !== 'plaintext-only') name.contentEditable = 'true';
@@ -87,7 +88,7 @@ slide('hello', { scene: 'scene-dawn', hold: true, noBar: true }, function (s) {
   // easter egg: opened between 2 and 5am local time
   var now = new Date(), h = now.getHours(), watching = copy('hello', 1);
   if (h >= 2 && h < 5 && D.eggs && D.eggs.lateNight) watching = [[D.eggs.lateNight.replace('{time}', h + ':' + String(now.getMinutes()).padStart(2, '0') + 'am'), '']];
-  var l1 = lineNode(watching, 'line'), l2 = lineNode(copy('hello', 2), 'line ask');
+  var l1 = lineNode(watching, 'line');
   var go_ = el('button', 'pill go'); add(go_, el('span', '', D.eggs ? D.eggs.go : "let's go"));
   go_.addEventListener('click', function (e) { e.stopPropagation(); Music.begin(); go(1); });
   var note = copy('helloNote', 0) ? lineNode(copy('helloNote', 0), 'minor') : null;
@@ -105,7 +106,14 @@ slide('hello', { scene: 'scene-dawn', hold: true, noBar: true }, function (s) {
       add(appDetails, el('div', '', (provider === 'claudeAgent' ? 'Claude' : provider === 'codex' ? 'Codex' : provider) + ' · ' + models.join(', ')));
     });
   }
-  var text = add(el('div', 'hello-text'), greet, l1, l2, go_, note, sources, appDetails);
+  var text = add(el('div', 'hello-text'), greet, l1, go_, note);
+  if (sources || appDetails) {
+    var more = add(el('details','source-details'), el('summary','','sources & models'), sources, appDetails);
+    text.appendChild(more);
+    more.addEventListener('toggle', function () {
+      if (more.open) more.scrollIntoView({block:'nearest'});
+    });
+  }
   function openingStat(count, label) {
     return add(el('div'), el('strong','',int(count)), el('span','',count === 1 ? label : label + 's'));
   }
@@ -113,35 +121,19 @@ slide('hello', { scene: 'scene-dawn', hold: true, noBar: true }, function (s) {
   go_.appendChild(el('span', 'go-arrow', '→'));
   text.insertBefore(summary, go_);
   add(s, stageBox, text);
-  [hero.el, greet, l1, l2, summary, go_, note].forEach(pre);
+  [hero.el, greet, l1, summary, go_, note].forEach(pre);
   return {
     hero: hero,
-    // waves from on top of the 0, in a party hat
-    buddy: { pose: { prop: 'party-hat', eyes: 'happy', mouth: 'grin', wave: true }, at: onEl(hero.el, .4, .27, sz(.25, 84, 124)), delay: 900 },
+    buddy: { pose: { prop: 'party-hat', eyes: 'happy', mouth: 'grin', wave: true },
+      at: onEl(welcome, .5, .82, function () { return welcome.offsetHeight; }) },
     enter: function (T) {
       Specks.snow(.55);
-      shown(hero.el);
-      T.anim(hero.el, [{ opacity: 0, transform: 'translateY(46px) scale(.9)' }, { opacity: 1, transform: 'none' }], { feel: 'bounce', delay: 150 });
-      stagger(T, [greet, l1, l2, summary], 440, 145);
-      T.at(1250, function () { shown(go_); T.anim(go_, [{ opacity: 0, transform: 'scale(.8)' }, { opacity: 1, transform: 'none' }], { feel: 'pop' }); go_.classList.add('breathe'); });
-      if (note) stagger(T, [note], 1450, 0);
-      // parallax on three layers: scene, numerals, mascot (cursor or device tilt), spring-smoothed
-      var sx = new Spring(0, 60, 1), sy = new Spring(0, 60, 1), card = document.getElementById('card');
-      T.on(card, 'pointermove', function (e) { var r = card.getBoundingClientRect(); sx.t = (e.clientX - r.left) / r.width - .5; sy.t = (e.clientY - r.top) / r.height - .5; });
-      T.on(window, 'deviceorientation', function (e) { if (e.gamma !== null) { sx.t = clamp(e.gamma / 40, -.5, .5); sy.t = clamp((e.beta - 40) / 40, -.5, .5); } });
-      if (!reduced) T.every(function (now, dt) {
-        if (sx.settled() && sy.settled() && sx.x === sx.t && sy.x === sy.t) return; // still: no style writes, no commits
-        var x = sx.step(dt), y = sy.step(dt);
-        if (sx.settled() && sy.settled()) { x = sx.x = sx.t; y = sy.x = sy.t; sx.v = sy.v = 0; }
-        sceneBox.style.transform = 'translate(' + (-x * 10).toFixed(2) + 'px,' + (-y * 6).toFixed(2) + 'px) scale(1.02)';
-        stageBox.style.transform = 'translate(' + (x * 14).toFixed(2) + 'px,' + (y * 9).toFixed(2) + 'px)';
-        Buddy.el.style.translate = (x * 14).toFixed(2) + 'px ' + (y * 9).toFixed(2) + 'px';
-      });
+      stagger(T, [hero.el, greet, l1, summary, go_, note], 0, 85);
       // easter egg: frost fireworks on Dec 31 and Jan 1
       var m = now.getMonth(), d = now.getDate();
       if ((m === 11 && d === 31) || (m === 0 && d === 1)) T.at(1800, function () { FX.fireworks(T); });
     },
-    leave: function () { sceneBox.style.transform = ''; Buddy.el.style.translate = ''; Specks.snow(0); }
+    leave: function () { Specks.snow(0); }
   };
 });
 
@@ -185,7 +177,7 @@ slide('tokens', { scene: 'scene-sky', dur: 9000 }, function (s) {
   }
   var cv = el('canvas', 'swarm');
   add(s, kicker('tokens'), pre1, numWrap, post, stamp, tline, ladder, cv);
-  [pre1, post, tline, stamp].forEach(pre); num.style.opacity = '0';
+  [pre1, post, tline, stamp].concat(rows).forEach(pre); num.style.opacity = '0';
   return {
     // stars in its eyes while the number swarms in
     buddy: { pose: { eyes: 'star', mouth: 'grin', fx: ['sparkles'] }, at: corner('br', sz(.18, 54, 76), -.03, 0), delay: 300 },
@@ -200,13 +192,11 @@ slide('tokens', { scene: 'scene-sky', dur: 9000 }, function (s) {
         stagger(T, [post], 120, 0);
         T.at(420, slamStamp);
       }, nb.left - sb.left + nb.width / 2, nb.top - sb.top + nb.height / 2);
-      rows.forEach(pre);
       function slamStamp() {
         Buddy.react({ eyes: 'wide', mouth: 'open', fx: ['sparkles'] }, 900, 'boing');
         shown(stamp);
         T.anim(stamp, [{ opacity: 0, transform: 'scale(1.4) rotate(-8deg)' }, { opacity: 1, transform: 'scale(1) rotate(-3deg)' }], { feel: 'pop', dur: 420 });
         T.at(130, function () {
-          shake(T, document.getElementById('card'), 4);
           var b = stamp.getBoundingClientRect(), c = document.getElementById('card').getBoundingClientRect();
           FX.sparkle(b.left - c.left + b.width / 2, b.top - c.top + b.height / 2, 20, { ring: b.width * .4, speed: 2.6 });
         });
@@ -294,17 +284,15 @@ if (D.bill) slide('bill', { scene: 'scene-noon', dur: 8600 }, function (s) {
     enter: function (T) {
       stagger(T, [lead], 80, 0);
       // the paper unrolls from the slot; each month ticks in as it passes
-      var ph = paper.offsetHeight, step = 1700 / Math.max(1, lines.length);
-      T.tween(2200, function (k) { paper.style.transform = 'translateY(' + (-(1 - k) * ph).toFixed(1) + 'px)'; }, { delay: 500, ease: Ease.inOutSine });
-      lines.forEach(function (li, i) { T.at(700 + i * step, function () { shown(li); T.anim(li, [{ opacity: 0, transform: 'translateX(-6px)' }, { opacity: 1, transform: 'none' }], { dur: 260 }); }); });
-      T.at(2800, function () {
+      var step = 1300 / Math.max(1, lines.length);
+      T.anim(paper, [{transform:'translateY(-100%)'}, {transform:'none'}],
+        {delay:230, dur:1780, easing:'cubic-bezier(.36,0,.2,1)', fill:'backwards'});
+      lines.forEach(function (li, i) { T.at(340 + i * step, function () { shown(li); T.anim(li, [{ opacity: 0, transform: 'translateX(-6px)' }, { opacity: 1, transform: 'none' }], { dur: 260 }); }); });
+      T.at(2000, function () {
         tot.style.opacity = '';
-        T.anim(tot, [{ opacity: 0, transform: 'scale(1.5)' }, { opacity: 1, transform: 'none' }], { feel: 'pop' });
+        T.anim(tot, [{ opacity: 0, transform: 'scale(.97)' }, { opacity: 1, transform: 'none' }], { feel: 'settle' });
         countUp(T, tot, B.usd, function (v) { return '$' + int(v); }, 900, 0);
         T.at(900, function () {
-          tot.classList.add('kaching');
-          var b = tot.getBoundingClientRect(), c = document.getElementById('card').getBoundingClientRect();
-          FX.sparkle(b.right - c.left - 8, b.top - c.top + 6, 12, { speed: 2.2, size: 5, cols: ['#f2c66d', '#ffffff', '#ffd2b0'] });
           Buddy.react({ prop: 'receipt', eyes: 'wide', brows: 'worried', mouth: 'open', fx: sweat ? ['sweat-drop'] : [] }, 1600, 'boing');
         });
         stagger(T, [plan], 1100, 0);
@@ -370,7 +358,7 @@ function snowCalendar(T, cv, box, done) {
     c.x = c.tx + (r() - .5) * 40; c.y = -10 - r() * 80; c.vy = 0; c.t0 = c.row * 150 + r() * 500; c.ph = r() * 6.28; c.land = 0;
   });
   var finished = false, glowAt = 0, total = (n - 1) * 150 + 500 + 900;
-  if (reduced) cells.forEach(function (c) { c.x = c.tx; c.y = c.ty; c.land = 1; });
+  if (reduced || compactMotion) cells.forEach(function (c) { c.x = c.tx; c.y = c.ty; c.land = 1; });
   T.every(function (now, dt, el) {
     g.clearRect(0, 0, W, H);
     g.font = '400 ' + Math.min(13, Math.max(10, lab - 5)) + 'px "Departure Mono", monospace';
@@ -379,13 +367,13 @@ function snowCalendar(T, cv, box, done) {
     var rad = pitch * .395, all = true;
     for (var i = 0; i < cells.length; i++) {
       var c = cells[i];
-      if (!reduced && !c.land) {
+      if (!reduced && !compactMotion && !c.land) {
         if (el < c.t0) { all = false; continue; }
         c.vy += .0022 * dt; c.y += c.vy * dt; c.x = c.tx + Math.sin((el - c.t0) / 180 + c.ph) * 6 * Math.max(0, 1 - c.y / c.ty) * ((c.tx - c.x) * 0 + 1);
         if (c.y >= c.ty) { c.y = c.ty; c.x = c.tx; c.land = el; }
         else all = false;
       }
-      var squash = c.land && !reduced ? Math.max(0, 1 - (el - c.land) / 220) : 0;
+      var squash = c.land && !compactMotion && !reduced ? Math.max(0, 1 - (el - c.land) / 220) : 0;
       g.fillStyle = lv[c.l];
       g.beginPath();
       if (g.roundRect) g.roundRect(c.x - rad, c.y - rad, rad * 2, rad * (2 - squash * .4), rad * .4);
@@ -393,13 +381,13 @@ function snowCalendar(T, cv, box, done) {
       g.fill();
     }
     if (all && !finished) { finished = true; glowAt = el; if (done) done(); }
-    if (finished && be - bs >= 2) {
+    if (finished && be - bs >= 2 && !compactMotion) {
       var k = reduced ? 1.6 : (el - glowAt) / 1000, pulse = .55 + .45 * Math.sin(k * 2.4);
       g.save(); g.shadowColor = acc; g.shadowBlur = 10 * pulse; g.fillStyle = acc; g.globalAlpha = Math.min(1, k * 2) * (.6 + .4 * pulse);
       cells.forEach(function (c) { if (c.streak) { g.beginPath(); g.arc(c.tx, c.ty, rad * 1.05, 0, 6.2832); g.fill(); } });
       g.restore();
     }
-    return !finished || (!reduced && be - bs >= 2 && el - glowAt < 1600);
+    return !finished || (!compactMotion && !reduced && be - bs >= 2 && el - glowAt < 1200);
   });
   void total;
 }

@@ -44,7 +44,8 @@ function lerp(a, b, t) { return a + (b - a) * t; }
 function rng(seed) { var s = seed >>> 0 || 1; return function () { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
 function rgba(hex, a) { var n = parseInt(hex.slice(1), 16); return 'rgba(' + (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')'; }
 function tok(name) { return getComputedStyle(root).getPropertyValue(name).trim(); }
-function dpr() { return Math.min(2, window.devicePixelRatio || 1); }
+var compactMotion = (navigator.deviceMemory && navigator.deviceMemory <= 4) || navigator.hardwareConcurrency <= 4;
+function dpr() { return Math.min(compactMotion ? 1.25 : 2, window.devicePixelRatio || 1); }
 /** A canvas sized to its box at the device pixel ratio; returns its 2D context in CSS pixels. */
 function fitCanvas(cv, w, h) {
   var k = dpr(); cv.width = Math.max(1, Math.round(w * k)); cv.height = Math.max(1, Math.round(h * k));

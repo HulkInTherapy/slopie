@@ -1,6 +1,6 @@
 /* The body, moving paw or scarf, and eye layer share the same portrait coordinates. */
 .fig { position: relative; }
-/* The footer spans the whole card. Keep pokes beside the share pill reachable. */
+/* Keep the guide interactive above the stage. */
 #card > .buddy { z-index: 6; }
 .plush {
   position: absolute;
@@ -124,8 +124,7 @@
 @keyframes orbit-flash { to { opacity: .95; } }
 #card.still .orbits * { animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) {
-  /* The shared short transition would still animate the final glint opacity. */
-  .orbits .settled, .orbits .settled .twinkle { animation: none; transition: none !important; }
+  .orbits .settled, .orbits .settled .twinkle { animation: none; }
 }
 @container (max-height: 680px) {
   #stage .s-team { gap: 5px; }

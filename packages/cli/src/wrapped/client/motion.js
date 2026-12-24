@@ -46,15 +46,16 @@ var FEEL = {
 };
 
 /**
- * Animates an element with the Web Animations API on a spring feel. Reduced motion: opacity only, 220 ms.
+ * Animates an element with the Web Animations API on a spring feel. Reduced motion: use the settled opacity immediately.
  * frames: keyframes (transform, opacity, filter…). o: {feel, delay, dur, easing, fill}.
  */
 function anim(e, frames, o) {
   o = o || {};
   if (!e || !e.animate) return null;
   if (reduced) {
-    var op = frames.map(function (f) { return { opacity: f.opacity === undefined ? 1 : f.opacity }; });
-    return e.animate(op, { duration: 220, delay: Math.min(o.delay || 0, 300), fill: 'both', easing: 'ease-out' });
+    var end = frames[frames.length - 1];
+    if (end.opacity !== undefined && o.fill !== 'none' && o.fill !== 'backwards') e.style.opacity = end.opacity;
+    return null;
   }
   var f = o.feel ? FEEL[o.feel]() : null;
   return e.animate(frames, { duration: o.dur || (f ? f.dur : 600), delay: o.delay || 0, easing: o.easing || (f ? f.easing : 'cubic-bezier(.2,.8,.2,1)'), fill: o.fill || 'both', iterations: o.iterations || 1, direction: o.direction || 'normal' });

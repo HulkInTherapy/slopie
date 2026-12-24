@@ -68,10 +68,15 @@ describe('the living slopie', () => {
     expect(b).toContain('taps >= 5'); // the old easter egg
   });
 
-  it('appears on every slide with a pose that fits, and hops between them', () => {
+  it('yields to the portrait on the final two pages and matches each narrated chapter', () => {
     const ids = slideIds();
     for (const id of ids) {
-      if (id === 'share') { expect(fnSource('openShare')).toContain("prop: 'selfie'"); continue; }
+      if (id === 'share') { expect(fnSource('openShare')).toContain('Buddy.show(null, card)'); continue; }
+      if (id === 'personality') {
+        expect(slideSource(id)).toContain('portrait-art');
+        expect(slideSource(id)).not.toMatch(/buddy:|FX\.sparkle|foil|shuffle/);
+        continue;
+      }
       expect(slideSource(id), id).toMatch(/buddy: \{ pose:/);
     }
     expect(fnSource('go')).toContain('Buddy.show(curRes.buddy || null, card)');

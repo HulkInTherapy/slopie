@@ -29,6 +29,7 @@ function variant(html, change) {
 
 async function show(page, id) {
   const card = page.locator('#card');
+  await page.waitForSelector('#card[data-slide]', {state:'attached'});
   for (let i = 0; i < 24; i++) {
     const current = await card.getAttribute('data-slide');
     if (current === id) break;
@@ -77,6 +78,37 @@ test('Wrapped polish on the synthetic demo', async t => {
     const price = page.locator('.s-priciest .num');
     await price.waitFor();
     assert.equal(await price.evaluate(el => getComputedStyle(el).opacity), '1');
+  });
+
+  await t.test('small offline phones get a large welcome, one portrait and no intermediate sharing or tool bars', async () => {
+    const tab = await browser.newPage({viewport:{width:320,height:568}, reducedMotion:'reduce', isMobile:true});
+    try {
+      await tab.context().setOffline(true);
+      await tab.addInitScript(() => {
+        localStorage.setItem('slopie.muted','1');
+        Object.defineProperty(navigator, 'hardwareConcurrency', {value: 2});
+      });
+      await tab.goto(pathToFileURL(demo).href);
+      await show(tab, 'hello');
+      const guide = tab.locator('#card .buddy');
+      await guide.locator('[data-suit="party"]').waitFor();
+      const intro = await guide.boundingBox();
+      assert.ok(intro.height >= 145, JSON.stringify(intro));
+      assert.equal(await tab.locator('#share').count(), 0);
+      await show(tab, 'tools');
+      await guide.locator('[data-suit="hard-hat"]').waitFor();
+      assert.ok((await guide.boundingBox()).height > 96);
+      assert.equal(await tab.locator('.tool-track').count(), 0);
+      await show(tab, 'personality');
+      const portrait = tab.locator('.s-personality .portrait-art');
+      await portrait.evaluate(img => img.decode());
+      assert.ok((await portrait.boundingBox()).height > 175);
+      assert.equal(await tab.locator('.pcard,.foil').count(), 0);
+      assert.equal(await guide.isVisible(), false);
+      assert.ok((await tab.locator('.portrait-traits').boundingBox()).y < 535);
+      await show(tab, 'share');
+      await tab.locator('.share-card').waitFor();
+    } finally { await tab.close(); }
   });
 
   await t.test('inline Doto headline numbers meet 4.5:1 on the paper in both themes', async () => {

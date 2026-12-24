@@ -293,13 +293,13 @@ var Buddy = (function () {
       ex = ey = tx = ty = 0; plush.look(0, 0);
       if (spec.enter) spec.enter();
       var flight = base.prop === 'pilot';
-      play([{ opacity: 0, transform: flight ? 'translate(55%,65%) rotate(14deg)' : 'translateY(22%) rotate(-8deg)' },
-        { opacity: 1, transform: flight ? 'translate(-3%,-6%) rotate(-6deg)' : 'translateY(-5%) rotate(2deg)', offset: .65 },
-        { transform: 'none' }], { dur: flight ? 720 : 510, easing: 'cubic-bezier(.22,.68,.24,1)', fill: 'backwards', delay: spec.delay || 0 });
-      anim(sh, [{ opacity: 0, transform: 'scaleX(.4)' }, { opacity: 1, transform: 'none' }], { dur: 460, delay: spec.delay || 0, fill: 'backwards' });
+      var delay = flight ? 80 : Math.min(95, spec.delay || 0);
+      play([{ opacity: 0, transform: flight ? 'translate(40%,48%) rotate(10deg)' : 'translateY(12px)' },
+        { opacity: 1, transform:'none' }], { dur: flight ? 680 : 390, easing:'cubic-bezier(.2,.68,.28,1)', fill:'backwards', delay:delay });
+      anim(sh, [{ opacity: 0, transform: 'scaleX(.4)' }, { opacity: 1, transform: 'none' }], { dur: 350, delay: delay, fill: 'backwards' });
       blink();
     }
-    if (was && !reduced) {
+    if (was && !reduced && spec && parent === btn.parentNode) {
       hop = play([{ transform: 'none' }, { opacity: 0, transform: 'translateY(16%) rotate(6deg)' }], { dur: 160, easing: 'ease-in', fill: 'forwards' });
       hopT = setTimeout(function () { if (hop) { hop.cancel(); hop = null; } land(); }, 160);
     } else land();
@@ -321,8 +321,8 @@ var Buddy = (function () {
     } else if (id === 'personality' && (anchor = slide.querySelector('.lead'))) {
       z = Math.min(p.s, Math.max(44, anchor.offsetLeft - 7));
       p = { x: 3, y: p.y, s: z };
-    } else if (slide && ['projects', 'models', 'tools', 'length'].indexOf(id) >= 0) {
-      // A short screen still has a free pocket to the side of the share button.
+    } else if (slide && ['projects', 'models', 'length'].indexOf(id) >= 0) {
+      // Keep the guide underneath the final line on short screens.
       var last = slide.lastElementChild, bottom = last.offsetTop + last.offsetHeight;
       var sheet = slide.querySelector('.sheet');
       if (sheet) bottom += Math.max(0, sheet.scrollHeight - sheet.offsetHeight);
@@ -353,7 +353,7 @@ var Buddy = (function () {
 })();
 
 /* ── spots, in host pixels ── */
-/** A corner, clear of the header (top) and the footer's share pill (bottom), nudged by (dx, dy) of the host. */
+/** A corner inside the safe area, nudged by (dx, dy) of the host. */
 function corner(where, size, dx, dy) {
   return function (r) {
     var s = size(r), x = where[1] === 'l' ? 14 : r.width - s - 14, y = where[0] === 't' ? 64 : r.height - s - 72;

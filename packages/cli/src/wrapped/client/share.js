@@ -21,7 +21,7 @@ function shareAssets(cb, keys) {
 // Both formats share the same type scale within each row and the same colour
 // key. Only aggregate counts, fixed labels and the editable name leave the page.
 function renderShare(wide, scaleTo, keys, options) {
-  var W = wide ? 1600 : 1080, H = wide ? 900 : 1920, k = scaleTo ? scaleTo / W : 1, cv = document.createElement('canvas'), t = sharePal(options && options.dark);
+  var W = wide ? 1600 : 1080, H = wide ? 900 : 1920, k = scaleTo ? scaleTo / W : 1, cv = (options && options.canvas) || document.createElement('canvas'), t = sharePal(options && options.dark);
   cv.width = Math.round(W * k); cv.height = Math.round(H * k);
   var g = cv.getContext('2d'); g.scale(k, k);
   keys = keys || [];
@@ -53,7 +53,7 @@ function renderShare(wide, scaleTo, keys, options) {
   }
   function title(text, cx, y, width, size) {
     var z = fitSize(text, function (v) { display(v, ink); }, width, size, 34);
-    display(z, fade(cx - width / 2, y, width, t.dark ? ['#a6dbff', ink, '#e4c6ef'] : ['#265786', ink, '#735275']), 'center');
+    display(z, ink, 'center');
     g.fillText(text, cx, y, width);
   }
   function portrait(cx, cy, size) {
@@ -66,8 +66,7 @@ function renderShare(wide, scaleTo, keys, options) {
     g.drawImage(emblem, cx - w / 2, cy - h / 2, w, h);
   }
   function rarity(x, y, w, h) {
-    box(x, y, w, h, h / 2, fade(x, y, w, [t.dark ? '#213665' : '#f8fbff', t.dark ? '#0b1238' : '#f3f6ff',
-      t.dark ? '#101839' : '#edf4ff', rgba(tones[0], t.dark ? .34 : .9)]));
+    box(x, y, w, h, h / 2, t.dark ? '#121c3c' : '#f6f9ff');
     var word = pr.rarity.slice(0, 1).toUpperCase() + pr.rarity.slice(1);
     display(h * .46, accent, 'right');
     var end = x + w - h * .38, gem = end - g.measureText(word).width - h * .34;
@@ -156,7 +155,6 @@ function renderShare(wide, scaleTo, keys, options) {
       g.fillStyle = veil; g.fillRect(0, 882, W, H - 882);
     }
   }
-  box(16, 16, W - 32, H - 32, 34);
   var hx = wide ? 143 : 65, hy = wide ? 69 : 58, hw = wide ? 414 : 272;
   if (hero && D.year === 2026) g.drawImage(hero, hx, hy, hw, hw * hero.height / hero.width);
   else title(D.label, hx + hw / 2, hy + hw * .29, hw, hw * .37);
@@ -179,7 +177,7 @@ function renderShare(wide, scaleTo, keys, options) {
   mono(wide ? 18 : 23, label); g.fillText('npx slopie wrapped', 66, H - 45);
   mono(wide ? 16 : 20, label, 'right'); g.fillText('100% LOCAL', W - 66, H - 45);
   // the frost grain, last
-  if (grainTile) { g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = t.grain; g.globalCompositeOperation = t.blend; g.fillStyle = g.createPattern(grainTile, 'repeat'); g.fillRect(0, 0, cv.width, cv.height); g.restore(); }
+  if (!scaleTo && grainTile) { g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = t.grain; g.globalCompositeOperation = t.blend; g.fillStyle = g.createPattern(grainTile, 'repeat'); g.fillRect(0, 0, cv.width, cv.height); g.restore(); }
   return cv;
 }
 
@@ -194,8 +192,7 @@ function drawPreview() {
   shareAssets(function (keys) {
     if (previewCv !== target || request !== previewRequest) return;
     if (document.hidden) { previewPending = true; return; }
-    var src = renderShare(false, 720, keys); previewCv.width = src.width; previewCv.height = src.height;
-    previewCv.getContext('2d').drawImage(src, 0, 0);
+    renderShare(false, 720, keys, {canvas:target, dark:isDark(), name:shareName});
   });
 }
 function saveShare(wide) { fontsReady(function () { shareAssets(function (keys) { download(renderShare(wide, null, keys), wide ? 'wide' : 'story'); }); }); }
@@ -335,29 +332,25 @@ function openShare(T) {
   var nameLabel = el('label', 'share-name', 'name on card'), nameInput = el('input');
   nameInput.type = 'text'; nameInput.maxLength = 24; nameInput.autocomplete = 'off'; nameInput.spellcheck = false;
   nameInput.value = shareName;
-  var warm = 0;
   nameInput.addEventListener('input', function () {
     shareName = nameInput.value.trim();
     store('slopie.shareName', shareName);
     drawPreview();
-    clearTimeout(warm); warm = setTimeout(storyBlob, 600);
   });
-  T.onDispose(function () { clearTimeout(warm); });
   nameInput.addEventListener('keydown', function (e) { e.stopPropagation(); });
   nameLabel.appendChild(nameInput);
   add(shareView, frame, add(el('div', 'share-controls'), posts, btns, nameLabel));
   document.body.classList.add('sharing');
-  // selfie time: perched just above the card's top-right corner
-  Buddy.show({ pose: { prop: 'selfie', eyes: 'happy', mouth: 'grin' }, delay: 500, at: function (r, host) {
-    var b = layoutBox(frame, host), z = clamp(b.w * .19, 49, 74); return { x: b.x + b.w - z * 1.02, y: b.y - z * .96, s: z };
-  } }, shareView);
+  Buddy.show(null, card);
   Loop.refresh();
   drawPreview();
-  pre(frame);
-  T.at(80, function () { shown(frame); T.anim(frame, [{ opacity: 0, transform: 'translateY(30px) scale(.96)' }, { opacity: 1, transform: 'none' }], { feel: 'soft' }); });
-  var all = Array.prototype.slice.call(posts.children).concat(Array.prototype.slice.call(btns.children));
-  all.forEach(function (b, i) { pre(b); T.at(520 + i * 60, function () { shown(b); T.anim(b, [{ opacity: 0, transform: 'translateY(16px)' }, { opacity: 1, transform: 'none' }], { feel: 'pop' }); }); });
-  T.at(1400, storyBlob); // the PNG is ready before anyone clicks "post"
+  if (!reduced) {
+    T.anim(frame, [{opacity:0,transform:'translateY(12px)'},{opacity:1,transform:'none'}],
+      {dur:460, fill:'backwards'});
+    T.anim(posts.parentNode, [{opacity:0,transform:'translateY(12px)'},{opacity:1,transform:'none'}],
+      {dur:380, delay:150, fill:'backwards'});
+  }
+  // The full-resolution PNG is only needed after an explicit share action.
 }
 function closeShare() { closeMagic(); document.body.classList.remove('sharing'); previewCv = null; previewPending = false; Loop.refresh(); }
 

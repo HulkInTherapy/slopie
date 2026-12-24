@@ -54,7 +54,7 @@ describe('the Wrapped page', () => {
     expect([...(css + PAGE_CSS).matchAll(/url\(([^)]*)\)/g)].every(m => m[1]!.startsWith('data:font/woff2;base64,'))).toBe(true);
     expect(PAGE_CSS).not.toMatch(/@import|https?:/i);
     // the runtime sets url() only from embedded data: URIs (assets, a canvas) or an in-SVG fragment
-    expect([...CLIENT.matchAll(/url\(([^)]*)\)?/g)].map(m => m[1])).toEqual(["' + (ASSET['grain-tile'] || c.toDataURL('image/png'", "' + src + '", '#orb']);
+    expect([...CLIENT.matchAll(/url\(([^)]*)\)?/g)].map(m => m[1])).toEqual(["' + (ASSET['grain-tile'] || c.toDataURL('image/png'", '#orb']);
     expect(Object.values(JSON.parse(dataBlock(clean)).assets as Record<string, string>).every(v => /^data:image\/(webp|png);base64,/.test(v))).toBe(true);
   });
 
@@ -245,7 +245,7 @@ describe('the Wrapped page', () => {
     expect(bands({...m, total: 12, months: []}, 12)).toEqual([{end: 12, peak: false}]);
     const g = fnSource('galaxy');
     expect(CLIENT).toContain('var count = Math.min(M.total, 1000)');
-    expect(g).toContain('if (t >= STAGGER + FLIGHT) { finish(); return false; }');
+    expect(g).toContain('if (t >= STAGGER + FLIGHT) { rest.width = rest.height = 1; finish(); return false; }');
     const css = readFileSync(new URL('../../packages/cli/src/wrapped/companion.css', import.meta.url), 'utf8');
     expect(css).toMatch(/@keyframes orbit-turn .*transform: rotate/);
     expect(css).toContain('#card.still .orbits');

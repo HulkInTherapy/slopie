@@ -5,7 +5,7 @@ Public releases use package versions. Internal development phase numbers are pla
 ## 1.9.14 (2026-12-25)
 
 - Wrapped introduces a tool-use chapter with recorded calls, distinct tools and the five most frequently called built-ins. Custom names stay private. Histories with no recorded calls skip the chapter.
-- Refreshed the recap with light and dark snow scenes, eleven Plush personalities and new Story and Wide exports. Each export includes a daily prompt calendar and the local token milestone. New animations show subagent launches, the manners comparison and the priciest prompt.
+- Refreshed the recap with light and dark snow scenes, eleven Plush personalities and new Story and Wide exports. Each export includes a daily prompt calendar and the local token milestone. New animations show subagent launches, the manners comparison and the priciest prompt. The personality reveal uses a single portrait, and sharing controls appear only at the end.
 - Fixed unreadable dark-mode notes, missing price totals with reduced motion and overlapping controls on small phones.
 
 ## 1.9.13 (2026-12-21)
